@@ -2,6 +2,9 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { formatAmount, PHASE_ORDER } from '../core/construction';
+import { industrialSpec } from '../core/industrial';
+import { moduleDef } from '../core/modules';
+import type { ModuleTypeId } from '../core/types';
 import { t } from '../i18n/de';
 import { Button, Panel } from './parts/primitives';
 import { Icon } from './icons';
@@ -45,6 +48,16 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
   const doneCount = c.operations.filter((op) => done.has(op.id)).length;
   const pct = totalSteps > 0 ? Math.round((doneCount / totalSteps) * 100) : 0;
   const estMin = Math.max(15, Math.round((totalSteps * 4.5 + c.metrics.seamLengthMm / 180) / 5) * 5);
+
+  const usedTypes: ModuleTypeId[] = [];
+  const seenTypes = new Set<ModuleTypeId>();
+  for (const m of c.modules) {
+    if (!seenTypes.has(m.typeId)) {
+      seenTypes.add(m.typeId);
+      usedTypes.push(m.typeId);
+    }
+  }
+  const modTypeById = new Map(c.modules.map((m) => [m.instanceId, m.typeId]));
 
   const toggleStep = (id: string): void => {
     setDone((prev) => {
@@ -133,6 +146,43 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
           </div>
         </Panel>
 
+        {usedTypes.length > 0 ? (
+          <Panel title={t('ind.instrSummary')} flush>
+            <div className="table-scroll">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>{t('props.module')}</th>
+                    <th>{t('ind.stitch')}</th>
+                    <th>{t('ind.seamClass')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('ind.stitchLen')}</th>
+                    <th>{t('ind.reinforcement')}</th>
+                    <th>{t('ind.needleFoot')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usedTypes.map((tid) => {
+                    const spec = industrialSpec(tid);
+                    const def = moduleDef(tid);
+                    return (
+                      <tr key={tid}>
+                        <td style={{ fontWeight: 500 }}>{t(def.nameKey)}</td>
+                        <td className="mono">{spec.isoStitch}</td>
+                        <td className="mono">{spec.isoSeam}</td>
+                        <td className="num">
+                          {spec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–{spec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm
+                        </td>
+                        <td>{t(spec.reinforcementKey)}</td>
+                        <td style={{ color: 'var(--ink-2)' }}>{t(spec.needleFootKey)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        ) : null}
+
         {phaseOrder
           .filter((ph) => (byPhase.get(ph) ?? []).length > 0)
           .map((ph) => (
@@ -140,6 +190,8 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
               <ol className="steps">
                 {(byPhase.get(ph) ?? []).map((op) => {
                   const isDone = done.has(op.id);
+                  const modType = op.moduleId ? modTypeById.get(op.moduleId) : undefined;
+                  const spec = modType ? industrialSpec(modType) : undefined;
                   return (
                     <li key={op.id} className={isDone ? 'step-done' : undefined}>
                       <label className="step-check-row">
@@ -150,7 +202,17 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
                           onChange={() => toggleStep(op.id)}
                         />
                         <span className="step-phase">{op.index}</span>
-                        <span className="step-text">{t(op.titleKey, op.values)}</span>
+                        <span className="step-text">
+                          {t(op.titleKey, op.values)}
+                          {spec ? (
+                            <span className="step-ind-meta">
+                              <span className="ind-badge">{spec.isoStitch}</span>
+                              <span>
+                                {spec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–{spec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm · {t('ind.topstitch')} {spec.topstitchMm} mm · {t(spec.reinforcementKey)}
+                              </span>
+                            </span>
+                          ) : null}
+                        </span>
                       </label>
                     </li>
                   );

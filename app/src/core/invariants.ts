@@ -167,24 +167,52 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     fail('INV-13', `0 Fehler / 0 Hinweise sollte approved sein, war ${c.evaluation.verdict}`);
   }
 
-  // INV-15: Modulpositionen pro Seite respektieren Ränder und überlappen nicht innerhalb einer (row, side)
+  // INV-15: Modulpositionen pro Seite — zeilengepackte Module überlappen nie;
+  // bei 0 Fehlern gibt es weder stillen Rand-/Falz-Übertritt noch stille 2D-Überlappung.
   const rightOrigin = p.base.widthMm + p.base.spineWidthMm;
   const bySlot = new Map<string, typeof c.modules[number][]>();
   for (const m of c.modules) {
     const minX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
-    if (m.rect.x < minX) {
+    if (!m.freePositioned && m.rect.x < minX) {
       fail('INV-15', `Modul ${m.instanceId} beginnt links vom Rand (${m.rect.x} < ${minX})`);
     }
-    const key = `${m.rowId}|${m.side}`;
-    const arr = bySlot.get(key) ?? [];
-    arr.push(m);
-    bySlot.set(key, arr);
+    if (m.freePositioned && errCount === 0 && (m.rect.x < minX - 0.5 || m.rect.y < PRACTICE.edgeMarginMm - 0.5)) {
+      fail('INV-15', `Freies Modul ${m.instanceId} überschreitet Rand/Falz ohne Error-Finding!`);
+    }
+    if (!m.freePositioned) {
+      const key = `${m.rowId}|${m.side}`;
+      const arr = bySlot.get(key) ?? [];
+      arr.push(m);
+      bySlot.set(key, arr);
+    }
+    // INV-19: Äußere Nahtzugaben-Kontur (seamRect) umschließt Fertigmaß (rect) strikt
+    const ea = m.edgeAllowances;
+    if (
+      ea.top < 4 || ea.right < 4 || ea.bottom < 4 || ea.left < 4 ||
+      m.seamRect.x > m.rect.x + 0.01 ||
+      m.seamRect.y > m.rect.y + 0.01 ||
+      m.seamRect.x + m.seamRect.w < m.rect.x + m.rect.w - 0.01 ||
+      m.seamRect.y + m.seamRect.h < m.rect.y + m.rect.h - 0.01
+    ) {
+      fail('INV-19', `Nahtzugaben-Kontur von ${m.instanceId} umschließt das Fertigmaß nicht sauber.`);
+    }
   }
   for (const [key, list] of bySlot) {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         if (rectsOverlap(list[i]!.rect, list[j]!.rect)) {
           fail('INV-15', `Module in Slot ${key} überlappen sich: ${list[i]!.instanceId} & ${list[j]!.instanceId}`);
+        }
+      }
+    }
+  }
+  if (errCount === 0) {
+    for (let i = 0; i < c.modules.length; i++) {
+      const a = c.modules[i]!;
+      for (let j = i + 1; j < c.modules.length; j++) {
+        const b = c.modules[j]!;
+        if (a.side === b.side && rectsOverlap(a.rect, b.rect)) {
+          fail('INV-15', `Stille 2D-Überlappung ohne Error-Finding: ${a.instanceId} & ${b.instanceId}`);
         }
       }
     }

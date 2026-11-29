@@ -14,6 +14,7 @@ function useIsMobile(): boolean {
 import { buildPrintHtml, downloadText, fileName, tilePiece, toSvg, type PrintStrings } from '../core/export';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
+import { industrialSpec } from '../core/industrial';
 import { t } from '../i18n/de';
 import { Canvas } from './Canvas';
 import { Library } from './Library';
@@ -602,11 +603,19 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     basis: t(m.basisKey, m.basisValues),
   }));
 
-  const instructions = c.operations.map((op) => ({
-    index: op.index,
-    phase: t(`phase.${op.phase}`),
-    text: t(op.titleKey, op.values),
-  }));
+  const modTypeById = new Map(c.modules.map((m) => [m.instanceId, m.typeId]));
+  const instructions = c.operations.map((op) => {
+    const modType = op.moduleId ? modTypeById.get(op.moduleId) : undefined;
+    const spec = modType ? industrialSpec(modType) : undefined;
+    const isoTag = spec
+      ? ` [${spec.isoStitch} · ${spec.isoSeam} · ${spec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–${spec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm]`
+      : '';
+    return {
+      index: op.index,
+      phase: t(`phase.${op.phase}`),
+      text: `${t(op.titleKey, op.values)}${isoTag}`,
+    };
+  });
 
   const openWarnings = c.findings
     .filter((f) => f.severity === 'warn' && !state.session.dismissed.includes(findingKey(f)))

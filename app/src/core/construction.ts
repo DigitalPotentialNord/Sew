@@ -3,12 +3,14 @@
  * Reine Funktion, deterministisch, ohne React/Zeit/Zufall.
  * Siehe docs/engineering/system-architecture.md §4 und construction-rules.md.
  */
-import { hashString, mm, rect, type Mm, type Rect } from './geometry';
+import { clamp, hashString, mm, rect, type Mm, type Rect } from './geometry';
+import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
 import { findingKey } from './fixes';
 import { computeSpineBulk, evaluateConstruction, type ConstructionEvaluation } from './evaluation';
 import type {
+  EdgeAllowances,
   ExtraMaterial,
   Finding,
   LayoutContext,
@@ -48,6 +50,10 @@ export interface Instance {
   readonly locked: boolean;
   /** Auf welcher Innenfläche das Modul genäht wird (v3). */
   readonly side: Side;
+  /** Optionale freie X-Koordinate (mm, relativ zum linken Rand der eigenen Innenfläche). */
+  readonly xMm?: number;
+  /** Optionale freie Y-Koordinate (mm, relativ zum oberen Panelrand). */
+  readonly yMm?: number;
 }
 
 export interface RowSpec {
@@ -80,6 +86,12 @@ export interface PlacedModule {
   readonly rowId: string;
   readonly side: Side;
   readonly rect: Rect;
+  /** Äußere Nahtzugaben-Kontur (Fertigmaß + Kanten-Nahtzugaben). */
+  readonly seamRect: Rect;
+  /** Welt-orientierte Kanten-Nahtzugaben (nach Rotation) in mm. */
+  readonly edgeAllowances: EdgeAllowances;
+  /** True, wenn das Modul eine freie 2D-Position (xMm/yMm) trägt. */
+  readonly freePositioned: boolean;
   readonly rotation: number;
   readonly params: Params;
   readonly locked: boolean;
@@ -223,124 +235,213 @@ function orientFinding(f: Finding, swap: boolean, p: Project): Finding {
   return f;
 }
 
+/** Prüft, ob eine Instanz eine gültige freie 2D-Position (xMm/yMm) trägt. */
+export function isFreePositioned(inst: Instance): inst is Instance & { readonly xMm: number; readonly yMm: number } {
+  return (
+    typeof inst.xMm === 'number' &&
+    Number.isFinite(inst.xMm) &&
+    typeof inst.yMm === 'number' &&
+    Number.isFinite(inst.yMm)
+  );
+}
+
+function rectOverlap(a: Rect, b: Rect): { readonly ow: number; readonly oh: number } {
+  const ow = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const oh = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return ow > 0 && oh > 0 ? { ow, oh } : { ow: 0, oh: 0 };
+}
+
+function findNonOverlappingSpot(
+  target: PlacedModule,
+  all: readonly PlacedModule[],
+  flapW: number,
+  flapH: number,
+  rightOrigin: number,
+  nz: number,
+  preferSeamClear: boolean,
+  requireSeamInBounds: boolean,
+): { readonly side: Side; readonly xMm: number; readonly yMm: number } | null {
+  const sides: readonly Side[] = target.side === 'left' ? ['left', 'right'] : ['right', 'left'];
+  const curLocalX = target.side === 'right' ? target.rect.x - rightOrigin : target.rect.x;
+  const curLocalY = target.rect.y;
+  const ea = target.edgeAllowances;
+
+  for (const side of sides) {
+    const origin = side === 'right' ? rightOrigin : 0;
+    const minX = requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.left) : PRACTICE.edgeMarginMm;
+    const maxX = flapW - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.right) : PRACTICE.edgeMarginMm) - target.rect.w;
+    const minY = requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.top) : PRACTICE.edgeMarginMm;
+    const maxY = flapH - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.bottom) : PRACTICE.edgeMarginMm) - target.rect.h;
+    if (maxX < minX - 0.01 || maxY < minY - 0.01) continue;
+
+    const others = all.filter((m) => m.side === side && m.instanceId !== target.instanceId);
+    const seen = new Set<string>();
+    const candidates: { x: number; y: number }[] = [];
+    const push = (x: number, y: number): void => {
+      const cx = Math.round(clamp(x, minX, maxX));
+      const cy = Math.round(clamp(y, minY, maxY));
+      const k = `${cx},${cy}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        candidates.push({ x: cx, y: cy });
+      }
+    };
+
+    push(curLocalX, curLocalY);
+    push(minX, minY);
+    push(maxX, minY);
+    push(minX, maxY);
+    push(maxX, maxY);
+
+    // Ausweichpunkte direkt neben bestehenden Modulen (mit & ohne NZ-Puffer)
+    for (const o of others) {
+      const ox = o.rect.x - origin;
+      const oy = o.rect.y;
+      for (const pad of [nz, 2, 0]) {
+        push(ox + o.rect.w + pad, curLocalY);
+        push(ox - target.rect.w - pad, curLocalY);
+        push(curLocalX, oy + o.rect.h + pad);
+        push(curLocalX, oy - target.rect.h - pad);
+        push(ox + o.rect.w + pad, oy);
+        push(ox, oy + o.rect.h + pad);
+      }
+    }
+
+    // Deterministisches Raster als Fallback
+    const step = 12;
+    for (let gy = minY; gy <= maxY; gy += step) {
+      for (let gx = minX; gx <= maxX; gx += step) {
+        push(gx, gy);
+      }
+    }
+
+    let bestClean: { x: number; y: number; dist: number } | null = null;
+    let bestAny: { x: number; y: number; dist: number } | null = null;
+
+    for (const c of candidates) {
+      const worldX = origin + c.x;
+      const candRect = rect(worldX, c.y, target.rect.w, target.rect.h);
+      let netHit = false;
+      for (const o of others) {
+        const ov = rectOverlap(candRect, o.rect);
+        if (ov.ow > 0.5 && ov.oh > 0.5) {
+          netHit = true;
+          break;
+        }
+      }
+      if (netHit) continue;
+
+      const dist = side === target.side ? Math.hypot(c.x - curLocalX, c.y - curLocalY) : 10000 + c.y * 10 + c.x;
+      if (!bestAny || dist < bestAny.dist) bestAny = { x: c.x, y: c.y, dist };
+
+      if (preferSeamClear) {
+        const candSeam = rect(worldX - ea.left, c.y - ea.top, target.rect.w + ea.left + ea.right, target.rect.h + ea.top + ea.bottom);
+        let heavySeam = false;
+        for (const o of others) {
+          const sov = rectOverlap(candSeam, o.seamRect);
+          if (Math.min(sov.ow, sov.oh) > nz + 0.5) {
+            heavySeam = true;
+            break;
+          }
+        }
+        if (!heavySeam && (!bestClean || dist < bestClean.dist)) {
+          bestClean = { x: c.x, y: c.y, dist };
+        }
+      }
+    }
+
+    const pick = bestClean ?? bestAny;
+    if (pick) return { side, xMm: pick.x, yMm: pick.y };
+  }
+  return null;
+}
+
 // ─── Layout ──────────────────────────────────────────────────────────────────
 // Seit v3 wird je Innenfläche (`side`) platziert: linke Module auf dem linken
 // Flap [0, width], rechte auf dem rechten Flap [width+spine, 2·width+spine].
-// Zeilen sind gemeinsame horizontale Bänder — ihre Höhe ist das Maximum beider
-// Seiten, sodass die Bänder über dem Falz fluchten (wie ein echtes Etui).
+// Module ohne explizite `(xMm, yMm)` werden wie bisher zeilenweise gepackt
+// (100 % abwärtskompatibel); Module mit `(xMm, yMm)` sitzen frei auf ihrer
+// Innenfläche mit geschütztem Mittel-Falz und sichtbarer Kanten-Nahtzugabe.
 function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findings: Finding[] } {
   const findings: Finding[] = [];
   const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
   const availH = p.base.heightMm - 2 * PRACTICE.edgeMarginMm;
+  const nz = effectiveSeamAllowance(p);
+  const flapW = p.base.widthMm;
+  const flapH = p.base.heightMm;
   // Ursprung der rechten Innenfläche im Buch-Koordinatensystem.
-  const rightOrigin = p.base.widthMm + p.base.spineWidthMm;
+  const rightOrigin = flapW + p.base.spineWidthMm;
 
-  // 1. Rohe Modulmaße je Zeile
+  const ctx0 = baseContext(p);
+
+  // 1. Rohe Modulmaße je Zeile (getrennt nach zeilengepackt vs. frei positioniert)
   const raw = p.rows.map((row) => {
     const insts = p.modules.filter((m) => m.rowId === row.id);
-    const ctx0 = baseContext(p);
-    const dims = insts.map((inst) => ({ inst, dim: occupied(inst, ctx0) }));
-    const height = dims.reduce((acc, d) => Math.max(acc, d.dim.h), 0);
-    return { row, insts, dims, height };
+    const dims = insts.map((inst) => ({ inst, dim: occupied(inst, ctx0), free: isFreePositioned(inst) }));
+    const rowDims = dims.filter((d) => !d.free);
+    const freeDims = dims.filter((d) => d.free);
+    const height = rowDims.reduce((acc, d) => Math.max(acc, d.dim.h), 0);
+    return { row, insts, dims, rowDims, freeDims, height };
   });
-
-// Zeilen sind in der Reihenfolge des Projekts angeordnet; ein gedrehtes Modul ist
-// breiter als seine Zeile hoch ist. Damit dieser Überhang ehrlich gemeldet wird,
-// steht die Überlappung im Befund — nicht als stille Abschneidung.
-//
-// Platzierungs-Mapping (alle Modultypen einheitlich): Module mit
-// `placement: { kind: 'edge' }` (M07, M08, M13) werden wie Zeilenmodule in der
-// Reihe platziert; ihre Lage »an der Kante« ist derzeit nur eine Näherung
-// (siehe AGENTS.md §7 und docs/architecture/positioning-model-decision.md §6).
-// Es gibt absichtlich keine Sonderplatzierung — so verbraucht jedes Modul
-// nachvollziehbar Zeilenbudget und wird von denselben Regeln (V-G-01/13/14,
-// Modulregeln) geprüft. Ihre Maße sind über die unbestimmte Zeilenhöhe bzw.
-// über V-G-13 abgedeckt; ein Export mit überstehendem Teil ist gesperrt.
-  const rowTop = new Map<string, number>();
-  let acc = PRACTICE.edgeMarginMm;
-  for (const r of raw) {
-    rowTop.set(r.row.id, acc);
-    acc += r.height;
-  }
 
   const totalHeight = raw.reduce((acc, r) => acc + r.height, 0);
   const overflowH = Math.max(0, totalHeight - availH);
 
-  // 2. Platzieren — zwei x-Cursor, je Seite einer.
+  // 2. Platzieren — zeilengepackte Module über zwei x-Cursor, freie Module direkt an (xMm, yMm).
   let y = PRACTICE.edgeMarginMm;
   const placedRows: PlacedRow[] = [];
   const placedModules: PlacedModule[] = [];
+  let hasAnyFree = false;
 
-  for (const r of raw) {
-    const othersH = totalHeight - r.height;
-    const rowRoom = Math.max(0, availH - othersH);
+  const placeOne = (inst: Instance, dim: { w: Mm; h: Mm }, rowId: string, rowName: string, worldX: number, worldY: number, free: boolean, freeAlongRow: number, rowRoom: number): void => {
+    const def = moduleDef(inst.typeId);
+    const swap = inst.rotation % 180 === 90;
+    const checkCtx = checkContext(p, swap, freeAlongRow, rowRoom);
+    const rectPlaced = rect(worldX, worldY, dim.w, dim.h);
+    const localAllowances = industrialSpec(inst.typeId).edgeAllowances(inst.params, nz);
+    const worldAllowances = rotateEdgeAllowances(localAllowances, inst.rotation);
+    const seamRect = rect(
+      rectPlaced.x - worldAllowances.left,
+      rectPlaced.y - worldAllowances.top,
+      rectPlaced.w + worldAllowances.left + worldAllowances.right,
+      rectPlaced.h + worldAllowances.top + worldAllowances.bottom,
+    );
 
-    // Belegte Breite je Seite (Budgetregel gilt pro Innenfläche, nicht über den Falz).
-    const usedLeft = r.dims.filter((d) => d.inst.side !== 'right').reduce((a, d) => a + d.dim.w, 0);
-    const usedRight = r.dims.filter((d) => d.inst.side === 'right').reduce((a, d) => a + d.dim.w, 0);
+    const drawW = swap ? dim.h : dim.w;
+    const drawH = swap ? dim.w : dim.h;
+    placedModules.push({
+      instanceId: inst.id,
+      typeId: inst.typeId,
+      rowId,
+      side: inst.side,
+      rect: rectPlaced,
+      seamRect,
+      edgeAllowances: worldAllowances,
+      freePositioned: free,
+      rotation: inst.rotation,
+      params: inst.params,
+      locked: inst.locked,
+      prims: def.draw(inst.params, drawW, drawH),
+      summary: def.summary(inst.params),
+    });
 
-    let xLeft = PRACTICE.edgeMarginMm;
-    let xRight = rightOrigin + PRACTICE.edgeMarginMm;
+    findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, p)));
 
-    for (const { inst, dim } of r.dims) {
-      const def = moduleDef(inst.typeId);
-      const isRight = inst.side === 'right';
-      const usedSide = isRight ? usedRight : usedLeft;
-      const free = Math.max(0, availW - (usedSide - dim.w));
-      // Gedrehte Module prüfen gegen ihren GEDREHTEN Platzbedarf. Sonst meldet das
-      // Regelwerk einen Platzmangel, der durch die Drehung gar nicht entsteht —
-      // und verschweigt den vertikalen, den sie erzeugt (Nadelkanal um 90°).
-      // Prüfkontext: freier Platz IN ZEICHENRICHTUNG des Moduls. Bei 90°/270° sind
-      // die Achsen getauscht — dann ist die Zeilenhöhe die Breitenreserve und die
-      // Breitenreserve der Zeile die Höhenreserve.
-      const swap = inst.rotation % 180 === 90;
-      const checkCtx = checkContext(p, swap, free, rowRoom);
-      // Parameter auf den verfügbaren Raum begrenzen ist NICHT Aufgabe des Layouts —
-      // das ist die Aufgabe der UI. Hier wird nur ehrlich platziert und gemeldet.
-      const x = isRight ? xRight : xLeft;
-      const rectPlaced = rect(x, y, dim.w, dim.h);
-
-      // Gezeichnet wird in den UNGEDREHTEN Maßen; die Drehung sitzt als
-      // SVG-Transformation um den Modulmittelpunkt (siehe Canvas). Damit ist die
-      // Drehung echte Geometrie (die Fläche dreht sich mit ihrem Inhalt) und
-      // nicht bloß ein umsortiertes Rechteck.
-      const drawW = swap ? dim.h : dim.w;
-      const drawH = swap ? dim.w : dim.h;
-      placedModules.push({
-        instanceId: inst.id,
-        typeId: inst.typeId,
-        rowId: r.row.id,
-        side: inst.side,
-        rect: rectPlaced,
-        rotation: inst.rotation,
-        params: inst.params,
-        locked: inst.locked,
-        prims: def.draw(inst.params, drawW, drawH),
-        summary: def.summary(inst.params),
+    // V-G-11: Fadenlauf-Regel — fadenlaufkritische Module (z. B. Nadelkanal M06)
+    // dürfen nicht 90°/270° gedreht werden, da der Kanal sonst quer ausleiert.
+    if (swap && def.grainSensitive) {
+      findings.push({
+        ruleId: 'V-G-11',
+        severity: 'error',
+        subject: { kind: 'module', id: inst.id },
+        values: { typ: inst.typeId, winkel: inst.rotation },
+        fix: { kind: 'setRotation', moduleId: inst.id, rotation: 0 },
+        dismissible: false,
       });
-
-      findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, p)));
-
-      // V-G-11: Fadenlauf-Regel — fadenlaufkritische Module (z. B. Nadelkanal M06)
-      // dürfen nicht 90°/270° gedreht werden, da der Kanal sonst quer ausleiert.
-      if (swap && def.grainSensitive) {
-        findings.push({
-          ruleId: 'V-G-11',
-          severity: 'error',
-          subject: { kind: 'module', id: inst.id },
-          values: { typ: inst.typeId, winkel: inst.rotation },
-          fix: { kind: 'setRotation', moduleId: inst.id, rotation: 0 },
-          dismissible: false,
-        });
-      }
-
-      if (isRight) xRight += dim.w;
-      else xLeft += dim.w;
     }
 
     // V-G-14: Einzelnes Modul ist höher als die gesamte nutzbare Panelhöhe.
-    for (const { inst, dim } of r.dims) {
-      if (dim.h <= availH) continue;
+    if (dim.h > availH) {
       findings.push({
         ruleId: 'V-G-14',
         severity: 'error',
@@ -348,17 +449,43 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
         values: {
           typ: inst.typeId,
           hoehe: Math.round(dim.h),
-          zeile: r.row.name,
+          zeile: rowName,
           zeilenhoehe: Math.round(availH),
           ueberhang: Math.round(dim.h - availH),
         },
-        fix: { kind: 'growHeight', toMm: Math.round(p.base.heightMm + (dim.h - availH)) },
+        fix: { kind: 'growHeight', toMm: Math.round(flapH + (dim.h - availH)) },
         dismissible: false,
       });
     }
+  };
 
-    // usedMm = die beanspruchendere Seite (kompatibel mit Verbrauchern, die einen
-    // Kennwert erwarten). fillPct entsprechend das Maximum.
+  for (const r of raw) {
+    const othersH = totalHeight - r.height;
+    const rowRoom = Math.max(0, availH - othersH);
+
+    // Belegte Zeilenbreite je Seite (gilt für zeilengepackte Module).
+    const usedLeft = r.rowDims.filter((d) => d.inst.side !== 'right').reduce((a, d) => a + d.dim.w, 0);
+    const usedRight = r.rowDims.filter((d) => d.inst.side === 'right').reduce((a, d) => a + d.dim.w, 0);
+
+    let xLeft = PRACTICE.edgeMarginMm;
+    let xRight = rightOrigin + PRACTICE.edgeMarginMm;
+
+    for (const { inst, dim, free } of r.dims) {
+      const isRight = inst.side === 'right';
+      if (free && isFreePositioned(inst)) {
+        hasAnyFree = true;
+        const worldX = (isRight ? rightOrigin : 0) + inst.xMm;
+        placeOne(inst, dim, r.row.id, r.row.name, worldX, inst.yMm, true, availW, availH);
+      } else {
+        const usedSide = isRight ? usedRight : usedLeft;
+        const freeAlongRow = Math.max(0, availW - (usedSide - dim.w));
+        const x = isRight ? xRight : xLeft;
+        placeOne(inst, dim, r.row.id, r.row.name, x, y, false, freeAlongRow, rowRoom);
+        if (isRight) xRight += dim.w;
+        else xLeft += dim.w;
+      }
+    }
+
     const usedMm = mm(Math.max(usedLeft, usedRight));
     const fillLeftPct = availW > 0 ? Math.round((usedLeft / availW) * 100) : 0;
     const fillRightPct = availW > 0 ? Math.round((usedRight / availW) * 100) : 0;
@@ -377,19 +504,26 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     y += r.height;
   }
 
-  // 3. Globale Regeln — Kanalüberlauf PRO SEITE (V-G-01)
-  const flapW = p.base.widthMm;
-  const flapH = p.base.heightMm;
+  // Bei freier 2D-Positionierung deterministische Lesereihenfolge (Seite → Band → X)
+  if (hasAnyFree) {
+    placedModules.sort(
+      (a, b) =>
+        (a.side === b.side ? 0 : a.side === 'left' ? -1 : 1) ||
+        Math.round(a.rect.y / 14) - Math.round(b.rect.y / 14) ||
+        a.rect.x - b.rect.x ||
+        a.instanceId.localeCompare(b.instanceId),
+    );
+  }
 
+  // 3. Globale Regeln — Kanalüberlauf PRO SEITE (V-G-01) für zeilengepackte Module
+  const rowOverflowSide = new Set<string>();
   for (const r of placedRows) {
-    // Jede Seite muss für sich in availW passen. Ein Überlauf links und rechts
-    // sind zwei unabhängige Probleme — aber derselbe Zeilenname, deshalb werden
-    // sie zu einem Befund je Seite verdichtet (nicht still zusammengelegt).
-    for (const [sideLabel, usedSide] of [
-      ['links', r.usedLeft],
-      ['rechts', r.usedRight],
+    for (const [sideKey, sideLabel, usedSide] of [
+      ['left', 'links', r.usedLeft],
+      ['right', 'rechts', r.usedRight],
     ] as const) {
       if (usedSide > availW) {
+        rowOverflowSide.add(`${r.id}:${sideKey}`);
         findings.push({
           ruleId: 'V-G-01',
           severity: 'error',
@@ -420,6 +554,147 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       },
       fix: { kind: 'growHeight', toMm: Math.round(flapH + overflowH) },
       dismissible: false,
+    });
+  }
+
+  // 3b. Freie 2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24)
+  const outOfBoundsIds = new Set<string>();
+
+  // V-G-22: Frei positioniertes Modul überschreitet Nutzrand oder Mittel-Falz
+  for (const pm of placedModules) {
+    if (!pm.freePositioned) continue;
+    const origin = pm.side === 'right' ? rightOrigin : 0;
+    const minX = origin + PRACTICE.edgeMarginMm;
+    const maxX = origin + flapW - PRACTICE.edgeMarginMm;
+    const minY = PRACTICE.edgeMarginMm;
+    const maxY = flapH - PRACTICE.edgeMarginMm;
+
+    const overLeft = Math.max(0, minX - pm.rect.x);
+    const overRight = Math.max(0, pm.rect.x + pm.rect.w - maxX);
+    const overTop = Math.max(0, minY - pm.rect.y);
+    const overBottom = Math.max(0, pm.rect.y + pm.rect.h - maxY);
+    const maxOver = Math.max(overLeft, overRight, overTop, overBottom);
+    if (maxOver <= 0.5) continue;
+
+    outOfBoundsIds.add(pm.instanceId);
+    let fix: Finding['fix'];
+    if (pm.rect.w > availW) {
+      fix = { kind: 'widenBase', toMm: Math.round(pm.rect.w + 2 * PRACTICE.edgeMarginMm) };
+    } else if (pm.rect.h > availH) {
+      fix = { kind: 'growHeight', toMm: Math.round(pm.rect.h + 2 * PRACTICE.edgeMarginMm) };
+    } else {
+      const spot = findNonOverlappingSpot(pm, placedModules, flapW, flapH, rightOrigin, nz, false, false);
+      const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w));
+      const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h));
+      fix = spot
+        ? { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
+        : { kind: 'moveModuleFree', moduleId: pm.instanceId, side: pm.side, xMm: clampedX, yMm: clampedY };
+    }
+
+    findings.push({
+      ruleId: 'V-G-22',
+      severity: 'error',
+      subject: { kind: 'module', id: pm.instanceId },
+      values: {
+        typ: pm.typeId,
+        ueberstand: Math.ceil(maxOver),
+        rand: PRACTICE.edgeMarginMm,
+      },
+      fix,
+      dismissible: false,
+    });
+  }
+
+  // V-G-21 (Netto-Überlappung = strenger Fehler) & V-G-23 (starke NZ-Überlappung = Warnung)
+  for (let i = 0; i < placedModules.length; i++) {
+    const a = placedModules[i]!;
+    for (let j = i + 1; j < placedModules.length; j++) {
+      const b = placedModules[j]!;
+      if (a.side !== b.side) continue;
+
+      const netOv = rectOverlap(a.rect, b.rect);
+      if (netOv.ow > 0.5 && netOv.oh > 0.5) {
+        const mover = b.locked && !a.locked ? a : b;
+        const spot = findNonOverlappingSpot(mover, placedModules, flapW, flapH, rightOrigin, nz, true, false);
+        const fix: Finding['fix'] = spot
+          ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
+          : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(netOv.ow) + 12) };
+        findings.push({
+          ruleId: 'V-G-21',
+          severity: 'error',
+          subject: { kind: 'module', id: mover.instanceId },
+          values: {
+            a: a.typeId,
+            b: b.typeId,
+            x: Math.ceil(netOv.ow),
+            y: Math.ceil(netOv.oh),
+          },
+          fix,
+          dismissible: false,
+        });
+        continue;
+      }
+
+      if (a.freePositioned || b.freePositioned) {
+        const seamOv = rectOverlap(a.seamRect, b.seamRect);
+        const minOverlap = Math.min(seamOv.ow, seamOv.oh);
+        if (minOverlap > nz + 0.5) {
+          const mover = b.locked && !a.locked ? a : b;
+          const spot = findNonOverlappingSpot(mover, placedModules, flapW, flapH, rightOrigin, nz, true, false);
+          const fix: Finding['fix'] = spot
+            ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
+            : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(minOverlap)) };
+          findings.push({
+            ruleId: 'V-G-23',
+            severity: 'warn',
+            subject: { kind: 'module', id: mover.instanceId },
+            values: {
+              a: a.typeId,
+              b: b.typeId,
+              ueberlappung: Math.ceil(minOverlap),
+              nz: Math.round(nz),
+            },
+            fix,
+            dismissible: true,
+          });
+        }
+      }
+    }
+  }
+
+  // V-G-24: Äußere Nahtzugabe ragt über physische Panelkante / Mittel-Falz hinaus (Warnung)
+  for (const pm of placedModules) {
+    if (outOfBoundsIds.has(pm.instanceId)) continue;
+    if (!pm.freePositioned && (overflowH > 0 || rowOverflowSide.has(`${pm.rowId}:${pm.side}`))) continue;
+    const origin = pm.side === 'right' ? rightOrigin : 0;
+    const clipLeft = Math.max(0, origin - pm.seamRect.x);
+    const clipRight = Math.max(0, pm.seamRect.x + pm.seamRect.w - (origin + flapW));
+    const clipTop = Math.max(0, 0 - pm.seamRect.y);
+    const clipBottom = Math.max(0, pm.seamRect.y + pm.seamRect.h - flapH);
+    const maxClip = Math.max(clipLeft, clipRight, clipTop, clipBottom);
+    if (maxClip <= 0.5) continue;
+
+    const spot = findNonOverlappingSpot(pm, placedModules, flapW, flapH, rightOrigin, nz, false, true);
+    let fix: Finding['fix'];
+    if (spot) {
+      fix = { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm };
+    } else if (clipLeft > 0 || clipRight > 0) {
+      fix = { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(clipLeft + clipRight)) };
+    } else {
+      fix = { kind: 'growHeight', toMm: Math.round(flapH + Math.ceil(clipTop + clipBottom)) };
+    }
+
+    findings.push({
+      ruleId: 'V-G-24',
+      severity: 'warn',
+      subject: { kind: 'module', id: pm.instanceId },
+      values: {
+        typ: pm.typeId,
+        ueberstand: Math.ceil(maxClip),
+        nz: Math.round(nz),
+      },
+      fix,
+      dismissible: true,
     });
   }
 
@@ -1219,6 +1494,11 @@ export function construct(p: Project): Construction {
   const totalUsed = rows.reduce((a, r) => a + r.usedMm, 0);
   const totalAvail = rows.length * availW;
   const totalRowHeightMm = rows.reduce((a, r) => a + (r.usedMm > 0 ? r.rect.h : 0), 0);
+  const freeMaxBottom = modules.reduce(
+    (mx, m) => (m.freePositioned ? Math.max(mx, m.rect.y + m.rect.h - PRACTICE.edgeMarginMm) : mx),
+    0,
+  );
+  const effectiveHeightMm = Math.max(totalRowHeightMm, freeMaxBottom);
   const rightOrigin = p.base.widthMm + p.base.spineWidthMm;
   const exactMaterialsRatio =
     materials.length > 0 ? materials.filter((m) => m.certainty === 'exact').length / materials.length : 1;
@@ -1227,8 +1507,13 @@ export function construct(p: Project): Construction {
     base: p.base,
     settings: p.settings,
     modules: modules.map((m) => {
+      const sideLeftEdge = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
       const sideRightEdge = m.side === 'right' ? rightOrigin + p.base.widthMm - PRACTICE.edgeMarginMm : p.base.widthMm - PRACTICE.edgeMarginMm;
-      const overflows = m.rect.x + m.rect.w > sideRightEdge + 0.5 || m.rect.y + m.rect.h > p.base.heightMm - PRACTICE.edgeMarginMm + 0.5;
+      const overflows =
+        m.rect.x < sideLeftEdge - 0.5 ||
+        m.rect.x + m.rect.w > sideRightEdge + 0.5 ||
+        m.rect.y < PRACTICE.edgeMarginMm - 0.5 ||
+        m.rect.y + m.rect.h > p.base.heightMm - PRACTICE.edgeMarginMm + 0.5;
       return {
         id: m.instanceId,
         typeId: m.typeId,
@@ -1246,7 +1531,7 @@ export function construct(p: Project): Construction {
       overflowLeftMm: Math.max(0, r.usedLeft - availW),
       overflowRightMm: Math.max(0, r.usedRight - availW),
     })),
-    totalRowHeightMm,
+    totalRowHeightMm: effectiveHeightMm,
     availHeightMm: availH,
     availWidthMm: availW,
     fabricPlan: {
@@ -1260,11 +1545,8 @@ export function construct(p: Project): Construction {
   });
 
   // I7/I8: der Hash hängt nur an der ABSICHT (Base, Zeilen, Modulparameter, Praxisversion),
-  // nicht an IDs, Zeitstempeln oder der Speicherreihenfolge. Die Reihenfolge der Module
-  // innerhalb einer Zeile ist dagegen Teil der Konstruktion (sie bestimmt die Anordnung
-  // auf dem Stoff) — sie fließt deterministisch als Index in den Hash ein: sortiert wird
-  // nach (Zeilenindex, Position im Modul-Array). Ein Umhängen über Zeilengrenzen hinweg
-  // ändert den Hash nicht (gleiche Zeile, gleiche Reihenfolge → gleiche Konstruktion).
+  // nicht an IDs, Zeitstempeln oder der Speicherreihenfolge. Freie 2D-Koordinaten fließen
+  // nur ein, wenn gesetzt — Projekte ohne xMm/yMm behalten exakt ihren bisherigen Hash.
   const rowIndex = new Map(p.rows.map((r, i) => [r.id, i]));
   const hashInput = JSON.stringify({
     practice: PRACTICE.version,
@@ -1281,6 +1563,7 @@ export function construct(p: Project): Construction {
           .map((k) => [k, m.params[k]]),
         rotation: m.rotation,
         side: m.side,
+        ...(isFreePositioned(m) ? { xMm: m.xMm, yMm: m.yMm } : {}),
       })),
     settings: p.settings,
   });

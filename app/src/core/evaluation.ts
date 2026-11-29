@@ -140,6 +140,8 @@ const GEOMETRY_RULES = new Set([
   'V-G-14',
   'V-G-15',
   'V-G-17',
+  'V-G-21',
+  'V-G-22',
 ]);
 
 const SEWABILITY_RULES = new Set([
@@ -148,6 +150,8 @@ const SEWABILITY_RULES = new Set([
   'V-G-16',
   'V-G-18',
   'V-G-19',
+  'V-G-23',
+  'V-G-24',
 ]);
 
 const MATERIAL_RULES = new Set(['V-G-12', 'V-G-20']);
@@ -327,7 +331,7 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
   const grade = gradeFromScore(totalScore, verdict, warns.length);
 
   // ── 4. 10-Punkte-Ingenieur-Prüfliste ─────────────────────────────────────
-  const widthErr = hasRule('V-G-01', 'error') || modules.some((m) => m.overflows);
+  const widthErr = hasRule('V-G-01', 'error') || hasRule('V-G-21', 'error') || hasRule('V-G-22', 'error') || modules.some((m) => m.overflows);
   const widthWarn = hasRule('V-G-08');
   const heightErr = hasRule('V-G-13', 'error') || hasRule('V-G-14', 'error');
   const heightWarn = hasRule('V-G-17');
@@ -339,7 +343,7 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
   const closureErr = hasRule('V-M07-05', 'error') || hasRule('V-M08-04', 'error') || hasRule('V-M07-01', 'error') || hasRule('V-M08-01', 'error');
   const closureWarn = hasRule('V-G-10') || hasRule('V-G-19');
   const turnErr = hasRule('V-G-18', 'error') || errors.some((f) => f.ruleId.startsWith('V-M') && !['V-M07-05', 'V-M08-04'].includes(f.ruleId));
-  const turnWarn = hasRule('V-G-18', 'warn') || warns.some((f) => f.ruleId.startsWith('V-M'));
+  const turnWarn = hasRule('V-G-18', 'warn') || hasRule('V-G-23', 'warn') || hasRule('V-G-24', 'warn') || warns.some((f) => f.ruleId.startsWith('V-M'));
   const fabricWarn = hasRule('V-G-12') || hasRule('V-G-20');
 
   const checklist: readonly EvaluationCheck[] = [

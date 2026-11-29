@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { mm, roundedRectPath } from '../core/geometry';
 import { canExport, downloadText, fileName, tilePiece, timestampForFile, toSvg, totalPages } from '../core/export';
+import { industrialSpec } from '../core/industrial';
 import type { ComputedPiece } from '../core/construction';
 import { useStore } from '../state/store';
 import { fmtMm, t } from '../i18n/de';
@@ -193,12 +194,20 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
             const s = Math.min(maxW / Math.max(1, p.w), maxH / Math.max(1, p.h));
             const hasSA = p.netW < p.w || p.netH < p.h;
             const netRadius = Math.max(0, p.radius - Math.min(p.netRect.x, p.netRect.y));
+            const srcMod = p.sourceModuleId ? c.modules.find((m) => m.instanceId === p.sourceModuleId) : undefined;
+            const srcSpec = srcMod ? industrialSpec(srcMod.typeId) : undefined;
             return (
               <div className="piece-card" key={p.id}>
                 <div className="piece-card-head">
                   <span className="piece-card-name">{t(p.nameKey)}</span>
                   <span className="badge solid">{p.count}×</span>
                 </div>
+                {srcSpec ? (
+                  <div className="piece-ind-strip">
+                    <span>{srcSpec.isoStitch}</span>
+                    <span>{srcSpec.isoSeam}</span>
+                  </div>
+                ) : null}
                 <div className="piece-card-svg">
                   <svg width={Math.max(20, p.w * s)} height={Math.max(20, p.h * s)} viewBox={`0 0 ${p.w} ${p.h}`} role="img" aria-label={t(p.nameKey)}>
                     <path d={roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius)} fill="#fff" stroke="var(--ink)" strokeWidth={Math.max(0.4, 1 / s)} />
@@ -268,6 +277,24 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           const maxH = 320;
           const s = Math.min(maxW / Math.max(1, inspected.w), maxH / Math.max(1, inspected.h));
           const pName = t(inspected.nameKey);
+          const srcMod = inspected.sourceModuleId ? c.modules.find((m) => m.instanceId === inspected.sourceModuleId) : undefined;
+          const srcSpec = srcMod ? industrialSpec(srcMod.typeId) : undefined;
+          const nzTop = Math.round(inspected.netRect.y);
+          const nzLeft = Math.round(inspected.netRect.x);
+          const nzRight = Math.max(0, Math.round(inspected.w - inspected.netRect.x - inspected.netRect.w));
+          const nzBottom = Math.max(0, Math.round(inspected.h - inspected.netRect.y - inspected.netRect.h));
+          const reinfMarks =
+            srcSpec && srcMod && inspected.material !== 'interfacing' && inspected.material !== 'batting'
+              ? srcSpec
+                  .reinforcements(srcMod.params, inspected.netRect.w, inspected.netRect.h)
+                  .filter(
+                    (mk) =>
+                      mk.x >= -0.5 &&
+                      mk.y >= -0.5 &&
+                      mk.x + mk.w <= inspected.netRect.w + 0.5 &&
+                      mk.y + mk.h <= inspected.netRect.h + 0.5,
+                  )
+              : [];
           return (
             <div
               className="modal-backdrop"
@@ -306,6 +333,21 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                         strokeDasharray={`${4 / s} ${3 / s}`}
                       />
                     ) : null}
+                    {reinfMarks.length > 0 ? (
+                      <g transform={`translate(${inspected.netRect.x}, ${inspected.netRect.y})`}>
+                        {reinfMarks.map((mk, idx) =>
+                          mk.kind === 'box-x' ? (
+                            <g key={idx} stroke="#9a3412" strokeWidth={Math.max(0.4, 0.8 / s)} fill="none">
+                              <rect x={mk.x} y={mk.y} width={mk.w} height={mk.h} />
+                              <line x1={mk.x} y1={mk.y} x2={mk.x + mk.w} y2={mk.y + mk.h} />
+                              <line x1={mk.x + mk.w} y1={mk.y} x2={mk.x} y2={mk.y + mk.h} />
+                            </g>
+                          ) : (
+                            <rect key={idx} x={mk.x} y={mk.y} width={mk.w} height={mk.h} rx={0.5} fill="#9a3412" fillOpacity={0.65} />
+                          ),
+                        )}
+                      </g>
+                    ) : null}
                     {showTiles ? tiles.map((tile) => (
                       <g key={tile.label}>
                         <rect
@@ -332,6 +374,28 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     )) : null}
                   </svg>
                 </div>
+
+                {srcSpec ? (
+                  <div className="piece-ind-box">
+                    <div className="piece-ind-box-head">
+                      <strong>{t('ind.patternHint')}</strong>
+                      <span className="ind-badge">{srcSpec.isoStitch}</span>
+                      <span className="ind-badge">{srcSpec.isoSeam}</span>
+                    </div>
+                    <div className="kv ind-kv">
+                      <dt>{t('ind.allowances')}</dt>
+                      <dd>{`${nzTop} / ${nzRight} / ${nzBottom} / ${nzLeft} mm`}</dd>
+                      <dt>{t('ind.stitchLen')}</dt>
+                      <dd>{`${srcSpec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–${srcSpec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm · ${t('ind.topstitch')} ${srcSpec.topstitchMm} mm`}</dd>
+                      <dt>{t('ind.reinforcement')}</dt>
+                      <dd>{t(srcSpec.reinforcementKey)}</dd>
+                      <dt>{t('ind.edgeFinish')}</dt>
+                      <dd>{t(srcSpec.edgeFinishKey)}</dd>
+                      <dt>{t('ind.qc')}</dt>
+                      <dd>{t(srcSpec.qcKey)}</dd>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="piece-modal-foot">
                   <Switch label={t('pattern.tileOverlay')} checked={showTiles} onChange={setShowTiles} />
