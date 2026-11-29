@@ -230,6 +230,12 @@ export function buildPrintHtml(
 
   if (!options.instructionsOnly) {
     // Seite 1 — Deckblatt + Kalibrierung
+    const modRows = c.modules
+      .map(
+        (m) =>
+          `<tr><td>${escapeHtml(m.typeId)}</td><td>${escapeHtml(m.summary)}</td><td class="num">${m.parametric.outerWidthMm} × ${m.parametric.outerHeightMm} mm</td><td class="num">${m.parametric.usableWidthMm} × ${m.parametric.usableHeightMm} mm</td><td class="num">${m.parametric.capacity.current}/${m.parametric.capacity.maxAtCurrentSize}</td></tr>`,
+      )
+      .join('');
     pages.push(`<section class="page cover">
     <div class="kicker">${escapeHtml(s.projectLabel)}</div>
     <h1>${escapeHtml(projectName)}</h1>
@@ -246,6 +252,7 @@ export function buildPrintHtml(
         <p>${escapeHtml(s.calibrationHint)}</p>
       </div>
     </div>
+    ${modRows ? `<table class="cutlist"><thead><tr><th>Modul</th><th>Auslegung</th><th>Außenmaß</th><th>Nutzmaß</th><th>Kapazität</th></tr></thead><tbody>${modRows}</tbody></table>` : ''}
     <div class="warn"><b>${escapeHtml(s.warning)}</b>${openWarnings.length ? `<ul>${openWarnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}</div>
     <div class="footer">${escapeHtml(s.footer)}</div>
   </section>`);

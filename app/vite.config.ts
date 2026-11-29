@@ -12,11 +12,23 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     // pdf-lib ist ~500 kB und wird erst beim PDF-Klick gebraucht — eigener Chunk,
-    // damit der Editor ohne PDF-Export schnell lädt.
+    // damit der Editor ohne PDF-Export schnell lädt. React/Zod landen im stabil
+    // cachebaren Vendor-Chunk, damit der Editor-Chunk deutlich unter dem Budget bleibt.
     rollupOptions: {
       output: {
-        manualChunks: (id: string) =>
-          id.includes('pdf-lib') || id.includes('@pdf-lib') || id.endsWith('/src/core/pdf.ts') ? 'pdf' : undefined,
+        manualChunks: (id: string) => {
+          if (id.includes('pdf-lib') || id.includes('@pdf-lib') || id.endsWith('/src/core/pdf.ts')) return 'pdf';
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/') ||
+            id.includes('/node_modules/scheduler/') ||
+            id.includes('/node_modules/zustand/') ||
+            id.includes('/node_modules/zod/')
+          ) {
+            return 'vendor';
+          }
+          return undefined;
+        },
       },
     },
   },

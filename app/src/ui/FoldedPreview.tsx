@@ -52,12 +52,12 @@ export default function FoldedPreview(): JSX.Element {
           : t('folded.fitsOk');
   const showAutoFit = !isEmpty && Math.round(spineWidthMm) < needSpine;
   // Echte Verschlüsse des Projekts — nicht verwandte Modultypen:
-  // M07 = Klettband-Lasche, M08 = Knopfverschluss, M03 = Reißverschlussfach,
-  // M13 = Abdeckklappe (Oberkante). M11 (Kettenhalter) und M16 (Scherenhalter)
-  // sind KEINE Verschlüsse und zeichnen hier nichts.
-  const hasStrap = project.modules.some((m) => m.typeId === 'M07');
+  // M07 = Klettband-Lasche, M19 = Bindeband-Verschluss, M08 = Knopfverschluss,
+  // M03/M17 = Reißverschlussfach/Sicht-RV-Fach, M13 = Abdeckklappe (Oberkante).
+  // M11 (Kettenhalter) und M16 (Scherenhalter) sind KEINE Verschlüsse und zeichnen hier nichts.
+  const hasStrap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M19');
   const hasSnap = project.modules.some((m) => m.typeId === 'M08');
-  const hasZip = project.modules.some((m) => m.typeId === 'M03');
+  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M17');
   const hasFlap = project.modules.some((m) => m.typeId === 'M13');
 
   // Front-View SVG proportions (normalize cleanly inside 360 x 260 box)

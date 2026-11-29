@@ -15,7 +15,7 @@ export type IconName =
   | 'alert' | 'info' | 'error' | 'layers' | 'scissors' | 'ruler' | 'spool' | 'needle' | 'list'
   | 'settings' | 'folder' | 'sparkle' | 'arrowRight' | 'arrowLeft' | 'arrowUp' | 'arrowDown' | 'swap' | 'book' | 'help' | 'reset' | 'shield' | 'award' | 'drag' | 'pocket' | 'divided' | 'zip'
   | 'loops' | 'strap' | 'channel' | 'button' | 'ring' | 'earring' | 'necklace' | 'brush' | 'flap'
-  | 'pouch' | 'tape' | 'scissorsTool' | 'sliders' | 'play' | 'save' | 'eye' | 'eyeOff' | 'pencil';
+  | 'pouch' | 'tape' | 'scissorsTool' | 'windowZip' | 'tiered' | 'tie' | 'handle' | 'insert' | 'sliders' | 'play' | 'save' | 'eye' | 'eyeOff' | 'pencil';
 
 const P: Record<IconName, JSX.Element> = {
   plus: <path d="M8 3v10M3 8h10" />,
@@ -82,6 +82,11 @@ const P: Record<IconName, JSX.Element> = {
   pouch: <><path d="M4 5h8l-1 8.5H5z" /><path d="M4 5c0-1.4 1.8-2.5 4-2.5S12 3.6 12 5" /><path d="M5.5 7.5h5" strokeDasharray="1.5 1.5" /></>,
   tape: <><circle cx="8" cy="8" r="5" /><circle cx="8" cy="8" r="1.5" /><path d="M11.5 11.5l2 2" /></>,
   scissorsTool: <><circle cx="4.5" cy="11" r="1.8" /><circle cx="4.5" cy="5" r="1.8" /><path d="M6 9.8L12.5 3M6 6.2L12.5 13" /></>,
+  windowZip: <><rect x="2.5" y="3.5" width="11" height="9" rx="1" /><path d="M2.5 6h11" strokeDasharray="1 1.4" /><path d="M5 8.5l2 2M8.5 8l2 2" /></>,
+  tiered: <><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M2.5 6h11M2.5 9h11" /></>,
+  tie: <><path d="M3 8h10" /><path d="M8 8L4.5 4.5M8 8l3.5-3.5M8 8l-3 4.5M8 8l3 4.5" /></>,
+  handle: <><path d="M3.5 11.5V8a4.5 4.5 0 019 0v3.5" /><path d="M2 11.5h12" /></>,
+  insert: <><rect x="3" y="2.5" width="10" height="11" rx="1" /><circle cx="5.2" cy="5.2" r="0.9" /><circle cx="5.2" cy="10.8" r="0.9" /><path d="M8 5v6" strokeDasharray="1.5 1.5" /></>,
   sliders: <><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /><circle cx="6" cy="4.5" r="1.4" fill="currentColor" /><circle cx="10" cy="8" r="1.4" fill="currentColor" /><circle cx="5" cy="11.5" r="1.4" fill="currentColor" /></>,
   play: <path d="M5 3.5l7 4.5-7 4.5z" />,
   save: <><path d="M3 3h8l2 2v8H3z" /><path d="M5.5 3v3.5h5V3" /><path d="M5.5 13V9h5v4" /></>,
@@ -127,6 +132,11 @@ export function ModuleIcon({ icon, size = 16 }: { readonly icon: string; readonl
     pouch: 'pouch',
     tape: 'tape',
     scissors: 'scissorsTool',
+    windowZip: 'windowZip',
+    tiered: 'tiered',
+    tie: 'tie',
+    handle: 'handle',
+    insert: 'insert',
   };
   return <Icon name={map[icon] ?? 'layers'} size={size} />;
 }

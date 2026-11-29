@@ -168,7 +168,7 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await expect(page.locator('.canvas-svg rect.mod-seam')).toHaveCount(5);
     await expect(page.locator('.canvas-legend-pill')).toBeVisible();
 
-    // Neues Modul (M15) landet frei auf der rechten Seite → X/Y-Position & Ausrichten prüfen
+    // Neues Modul (M15) landet neben M09 auf der linken Seite → freie 2D-Position X/Y & Nudge prüfen
     await page.locator('.lib-item[data-module-id="M15"]').first().click();
     const mod = page.locator('.canvas-svg g.mod.sel');
     await expect(mod).toHaveCount(1);
@@ -177,16 +177,16 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     const posY = page.getByRole('spinbutton', { name: /Y \(Oben\)/i });
     await expect(posX).toBeVisible();
     await expect(posY).toBeVisible();
-    await posX.fill('40');
+    await posX.fill('140');
     await posX.blur();
-    await posY.fill('60');
+    await posY.fill('16');
     await posY.blur();
-    await expect(posX).toHaveValue('40');
-    await expect(posY).toHaveValue('60');
+    await expect(posX).toHaveValue('140');
+    await expect(posY).toHaveValue('16');
 
     // Alt+Arrow verschiebt das Modul um 1 mm
     await page.keyboard.press('Alt+ArrowRight');
-    await expect(posX).toHaveValue('41');
+    await expect(posX).toHaveValue('141');
 
     // ISO 4915 / 4916 Industriestandard-Karte im Eigenschaften-Panel sichtbar
     await expect(page.locator('.pane.right .ind-card')).toBeVisible();
@@ -197,5 +197,31 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await expect(page.locator('.piece-ind-strip').first()).toContainText(/ISO 30\d/);
     await tab(page, 'Anleitung').click();
     await expect(page.locator('.step-ind-meta').first()).toContainText(/ISO 30\d/);
+  });
+
+  test('Funktional-parametrische Auslegung & neue Module M17–M21 im Editor', async ({ page }) => {
+    await openSchmuck(page);
+    // Alle 21 Module (M01–M21) sind in der Bibliothek erreichbar
+    await expect(page.locator('.lib-item[data-module-id="M17"]')).toHaveCount(1);
+    await expect(page.locator('.lib-item[data-module-id="M21"]')).toHaveCount(1);
+
+    // M09 Ringhalter hinzufügen → funktionale Auslegungs-Karte sichtbar & gekoppelte Breitenanpassung
+    await page.locator('.lib-item[data-module-id="M09"]').first().click();
+    const paramCard = page.locator('.pane.right .param-card');
+    await expect(paramCard).toBeVisible();
+    await expect(paramCard).toContainText(/Funktionale Auslegung/);
+    await expect(paramCard).toContainText(/Ringe/);
+
+    const widthInput = page.getByRole('spinbutton', { name: 'Breite', exact: true });
+    const ringsInput = page.getByRole('spinbutton', { name: 'Ringe', exact: true });
+    const widthBefore = Number(await widthInput.inputValue());
+    await ringsInput.fill('10');
+    await ringsInput.blur();
+    await expect.poll(async () => Number(await widthInput.inputValue())).toBeGreaterThan(widthBefore);
+
+    // M17 Sicht-RV-Fach hinzufügen → Klarsicht-Vinyl taucht live in der Materialliste auf
+    await page.locator('.lib-item[data-module-id="M17"]').first().click();
+    await tab(page, 'Materialien').click();
+    await expect(page.locator('table').first()).toContainText(/Klarsicht-Vinyl/i);
   });
 });

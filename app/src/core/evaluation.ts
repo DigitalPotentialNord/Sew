@@ -152,6 +152,8 @@ const SEWABILITY_RULES = new Set([
   'V-G-19',
   'V-G-23',
   'V-G-24',
+  'V-G-25',
+  'V-G-26',
 ]);
 
 const MATERIAL_RULES = new Set(['V-G-12', 'V-G-20']);
@@ -340,10 +342,23 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
   const spineWarn = hasRule('V-G-16', 'warn');
   const grainErr = hasRule('V-G-11', 'error');
   const grainWarn = hasRule('V-G-11', 'warn');
-  const closureErr = hasRule('V-M07-05', 'error') || hasRule('V-M08-04', 'error') || hasRule('V-M07-01', 'error') || hasRule('V-M08-01', 'error');
+  const closureErr =
+    hasRule('V-M07-05', 'error') ||
+    hasRule('V-M08-04', 'error') ||
+    hasRule('V-M07-01', 'error') ||
+    hasRule('V-M08-01', 'error') ||
+    hasRule('V-M19-01', 'error');
   const closureWarn = hasRule('V-G-10') || hasRule('V-G-19');
-  const turnErr = hasRule('V-G-18', 'error') || errors.some((f) => f.ruleId.startsWith('V-M') && !['V-M07-05', 'V-M08-04'].includes(f.ruleId));
-  const turnWarn = hasRule('V-G-18', 'warn') || hasRule('V-G-23', 'warn') || hasRule('V-G-24', 'warn') || warns.some((f) => f.ruleId.startsWith('V-M'));
+  const turnErr =
+    hasRule('V-G-18', 'error') ||
+    errors.some((f) => f.ruleId.startsWith('V-M') && !['V-M07-05', 'V-M08-04', 'V-M19-01'].includes(f.ruleId));
+  const turnWarn =
+    hasRule('V-G-18', 'warn') ||
+    hasRule('V-G-23', 'warn') ||
+    hasRule('V-G-24', 'warn') ||
+    hasRule('V-G-25', 'warn') ||
+    hasRule('V-G-26', 'warn') ||
+    warns.some((f) => f.ruleId.startsWith('V-M'));
   const fabricWarn = hasRule('V-G-12') || hasRule('V-G-20');
 
   const checklist: readonly EvaluationCheck[] = [
@@ -393,7 +408,7 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
       status: closureErr ? 'fail' : closureWarn ? 'warn' : 'pass',
       labelKey: 'eval.check.closure',
       detailKey: closureErr ? 'eval.check.closure.fail' : closureWarn ? 'eval.check.closure.warn' : 'eval.check.closure.ok',
-      values: { count: modules.filter((m) => m.typeId === 'M07' || m.typeId === 'M08').length },
+      values: { count: modules.filter((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19').length },
     },
     {
       id: 'chk-sewability',

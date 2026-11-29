@@ -1,0 +1,1540 @@
+/**
+ * Einheitliches funktional-parametrisches Modulmodell (Single Source of Truth).
+ *
+ * Grundsatz: Funktionale Parametrik statt proportionaler Skalierung.
+ * Alle Kapazitäts-, Nutzmaß-, Grenz-, Materialdicken- und Kompatibilitätsberechnungen
+ * für M01–M21 liegen ausschließlich hier und werden von Konstruktion, Validierung,
+ * Konfigurator, Vorschau, Zuschnitt und PDF-Export gemeinsam genutzt.
+ *
+ * Kein React, kein DOM, keine Zeit, kein Zufall.
+ */
+import { clamp, mm, type Mm } from './geometry';
+import { PRACTICE } from './practice';
+import type {
+  LayoutContext,
+  ModuleFunctionClass,
+  ModuleTypeId,
+  ParamRuleSpec,
+  ParamValue,
+  ParametricAdjustment,
+  ParametricChangeResult,
+  ParametricEvaluation,
+  Params,
+} from './types';
+
+const num = (v: unknown, fb = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+const bool = (v: unknown, fb = false): boolean => (typeof v === 'boolean' ? v : fb);
+const str = (v: unknown, fb = ''): string => (typeof v === 'string' ? v : fb);
+
+// ─── Einzel-Formeln (von modules.ts und evaluateModuleParametrics geteilt) ───
+
+export function ringSpec(ringTyp: string): { readonly w: number; readonly gap: number } {
+  if (ringTyp === 'schmal') return { w: 4, gap: 5 };
+  if (ringTyp === 'breit') return { w: 10, gap: 8 };
+  return { w: 6, gap: 6 };
+}
+
+export function ringEndZoneMm(befestigung: string): number {
+  return befestigung === 'bindeband' ? PRACTICE.ringTieEndZoneMm : PRACTICE.ringSnapEndZoneMm;
+}
+
+export function ringCapacity(breite: number, ringe: number, ringTyp: string, befestigung: string): {
+  readonly endZone: number;
+  readonly usableW: number;
+  readonly pitch: number;
+  readonly maxRings: number;
+  readonly requiredWidth: number;
+} {
+  const endZone = ringEndZoneMm(befestigung);
+  const { w: rw, gap } = ringSpec(ringTyp);
+  const pitch = rw + gap;
+  const usableW = Math.max(0, breite - 2 * endZone);
+  const maxRings = usableW < rw ? 0 : 1 + Math.floor((usableW - rw) / pitch);
+  const requiredWidth = 2 * endZone + Math.max(1, ringe) * rw + Math.max(0, ringe - 1) * gap;
+  return { endZone, usableW, pitch, maxRings, requiredWidth };
+}
+
+export function earringPairGapMm(ohrringTyp: string): number {
+  if (ohrringTyp === 'creolen') return 8;
+  if (ohrringTyp === 'haenger') return 6;
+  return 2;
+}
+
+export function earringEndZoneMm(befestigung: string): number {
+  return befestigung === 'aufgesteppt' ? PRACTICE.earringStitchedEndZoneMm : PRACTICE.earringSnapEndZoneMm;
+}
+
+export function earringMaxHeightMm(ohrringTyp: string): number {
+  return ohrringTyp === 'haenger' ? 68 : PRACTICE.earringMaxFunctionalHeightMm;
+}
+
+export function earringCapacity(breite: number, paare: number, lochAbstand: number, ohrringTyp: string, befestigung: string): {
+  readonly endZone: number;
+  readonly usableW: number;
+  readonly pitch: number;
+  readonly maxPairs: number;
+  readonly requiredWidth: number;
+} {
+  const endZone = earringEndZoneMm(befestigung);
+  const gap = earringPairGapMm(ohrringTyp);
+  const pitch = lochAbstand + gap;
+  const usableW = Math.max(0, breite - 2 * endZone);
+  const maxPairs = usableW < lochAbstand ? 0 : 1 + Math.floor((usableW - lochAbstand) / Math.max(1, pitch));
+  const requiredWidth = 2 * endZone + Math.max(1, paare) * lochAbstand + Math.max(0, paare - 1) * gap;
+  return { endZone, usableW, pitch, maxPairs, requiredWidth };
+}
+
+export function elasticMetrics(p: Params): {
+  readonly carrierHeightMm: Mm;
+  readonly loopRawMm: number;
+  readonly stretchPct: number;
+  readonly usableW: number;
+  readonly minPitchMm: number;
+  readonly maxLoops: number;
+  readonly requiredWidthMm: number;
+} {
+  const w = num(p.breite, 140);
+  const loops = Math.max(1, Math.round(num(p.loops, 4)));
+  const gw = num(p.gegenstandBreite, 12);
+  const gd = num(p.gegenstandDicke, 10);
+  const bw = num(p.bandbreite, 12);
+  const zug = num(p.zug, PRACTICE.elasticGripMm);
+  const carrierHeightMm = mm(Math.max(26, bw + 14));
+  const loopRawMm = gw + 2 * gd;
+  const stretchPct = Math.round((zug / Math.max(1, loopRawMm)) * 100);
+  const usableW = Math.max(0, w - 2 * PRACTICE.channelEdgeSeamMm);
+  const minPitchMm = gw + PRACTICE.minElasticBarTackMm;
+  const maxLoops = usableW < gw ? 0 : 1 + Math.floor((usableW - gw) / Math.max(1, minPitchMm));
+  const requiredWidthMm =
+    loops <= 1
+      ? gw + 2 * PRACTICE.channelEdgeSeamMm
+      : loops * gw + (loops - 1) * PRACTICE.minElasticBarTackMm + 2 * PRACTICE.channelEdgeSeamMm;
+  return { carrierHeightMm, loopRawMm, stretchPct, usableW, minPitchMm, maxLoops, requiredWidthMm };
+}
+
+export function needleChannelWidthMm(p: Params): Mm {
+  const staerke = num(p.nadelstaerke, 4);
+  const paare = Math.max(1, Math.round(num(p.paare, 1)));
+  const buendel = str(p.buendel, 'paar');
+  if (buendel === 'nadelspiel') {
+    const perSet = Math.ceil(staerke * 2.2 + 2 * PRACTICE.needleClearanceMm + 2);
+    return mm(Math.round(paare * perSet + 2 * PRACTICE.channelEdgeSeamMm));
+  }
+  if (buendel === 'einzel') {
+    const perSingle = Math.ceil(staerke * 1.15 + 2 * PRACTICE.needleClearanceMm);
+    return mm(Math.round(paare * perSingle + 2 * PRACTICE.channelEdgeSeamMm));
+  }
+  return mm(Math.round(paare * (staerke + 2 * PRACTICE.needleClearanceMm) + 2 * PRACTICE.channelEdgeSeamMm));
+}
+
+export function zipOpeningWidthMm(breite: number): number {
+  return Math.max(0, Math.round(breite - 2 * PRACTICE.zipEndTabMm - PRACTICE.zipSliderParkingMm));
+}
+
+export function tieredPocketHeightMm(p: Params): Mm {
+  const stufen = Math.round(clamp(num(p.stufen, 3), 2, 4));
+  const frontH = num(p.vorderHoehe, 68);
+  const step = num(p.stufenVersatz, 24);
+  return mm(Math.round(frontH + (stufen - 1) * step));
+}
+
+export function tieMinLengthMm(bindeArt: string, ctx: LayoutContext): number {
+  if (bindeArt === 'wickeln') {
+    return Math.min(620, Math.round(ctx.panelWidthMm * 2 + (ctx.spineWidthMm ?? 20) + 140));
+  }
+  return 180;
+}
+
+export function handleFootprintMm(p: Params): { readonly w: Mm; readonly h: Mm; readonly cutLen: number; readonly gripSpan: number } {
+  const art = str(p.griffArt, 'tragegriff');
+  const bw = num(p.bandbreite, 22);
+  const arc = num(p.bogenLaenge, 175);
+  const gripSpan = Math.round(arc * 0.62);
+  const cutLen = Math.round(arc + 2 * PRACTICE.handleAnchorTabMm);
+  const w = art === 'tragegriff' ? mm(Math.round(clamp(arc * 0.6, 85, 160))) : mm(Math.max(28, bw + 12));
+  const h = mm(Math.max(26, bw + 12));
+  return { w, h, cutLen, gripSpan };
+}
+
+export function insertBulkMm(kernStaerke: string): number {
+  if (kernStaerke === 'fest') return 13;
+  if (kernStaerke === 'leicht') return 6;
+  return 9;
+}
+
+// ─── Parameter-Regeln je Modultyp (Rolle, Grenzen, Begründung) ───────────────
+
+export const PARAM_RULES: Readonly<Record<ModuleTypeId, readonly ParamRuleSpec[]>> = {
+  M01: [
+    { key: 'breite', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'hoehe', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'saum', role: 'stepped', reasonKey: 'prole.reason.edgeFinish' },
+    { key: 'saumbreite', role: 'bounded', functionalMin: 6, functionalMax: 25, reasonKey: 'prole.reason.hemBound' },
+    { key: 'inhaltTiefe', role: 'material', functionalMin: 0, functionalMax: 25, reasonKey: 'prole.reason.contentDepth' },
+  ],
+  M02: [
+    { key: 'breite', role: 'dependent', reasonKey: 'prole.reason.sectionWidth' },
+    { key: 'hoehe', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'sections', role: 'capacity', reasonKey: 'prole.reason.sectionCount' },
+    { key: 'steg', role: 'bounded', functionalMin: 0, functionalMax: 20, reasonKey: 'prole.reason.dividerGap' },
+  ],
+  M03: [
+    { key: 'breite', role: 'bounded', functionalMin: 90, functionalMax: 300, reasonKey: 'prole.reason.zipOpening' },
+    { key: 'hoehe', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'ziptype', role: 'stepped', reasonKey: 'prole.reason.zipType' },
+    { key: 'bauart', role: 'stepped', reasonKey: 'prole.reason.zipMount' },
+    { key: 'inhaltTiefe', role: 'material', functionalMin: 0, functionalMax: 30, reasonKey: 'prole.reason.contentDepth' },
+  ],
+  M04: [
+    { key: 'breite', role: 'dependent', reasonKey: 'prole.reason.elasticSpan' },
+    { key: 'loops', role: 'capacity', reasonKey: 'prole.reason.elasticCount' },
+    { key: 'gegenstandBreite', role: 'material', reasonKey: 'prole.reason.objectDim' },
+    { key: 'gegenstandDicke', role: 'material', reasonKey: 'prole.reason.objectDim' },
+    { key: 'bandbreite', role: 'material', reasonKey: 'prole.reason.elasticCarrier' },
+    { key: 'zug', role: 'bounded', functionalMin: 0, functionalMax: 14, reasonKey: 'prole.reason.elasticStretch' },
+  ],
+  M05: [
+    { key: 'anzahl', role: 'capacity', reasonKey: 'prole.reason.loopCount' },
+    { key: 'umfang', role: 'material', reasonKey: 'prole.reason.objectCirc' },
+    { key: 'bandbreite', role: 'material', reasonKey: 'prole.reason.webbingLoad' },
+  ],
+  M06: [
+    { key: 'nadellaenge', role: 'material', reasonKey: 'prole.reason.needleLen' },
+    { key: 'nadelstaerke', role: 'material', reasonKey: 'prole.reason.needleDia' },
+    { key: 'paare', role: 'capacity', reasonKey: 'prole.reason.needleSets' },
+    { key: 'buendel', role: 'stepped', reasonKey: 'prole.reason.needleBundle' },
+    { key: 'zugabe', role: 'bounded', functionalMin: 4, functionalMax: 30, reasonKey: 'prole.reason.needleClearance' },
+    { key: 'verstaerkung', role: 'material', reasonKey: 'prole.reason.reinforce' },
+    { key: 'etikett', role: 'stepped', reasonKey: 'prole.reason.sizeLabel' },
+  ],
+  M07: [
+    { key: 'anzahl', role: 'capacity', reasonKey: 'prole.reason.closureCount' },
+    { key: 'bandbreite', role: 'material', reasonKey: 'prole.reason.webbingLoad' },
+    { key: 'laenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+    { key: 'ueberlappung', role: 'bounded', functionalMin: 20, functionalMax: 120, reasonKey: 'prole.reason.velcroGrip' },
+  ],
+  M08: [
+    { key: 'knopfDurchmesser', role: 'material', reasonKey: 'prole.reason.buttonDia' },
+    { key: 'laschenLaenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+    { key: 'laschenBreite', role: 'bounded', reasonKey: 'prole.reason.buttonTabRatio' },
+  ],
+  M09: [
+    { key: 'ringe', role: 'capacity', reasonKey: 'prole.reason.ringCount' },
+    { key: 'ringTyp', role: 'stepped', reasonKey: 'prole.reason.ringType' },
+    { key: 'befestigung', role: 'stepped', reasonKey: 'prole.reason.ringMount' },
+    { key: 'breite', role: 'dependent', functionalMax: PRACTICE.ringMaxFunctionalWidthMm, reasonKey: 'prole.reason.ringLength' },
+    { key: 'hoehe', role: 'bounded', functionalMin: 18, functionalMax: PRACTICE.ringMaxFunctionalHeightMm, reasonKey: 'prole.reason.ringHeight' },
+    { key: 'polsterung', role: 'material', functionalMin: 0, functionalMax: 15, reasonKey: 'prole.reason.ringPadding' },
+  ],
+  M10: [
+    { key: 'paare', role: 'capacity', reasonKey: 'prole.reason.earringCount' },
+    { key: 'lochAbstand', role: 'bounded', functionalMin: 5, functionalMax: 24, reasonKey: 'prole.reason.holePitch' },
+    { key: 'ohrringTyp', role: 'stepped', reasonKey: 'prole.reason.earringType' },
+    { key: 'befestigung', role: 'stepped', reasonKey: 'prole.reason.earringMount' },
+    { key: 'breite', role: 'dependent', functionalMax: PRACTICE.earringMaxFunctionalWidthMm, reasonKey: 'prole.reason.earringLength' },
+    { key: 'hoehe', role: 'bounded', functionalMin: 22, functionalMax: PRACTICE.earringMaxFunctionalHeightMm, reasonKey: 'prole.reason.earringHeight' },
+  ],
+  M11: [
+    { key: 'haken', role: 'capacity', reasonKey: 'prole.reason.chainCount' },
+    { key: 'halterArt', role: 'stepped', reasonKey: 'prole.reason.chainMount' },
+    { key: 'breite', role: 'dependent', reasonKey: 'prole.reason.chainSpacing' },
+    { key: 'hoehe', role: 'bounded', functionalMin: 60, functionalMax: 300, reasonKey: 'prole.reason.chainDrop' },
+  ],
+  M12: [
+    { key: 'breite', role: 'dependent', reasonKey: 'prole.reason.sectionWidth' },
+    { key: 'hoehe', role: 'bounded', reasonKey: 'prole.reason.brushHeight' },
+    { key: 'sections', role: 'capacity', reasonKey: 'prole.reason.sectionCount' },
+    { key: 'schraeg', role: 'stepped', reasonKey: 'prole.reason.slantTop' },
+  ],
+  M13: [
+    { key: 'breite', role: 'free', reasonKey: 'prole.reason.flapCover' },
+    { key: 'hoehe', role: 'bounded', functionalMin: 35, functionalMax: 260, reasonKey: 'prole.reason.flapCover' },
+    { key: 'knopf', role: 'stepped', reasonKey: 'prole.reason.snapFix' },
+  ],
+  M14: [
+    { key: 'breite', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'hoehe', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'mitZug', role: 'stepped', reasonKey: 'prole.reason.drawstring' },
+  ],
+  M15: [
+    { key: 'breite', role: 'bounded', reasonKey: 'prole.reason.roundRatio' },
+    { key: 'hoehe', role: 'bounded', reasonKey: 'prole.reason.roundRatio' },
+  ],
+  M16: [
+    { key: 'laenge', role: 'material', reasonKey: 'prole.reason.scissorLen' },
+    { key: 'breite', role: 'bounded', functionalMin: 32, functionalMax: 110, reasonKey: 'prole.reason.scissorHandle' },
+  ],
+  M17: [
+    { key: 'breite', role: 'bounded', functionalMin: 90, functionalMax: 300, reasonKey: 'prole.reason.zipOpening' },
+    { key: 'hoehe', role: 'bounded', functionalMin: 60, functionalMax: 240, reasonKey: 'prole.reason.windowHeight' },
+    { key: 'fensterMaterial', role: 'material', reasonKey: 'prole.reason.windowMat' },
+    { key: 'blendenHoehe', role: 'bounded', functionalMin: 12, functionalMax: 35, reasonKey: 'prole.reason.trimBand' },
+    { key: 'inhaltTiefe', role: 'material', functionalMin: 0, functionalMax: 25, reasonKey: 'prole.reason.contentDepth' },
+  ],
+  M18: [
+    { key: 'breite', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'stufen', role: 'capacity', functionalMin: 2, functionalMax: 4, reasonKey: 'prole.reason.tierCount' },
+    { key: 'vorderHoehe', role: 'bounded', functionalMin: 45, functionalMax: 160, reasonKey: 'prole.reason.tierFront' },
+    { key: 'stufenVersatz', role: 'bounded', functionalMin: 15, functionalMax: 40, reasonKey: 'prole.reason.tierStep' },
+  ],
+  M19: [
+    { key: 'bindeArt', role: 'stepped', reasonKey: 'prole.reason.tieMode' },
+    { key: 'bandbreite', role: 'material', functionalMin: 10, functionalMax: 30, reasonKey: 'prole.reason.webbingLoad' },
+    { key: 'laenge', role: 'dependent', reasonKey: 'prole.reason.tieLength' },
+  ],
+  M20: [
+    { key: 'griffArt', role: 'stepped', reasonKey: 'prole.reason.handleMode' },
+    { key: 'bandbreite', role: 'material', functionalMin: 12, functionalMax: 35, reasonKey: 'prole.reason.webbingLoad' },
+    { key: 'bogenLaenge', role: 'bounded', reasonKey: 'prole.reason.handleArc' },
+    { key: 'verstaerkt', role: 'material', reasonKey: 'prole.reason.reinforce' },
+  ],
+  M21: [
+    { key: 'breite', role: 'bounded', reasonKey: 'prole.reason.insertFit' },
+    { key: 'hoehe', role: 'bounded', reasonKey: 'prole.reason.insertFit' },
+    { key: 'befestigung', role: 'stepped', reasonKey: 'prole.reason.insertMount' },
+    { key: 'kernStaerke', role: 'material', reasonKey: 'prole.reason.insertCore' },
+    { key: 'passformSpielMm', role: 'bounded', functionalMin: 4, functionalMax: 20, reasonKey: 'prole.reason.insertClearance' },
+  ],
+};
+
+export function paramRule(typeId: ModuleTypeId, key: string): ParamRuleSpec | undefined {
+  return PARAM_RULES[typeId].find((r) => r.key === key);
+}
+
+// ─── Vollständige funktional-parametrische Bewertung pro Instanz ─────────────
+
+export function evaluateModuleParametrics(
+  typeId: ModuleTypeId,
+  p: Params,
+  ctx: LayoutContext,
+): ParametricEvaluation {
+  switch (typeId) {
+    case 'M01': {
+      const w = num(p.breite, 90);
+      const h = num(p.hoehe, 90);
+      const sb = num(p.saumbreite, 10);
+      const depth = num(p.inhaltTiefe, 0);
+      const usableW = Math.max(0, w - 8);
+      const usableH = Math.max(0, h - sb - 4);
+      const volumeCm3 = Math.round((usableW * usableH * Math.max(6, depth || 8)) / 1000);
+      const bulk = 5 + Math.round(depth * 0.4);
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: usableW,
+        usableHeightMm: usableH,
+        attachmentZoneXMm: 4,
+        attachmentZoneYMm: Math.round((sb + 4) / 2),
+        minFunctionalWidthMm: 30,
+        maxFunctionalWidthMm: 260,
+        minFunctionalHeightMm: Math.max(30, sb + 16),
+        maxFunctionalHeightMm: 400,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.fach',
+          requiredWidthMm: 30,
+          requiredHeightMm: Math.max(30, sb + 16),
+          openingWidthMm: usableW,
+          volumeCm3,
+          fits: usableW >= 16 && usableH >= 14,
+        },
+        material: {
+          layerCount: str(p.saum, 'saum') === 'saum' ? 2 : 1,
+          effectiveBulkMm: bulk,
+          requiresReinforcement: depth >= 12,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 10,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.pocket',
+        summaryValues: { nutzB: usableW, nutzH: usableH, vol: volumeCm3 },
+      };
+    }
+
+    case 'M02': {
+      const w = num(p.breite, 140);
+      const h = num(p.hoehe, 100);
+      const n = Math.max(2, Math.round(num(p.sections, 3)));
+      const steg = num(p.steg, 4);
+      const pitch = Math.round((w - (n - 1) * steg) / n);
+      const maxN = Math.max(1, Math.floor((w + steg) / (PRACTICE.minSectionMm + steg)));
+      const reqW = n * PRACTICE.minSectionMm + (n - 1) * steg;
+      const fits = pitch >= PRACTICE.minSectionMm;
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - (n - 1) * steg - 6),
+        usableHeightMm: Math.max(0, h - 14),
+        attachmentZoneXMm: 3,
+        attachmentZoneYMm: 7,
+        minFunctionalWidthMm: reqW,
+        maxFunctionalWidthMm: 300,
+        minFunctionalHeightMm: 35,
+        maxFunctionalHeightMm: 400,
+        capacity: {
+          current: n,
+          maxAtCurrentSize: Math.min(12, maxN),
+          absoluteMax: 12,
+          unitKey: 'cap.unit.faecher',
+          requiredWidthMm: reqW,
+          requiredHeightMm: 35,
+          slotPitchMm: pitch,
+          openingWidthMm: Math.max(0, pitch - 2),
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 6,
+          requiresReinforcement: false,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 10,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.sections',
+        summaryValues: { anzahl: n, fachB: pitch, max: Math.min(12, maxN) },
+        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: Math.min(12, maxN), reqW } } : {}),
+      };
+    }
+
+    case 'M03': {
+      const w = num(p.breite, 150);
+      const h = num(p.hoehe, 110);
+      const bauart = str(p.bauart, 'eingesetzt');
+      const depth = num(p.inhaltTiefe, 0);
+      const opening = zipOpeningWidthMm(w);
+      const usableH = Math.max(0, h - 16);
+      const volumeCm3 = Math.round((Math.max(0, w - 12) * usableH * Math.max(10, depth || 12)) / 1000);
+      const minW = Math.max(PRACTICE.minZipMm, 2 * PRACTICE.zipEndTabMm + PRACTICE.zipSliderParkingMm + PRACTICE.minZipOpeningMm);
+      const fits = w >= PRACTICE.minZipMm && opening >= PRACTICE.minZipOpeningMm;
+      const bulk = 9 + Math.round(depth * 0.45) + (bauart === 'aufgesetzt' ? 2 : 0);
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: opening,
+        usableHeightMm: usableH,
+        attachmentZoneXMm: PRACTICE.zipEndTabMm,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: minW,
+        maxFunctionalWidthMm: 300,
+        minFunctionalHeightMm: 40,
+        maxFunctionalHeightMm: 300,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.fach',
+          requiredWidthMm: minW,
+          requiredHeightMm: 40,
+          openingWidthMm: opening,
+          volumeCm3,
+          fits,
+        },
+        material: {
+          layerCount: bauart === 'aufgesetzt' ? 3 : 2,
+          effectiveBulkMm: bulk,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.zipper',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 6,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.zip',
+        summaryValues: { oeffnung: opening, nutzH: usableH, vol: volumeCm3 },
+        ...(!fits ? { alternativeKey: 'param.alt.widenZip', alternativeValues: { minW } } : {}),
+      };
+    }
+
+    case 'M04': {
+      const w = num(p.breite, 140);
+      const loops = Math.max(1, Math.round(num(p.loops, 4)));
+      const em = elasticMetrics(p);
+      const fits = loops <= em.maxLoops && em.stretchPct <= PRACTICE.maxElasticStretchPct;
+      const gd = num(p.gegenstandDicke, 10);
+      const bw = num(p.bandbreite, 12);
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: em.carrierHeightMm,
+        usableWidthMm: em.usableW,
+        usableHeightMm: bw,
+        attachmentZoneXMm: PRACTICE.channelEdgeSeamMm,
+        attachmentZoneYMm: Math.round((em.carrierHeightMm - bw) / 2),
+        minFunctionalWidthMm: em.requiredWidthMm,
+        maxFunctionalWidthMm: 300,
+        minFunctionalHeightMm: em.carrierHeightMm,
+        maxFunctionalHeightMm: em.carrierHeightMm,
+        capacity: {
+          current: loops,
+          maxAtCurrentSize: Math.min(20, em.maxLoops),
+          absoluteMax: 20,
+          unitKey: 'cap.unit.schlaufen',
+          requiredWidthMm: em.requiredWidthMm,
+          requiredHeightMm: em.carrierHeightMm,
+          slotPitchMm: em.minPitchMm,
+          stretchPct: em.stretchPct,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 5 + Math.round(gd * 0.4),
+          requiresReinforcement: bw >= 20,
+          hardwareSummaryKey: 'hw.elastic',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 12,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.elastic',
+        summaryValues: { loops, max: Math.min(20, em.maxLoops), dehnung: em.stretchPct },
+        ...(!fits
+          ? {
+              alternativeKey: em.stretchPct > PRACTICE.maxElasticStretchPct ? 'param.alt.reduceStretch' : 'param.alt.reduceLoops',
+              alternativeValues: { max: Math.max(1, Math.min(20, em.maxLoops)), reqW: em.requiredWidthMm },
+            }
+          : {}),
+      };
+    }
+
+    case 'M05': {
+      const anzahl = Math.max(1, Math.round(num(p.anzahl, 2)));
+      const umfang = num(p.umfang, 70);
+      const bw = num(p.bandbreite, 20);
+      const w = anzahl * (bw + 16) + 16;
+      const h = Math.max(46, Math.round(umfang * 0.4));
+      const dia = Math.round(umfang / Math.PI);
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: w - 16,
+        usableHeightMm: h - 10,
+        attachmentZoneXMm: 8,
+        attachmentZoneYMm: 5,
+        minFunctionalWidthMm: w,
+        maxFunctionalWidthMm: 6 * (50 + 16) + 16,
+        minFunctionalHeightMm: h,
+        maxFunctionalHeightMm: h,
+        capacity: {
+          current: anzahl,
+          maxAtCurrentSize: anzahl,
+          absoluteMax: 6,
+          unitKey: 'cap.unit.schlaufen',
+          requiredWidthMm: w,
+          requiredHeightMm: h,
+          slotPitchMm: bw + 16,
+          fits: true,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: Math.min(18, 6 + Math.round(dia * 0.25)),
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.webbing',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 10,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.webbingLoop',
+        summaryValues: { anzahl, dia, umfang },
+      };
+    }
+
+    case 'M06': {
+      const w = needleChannelWidthMm(p);
+      const h = num(p.nadellaenge, 200) + num(p.zugabe, 12);
+      const paare = Math.max(1, Math.round(num(p.paare, 1)));
+      const staerke = num(p.nadelstaerke, 4);
+      const buendel = str(p.buendel, 'paar');
+      const unitKey = buendel === 'nadelspiel' ? 'cap.unit.nadelspiele' : buendel === 'einzel' ? 'cap.unit.nadeln' : 'cap.unit.paare';
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 2 * PRACTICE.channelEdgeSeamMm),
+        usableHeightMm: num(p.nadellaenge, 200),
+        attachmentZoneXMm: PRACTICE.channelEdgeSeamMm,
+        attachmentZoneYMm: Math.round(num(p.zugabe, 12) / 2),
+        minFunctionalWidthMm: w,
+        maxFunctionalWidthMm: w,
+        minFunctionalHeightMm: h,
+        maxFunctionalHeightMm: h,
+        capacity: {
+          current: paare,
+          maxAtCurrentSize: paare,
+          absoluteMax: 6,
+          unitKey,
+          requiredWidthMm: w,
+          requiredHeightMm: h,
+          slotPitchMm: Math.round((w - 2 * PRACTICE.channelEdgeSeamMm) / paare),
+          fits: true,
+        },
+        material: {
+          layerCount: bool(p.verstaerkung, true) ? 3 : 2,
+          effectiveBulkMm: 4 + Math.round(staerke * (buendel === 'nadelspiel' ? 0.7 : 0.45)),
+          requiresReinforcement: bool(p.verstaerkung, true),
+          hardwareSummaryKey: bool(p.etikett, false) ? 'hw.vinylLabel' : 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 16,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.needle',
+        summaryValues: { paare, staerke, breite: w },
+      };
+    }
+
+    case 'M07': {
+      const anzahl = Math.max(1, Math.round(num(p.anzahl, 1)));
+      const bw = num(p.bandbreite, 25);
+      const laenge = num(p.laenge, 140);
+      const ov = num(p.ueberlappung, 40);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minLen = spine + ov;
+      const areaCm2 = Math.round((bw * ov) / 100);
+      const w = anzahl * (bw + 16) + 12;
+      const h = Math.max(36, Math.round(laenge * 0.28));
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: bw,
+        usableHeightMm: ov,
+        attachmentZoneXMm: 8,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: w,
+        maxFunctionalWidthMm: w,
+        minFunctionalHeightMm: h,
+        maxFunctionalHeightMm: h,
+        capacity: {
+          current: anzahl,
+          maxAtCurrentSize: 2,
+          absoluteMax: 2,
+          unitKey: 'cap.unit.laschen',
+          requiredWidthMm: w,
+          requiredHeightMm: h,
+          volumeCm3: areaCm2,
+          fits: laenge >= minLen,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 3,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.velcro',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.velcro',
+        summaryValues: { anzahl, laenge, haft: areaCm2 },
+        ...(laenge < minLen ? { alternativeKey: 'param.alt.growStrap', alternativeValues: { minLen } } : {}),
+      };
+    }
+
+    case 'M08': {
+      const d = num(p.knopfDurchmesser, 18);
+      const ll = num(p.laschenLaenge, 65);
+      const lb = num(p.laschenBreite, 28);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minW = d + 6;
+      const maxW = Math.min(60, Math.round(d * 2.6));
+      const minL = spine + d + PRACTICE.buttonTabMarginMm;
+      const fits = lb >= minW && lb <= maxW && ll >= minL;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: lb + 16,
+        outerHeightMm: ll,
+        usableWidthMm: lb,
+        usableHeightMm: Math.max(0, ll - spine),
+        attachmentZoneXMm: 8,
+        attachmentZoneYMm: 10,
+        minFunctionalWidthMm: minW + 16,
+        maxFunctionalWidthMm: maxW + 16,
+        minFunctionalHeightMm: minL,
+        maxFunctionalHeightMm: 200,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.verschluss',
+          requiredWidthMm: minW + 16,
+          requiredHeightMm: minL,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: Math.max(4, Math.round(d * 0.28)),
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.button',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.button',
+        summaryValues: { knopf: d, loch: d + 3, lasche: ll },
+        ...(!fits ? { alternativeKey: 'param.alt.buttonTab', alternativeValues: { minW, maxW, minL } } : {}),
+      };
+    }
+
+    case 'M09': {
+      const w = num(p.breite, 106);
+      const h = num(p.hoehe, 46);
+      const ringe = Math.max(1, Math.round(num(p.ringe, 6)));
+      const polsterung = num(p.polsterung, 6);
+      const ringTyp = str(p.ringTyp, 'standard');
+      const befestigung = str(p.befestigung, 'druckknopf');
+      const rc = ringCapacity(w, ringe, ringTyp, befestigung);
+      const maxH = PRACTICE.ringMaxFunctionalHeightMm;
+      const maxW = PRACTICE.ringMaxFunctionalWidthMm;
+      const fits = ringe <= rc.maxRings && h <= maxH && w <= maxW;
+      const bulk = 6 + polsterung;
+      return {
+        typeId,
+        functionClass: 'jewelry',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: rc.usableW,
+        usableHeightMm: Math.min(h, maxH),
+        attachmentZoneXMm: rc.endZone,
+        attachmentZoneYMm: 4,
+        minFunctionalWidthMm: rc.requiredWidth,
+        maxFunctionalWidthMm: maxW,
+        minFunctionalHeightMm: 18,
+        maxFunctionalHeightMm: maxH,
+        capacity: {
+          current: ringe,
+          maxAtCurrentSize: Math.min(16, rc.maxRings),
+          absoluteMax: 16,
+          unitKey: 'cap.unit.ringe',
+          requiredWidthMm: rc.requiredWidth,
+          requiredHeightMm: Math.min(h, maxH),
+          slotPitchMm: rc.pitch,
+          fits,
+        },
+        material: {
+          layerCount: polsterung > 0 ? 3 : 2,
+          effectiveBulkMm: bulk,
+          requiresReinforcement: true,
+          hardwareSummaryKey: befestigung === 'bindeband' ? 'hw.tieRibbon' : 'hw.snaps2',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 8,
+          detachable: true,
+          hasHardHardware: befestigung === 'druckknopf',
+        },
+        summaryKey: 'param.sum.rings',
+        summaryValues: { ringe, max: Math.min(16, rc.maxRings), nutzB: rc.usableW, rand: rc.endZone },
+        ...(!fits
+          ? {
+              alternativeKey:
+                h > maxH
+                  ? 'param.alt.ringHeight'
+                  : w > maxW
+                    ? 'param.alt.splitRingBar'
+                    : 'param.alt.ringCapacity',
+              alternativeValues: {
+                max: Math.max(1, Math.min(16, rc.maxRings)),
+                reqW: Math.min(maxW, rc.requiredWidth),
+                maxH,
+                maxW,
+              },
+            }
+          : {}),
+      };
+    }
+
+    case 'M10': {
+      const w = num(p.breite, 106);
+      const h = num(p.hoehe, 46);
+      const paare = Math.max(1, Math.round(num(p.paare, 6)));
+      const lochAbstand = num(p.lochAbstand, 12);
+      const ohrringTyp = str(p.ohrringTyp, 'stecker');
+      const befestigung = str(p.befestigung, 'druckknopf');
+      const ec = earringCapacity(w, paare, lochAbstand, ohrringTyp, befestigung);
+      const maxH = earringMaxHeightMm(ohrringTyp);
+      const maxW = PRACTICE.earringMaxFunctionalWidthMm;
+      const fits = paare <= ec.maxPairs && h <= maxH && w <= maxW;
+      return {
+        typeId,
+        functionClass: 'jewelry',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: ec.usableW,
+        usableHeightMm: Math.min(h, maxH),
+        attachmentZoneXMm: ec.endZone,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: ec.requiredWidth,
+        maxFunctionalWidthMm: maxW,
+        minFunctionalHeightMm: 22,
+        maxFunctionalHeightMm: maxH,
+        capacity: {
+          current: paare,
+          maxAtCurrentSize: Math.min(16, ec.maxPairs),
+          absoluteMax: 16,
+          unitKey: 'cap.unit.paare',
+          requiredWidthMm: ec.requiredWidth,
+          requiredHeightMm: Math.min(h, maxH),
+          slotPitchMm: ec.pitch,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: befestigung === 'druckknopf' ? 8 : 6,
+          requiresReinforcement: true,
+          hardwareSummaryKey: befestigung === 'druckknopf' ? 'hw.snaps2' : 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 6,
+          detachable: befestigung === 'druckknopf',
+          hasHardHardware: befestigung === 'druckknopf',
+        },
+        summaryKey: 'param.sum.earrings',
+        summaryValues: { paare, max: Math.min(16, ec.maxPairs), nutzB: ec.usableW, rand: ec.endZone },
+        ...(!fits
+          ? {
+              alternativeKey:
+                h > maxH
+                  ? 'param.alt.earringHeight'
+                  : w > maxW
+                    ? 'param.alt.splitEarringBar'
+                    : 'param.alt.earringCapacity',
+              alternativeValues: {
+                max: Math.max(1, Math.min(16, ec.maxPairs)),
+                reqW: Math.min(maxW, ec.requiredWidth),
+                maxH,
+                maxW,
+              },
+            }
+          : {}),
+      };
+    }
+
+    case 'M11': {
+      const w = num(p.breite, 140);
+      const h = num(p.hoehe, 120);
+      const haken = Math.max(1, Math.round(num(p.haken, 4)));
+      const halterArt = str(p.halterArt, 'haken');
+      const endZone = PRACTICE.chainEndZoneMm;
+      const usableW = Math.max(0, w - 2 * endZone);
+      const pitch = Math.round(usableW / haken);
+      const maxChains = Math.max(1, Math.min(9, Math.floor(usableW / PRACTICE.minChainPitchMm)));
+      const reqW = 2 * endZone + haken * PRACTICE.minChainPitchMm;
+      const catchH = Math.round(clamp(h * 0.38, 26, 65));
+      const fits = haken <= maxChains && h >= 60;
+      return {
+        typeId,
+        functionClass: 'jewelry',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: usableW,
+        usableHeightMm: Math.max(0, h - 18),
+        attachmentZoneXMm: endZone,
+        attachmentZoneYMm: 12,
+        minFunctionalWidthMm: reqW,
+        maxFunctionalWidthMm: 260,
+        minFunctionalHeightMm: 60,
+        maxFunctionalHeightMm: 300,
+        capacity: {
+          current: haken,
+          maxAtCurrentSize: maxChains,
+          absoluteMax: 9,
+          unitKey: 'cap.unit.ketten',
+          requiredWidthMm: reqW,
+          requiredHeightMm: 60,
+          slotPitchMm: pitch,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: halterArt === 'schlaufen' ? 8 : 10,
+          requiresReinforcement: true,
+          hardwareSummaryKey: halterArt === 'schlaufen' ? 'hw.loops' : 'hw.hooks',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 6,
+          detachable: false,
+          hasHardHardware: halterArt !== 'schlaufen',
+        },
+        summaryKey: 'param.sum.chains',
+        summaryValues: { haken, max: maxChains, abstand: pitch, tasche: catchH },
+        ...(!fits ? { alternativeKey: 'param.alt.chains', alternativeValues: { max: maxChains, reqW } } : {}),
+      };
+    }
+
+    case 'M12': {
+      const w = num(p.breite, 90);
+      const h = num(p.hoehe, 130);
+      const n = Math.max(1, Math.round(num(p.sections, 3)));
+      const schraeg = bool(p.schraeg, true);
+      const pitch = Math.round(w / n);
+      const maxN = Math.max(1, Math.min(6, Math.floor(w / 14)));
+      const reqW = n * 14;
+      const minH = schraeg ? 55 : 40;
+      const fits = pitch >= 14 && h >= minH;
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 6),
+        usableHeightMm: schraeg ? Math.round(h * 0.72) : Math.max(0, h - 10),
+        attachmentZoneXMm: 3,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: reqW,
+        maxFunctionalWidthMm: 200,
+        minFunctionalHeightMm: minH,
+        maxFunctionalHeightMm: 300,
+        capacity: {
+          current: n,
+          maxAtCurrentSize: maxN,
+          absoluteMax: 6,
+          unitKey: 'cap.unit.faecher',
+          requiredWidthMm: reqW,
+          requiredHeightMm: minH,
+          slotPitchMm: pitch,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 7,
+          requiresReinforcement: false,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 14,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.sections',
+        summaryValues: { anzahl: n, fachB: pitch, max: maxN },
+        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: maxN, reqW } } : {}),
+      };
+    }
+
+    case 'M13': {
+      const w = num(p.breite, 140);
+      const h = num(p.hoehe, 80);
+      const knopf = bool(p.knopf, true);
+      return {
+        typeId,
+        functionClass: 'flap',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 8),
+        usableHeightMm: Math.max(0, h - 10),
+        attachmentZoneXMm: 4,
+        attachmentZoneYMm: 10,
+        minFunctionalWidthMm: 60,
+        maxFunctionalWidthMm: 300,
+        minFunctionalHeightMm: 35,
+        maxFunctionalHeightMm: 260,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.klappe',
+          requiredWidthMm: 60,
+          requiredHeightMm: 35,
+          fits: h >= 35,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: knopf ? 5 : 4,
+          requiresReinforcement: true,
+          hardwareSummaryKey: knopf ? 'hw.snap1' : 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: knopf,
+        },
+        summaryKey: 'param.sum.flap',
+        summaryValues: { breite: w, hoehe: h },
+      };
+    }
+
+    case 'M14': {
+      const w = num(p.breite, 100);
+      const h = num(p.hoehe, 110);
+      const mitZug = bool(p.mitZug, true);
+      const tunnel = mitZug ? 18 : 10;
+      const usableH = Math.max(0, h - tunnel);
+      const opening = mitZug ? Math.round(Math.max(0, w - 8) * 0.72) : Math.max(0, w - 8);
+      const volumeCm3 = Math.round((Math.max(0, w - 8) * usableH * 14) / 1000);
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 8),
+        usableHeightMm: usableH,
+        attachmentZoneXMm: 4,
+        attachmentZoneYMm: Math.round(tunnel / 2),
+        minFunctionalWidthMm: 40,
+        maxFunctionalWidthMm: 260,
+        minFunctionalHeightMm: mitZug ? 38 : 30,
+        maxFunctionalHeightMm: 260,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.beutel',
+          requiredWidthMm: 40,
+          requiredHeightMm: mitZug ? 38 : 30,
+          openingWidthMm: opening,
+          volumeCm3,
+          fits: usableH >= 18,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: mitZug ? 10 : 8,
+          requiresReinforcement: false,
+          hardwareSummaryKey: mitZug ? 'hw.elastic' : 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 8,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.pouch',
+        summaryValues: { oeffnung: opening, nutzH: usableH, vol: volumeCm3 },
+      };
+    }
+
+    case 'M15': {
+      const w = num(p.breite, 55);
+      const h = num(p.hoehe, 55);
+      const dia = Math.max(0, Math.min(w, h) - 8);
+      const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h));
+      const fits = ratio <= 2.2 && dia >= 18;
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 8),
+        usableHeightMm: Math.max(0, h - 8),
+        attachmentZoneXMm: 4,
+        attachmentZoneYMm: 4,
+        minFunctionalWidthMm: 30,
+        maxFunctionalWidthMm: 120,
+        minFunctionalHeightMm: 25,
+        maxFunctionalHeightMm: 100,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.rolle',
+          requiredWidthMm: 30,
+          requiredHeightMm: 25,
+          openingWidthMm: dia,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 14,
+          requiresReinforcement: false,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 8,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.tape',
+        summaryValues: { dia },
+        ...(!fits ? { alternativeKey: 'param.alt.roundRatio', alternativeValues: { dia } } : {}),
+      };
+    }
+
+    case 'M16': {
+      const l = num(p.laenge, 180);
+      const w = num(p.breite, 55);
+      const maxLen = Math.max(0, l - 15);
+      const maxHandle = Math.max(0, w - 8);
+      const fits = w >= 32 && l >= 80;
+      return {
+        typeId,
+        functionClass: 'holder',
+        outerWidthMm: w,
+        outerHeightMm: l,
+        usableWidthMm: maxHandle,
+        usableHeightMm: maxLen,
+        attachmentZoneXMm: 4,
+        attachmentZoneYMm: 10,
+        minFunctionalWidthMm: 32,
+        maxFunctionalWidthMm: 110,
+        minFunctionalHeightMm: 80,
+        maxFunctionalHeightMm: 260,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.schere',
+          requiredWidthMm: 32,
+          requiredHeightMm: 80,
+          openingWidthMm: maxHandle,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: 9,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 14,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.scissor',
+        summaryValues: { laenge: maxLen, griff: maxHandle },
+        ...(!fits ? { alternativeKey: 'param.alt.scissorWidth', alternativeValues: { minW: 32 } } : {}),
+      };
+    }
+
+    case 'M17': {
+      const w = num(p.breite, 150);
+      const h = num(p.hoehe, 100);
+      const blende = num(p.blendenHoehe, 18);
+      const depth = num(p.inhaltTiefe, 8);
+      const mat = str(p.fensterMaterial, 'vinyl');
+      const opening = zipOpeningWidthMm(w);
+      const winH = Math.max(0, h - 2 * blende - 8);
+      const volumeCm3 = Math.round((Math.max(0, w - 12) * Math.max(0, h - 16) * Math.max(8, depth || 10)) / 1000);
+      const minW = Math.max(PRACTICE.minZipMm, 2 * PRACTICE.zipEndTabMm + PRACTICE.zipSliderParkingMm + PRACTICE.minZipOpeningMm);
+      const minH = 2 * blende + 32;
+      const fits = w >= PRACTICE.minZipMm && opening >= PRACTICE.minZipOpeningMm && winH >= 24;
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: opening,
+        usableHeightMm: winH,
+        attachmentZoneXMm: PRACTICE.zipEndTabMm,
+        attachmentZoneYMm: blende,
+        minFunctionalWidthMm: minW,
+        maxFunctionalWidthMm: 300,
+        minFunctionalHeightMm: minH,
+        maxFunctionalHeightMm: 240,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.sichtfach',
+          requiredWidthMm: minW,
+          requiredHeightMm: minH,
+          openingWidthMm: opening,
+          volumeCm3,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 8 + Math.round(depth * 0.4),
+          requiresReinforcement: false,
+          hardwareSummaryKey: mat === 'netz' ? 'hw.zipMesh' : 'hw.zipVinyl',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 6,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.windowZip',
+        summaryValues: { oeffnung: opening, fensterH: winH, vol: volumeCm3 },
+        ...(!fits ? { alternativeKey: 'param.alt.windowZip', alternativeValues: { minW, minH } } : {}),
+      };
+    }
+
+    case 'M18': {
+      const w = num(p.breite, 140);
+      const stufen = Math.round(clamp(num(p.stufen, 3), 2, 4));
+      const frontH = num(p.vorderHoehe, 68);
+      const step = num(p.stufenVersatz, 24);
+      const totalH = tieredPocketHeightMm(p);
+      const usableW = Math.max(0, w - 10);
+      const fits = usableW >= 40 && step >= 15 && stufen <= 4;
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: totalH,
+        usableWidthMm: usableW,
+        usableHeightMm: frontH,
+        attachmentZoneXMm: 5,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: 60,
+        maxFunctionalWidthMm: 280,
+        minFunctionalHeightMm: totalH,
+        maxFunctionalHeightMm: totalH,
+        capacity: {
+          current: stufen,
+          maxAtCurrentSize: 4,
+          absoluteMax: 4,
+          unitKey: 'cap.unit.stufen',
+          requiredWidthMm: 60,
+          requiredHeightMm: totalH,
+          openingWidthMm: usableW,
+          slotPitchMm: step,
+          fits,
+        },
+        material: {
+          layerCount: stufen + 1,
+          effectiveBulkMm: 3 + Math.round(stufen * 2.5),
+          requiresReinforcement: stufen >= 3,
+          hardwareSummaryKey: 'hw.biasTrim',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 14,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.tiered',
+        summaryValues: { stufen, versatz: step, hoehe: totalH },
+      };
+    }
+
+    case 'M19': {
+      const art = str(p.bindeArt, 'knoten');
+      const bw = num(p.bandbreite, 16);
+      const laenge = num(p.laenge, 240);
+      const minLen = tieMinLengthMm(art, ctx);
+      const count = art === 'knoten' ? 2 : 1;
+      const w = 24;
+      const h = Math.max(24, bw + 14);
+      const fits = laenge >= minLen;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: bw,
+        usableHeightMm: laenge,
+        attachmentZoneXMm: 12,
+        attachmentZoneYMm: 7,
+        minFunctionalWidthMm: w,
+        maxFunctionalWidthMm: w,
+        minFunctionalHeightMm: h,
+        maxFunctionalHeightMm: h,
+        capacity: {
+          current: count,
+          maxAtCurrentSize: 2,
+          absoluteMax: 2,
+          unitKey: 'cap.unit.baender',
+          requiredWidthMm: w,
+          requiredHeightMm: h,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 2,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.tieRibbon',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.tie',
+        summaryValues: { anzahl: count, laenge, minLen },
+        ...(!fits ? { alternativeKey: 'param.alt.tieLength', alternativeValues: { minLen } } : {}),
+      };
+    }
+
+    case 'M20': {
+      const art = str(p.griffArt, 'tragegriff');
+      const bw = num(p.bandbreite, 22);
+      const arc = num(p.bogenLaenge, 175);
+      const fp = handleFootprintMm(p);
+      const minArc = art === 'tragegriff' ? PRACTICE.minCarryHandleArcMm : 80;
+      const maxArc = art === 'tragegriff' ? 260 : 140;
+      const fits = arc >= minArc && arc <= maxArc && (art !== 'tragegriff' || bw >= 16);
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: fp.w,
+        outerHeightMm: fp.h,
+        usableWidthMm: fp.gripSpan,
+        usableHeightMm: bw,
+        attachmentZoneXMm: PRACTICE.handleAnchorTabMm,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: fp.w,
+        maxFunctionalWidthMm: fp.w,
+        minFunctionalHeightMm: fp.h,
+        maxFunctionalHeightMm: fp.h,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.griff',
+          requiredWidthMm: fp.w,
+          requiredHeightMm: fp.h,
+          openingWidthMm: fp.gripSpan,
+          fits,
+        },
+        material: {
+          layerCount: bool(p.verstaerkt, true) ? 3 : 2,
+          effectiveBulkMm: 4,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.webbing',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.handle',
+        summaryValues: { weite: fp.gripSpan, zuschnitt: fp.cutLen },
+        ...(!fits ? { alternativeKey: 'param.alt.handleArc', alternativeValues: { minArc, maxArc } } : {}),
+      };
+    }
+
+    case 'M21': {
+      const w = num(p.breite, 160);
+      const h = num(p.hoehe, 140);
+      const befestigung = str(p.befestigung, 'druckknopf');
+      const kern = str(p.kernStaerke, 'mittel');
+      const spiel = num(p.passformSpielMm, 8);
+      const maxW = Math.max(80, Math.round(ctx.panelWidthMm - 2 * spiel));
+      const maxH = Math.max(80, Math.round(ctx.panelHeightMm - 2 * spiel));
+      const areaCm2 = Math.round((2 * Math.max(0, w - 16) * Math.max(0, h - 16)) / 100);
+      const bulk = insertBulkMm(kern);
+      const fits = w <= maxW && h <= maxH && spiel >= PRACTICE.minInsertClearanceMm;
+      return {
+        typeId,
+        functionClass: 'insert',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: Math.max(0, w - 16),
+        usableHeightMm: Math.max(0, h - 16),
+        attachmentZoneXMm: 12,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: 80,
+        maxFunctionalWidthMm: maxW,
+        minFunctionalHeightMm: 80,
+        maxFunctionalHeightMm: maxH,
+        capacity: {
+          current: 2,
+          maxAtCurrentSize: 2,
+          absoluteMax: 2,
+          unitKey: 'cap.unit.seiten',
+          requiredWidthMm: 80,
+          requiredHeightMm: 80,
+          volumeCm3: areaCm2,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: bulk,
+          requiresReinforcement: true,
+          hardwareSummaryKey: befestigung === 'klett' ? 'hw.velcro' : 'hw.snaps2',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: 6,
+          detachable: true,
+          hasHardHardware: befestigung === 'druckknopf',
+        },
+        summaryKey: 'param.sum.insert',
+        summaryValues: { flaeche: areaCm2, dicke: bulk, spiel },
+        ...(!fits ? { alternativeKey: 'param.alt.insertFit', alternativeValues: { maxW, maxH } } : {}),
+      };
+    }
+  }
+}
+
+// ─── Intelligente Konfigurator-Kopplung (keine stumme Skalierung) ────────────
+
+/**
+ * Wertet eine Parameteränderung im Konfigurator funktional-parametrisch aus:
+ * - Steigt ein Kapazitäts- oder Typ-Parameter (z. B. Ringe, Ohrringpaare,
+ *   Schlaufen, Fächer, Ketten, Ringtyp, Bindeart, Griffart), wird das abhängige
+ *   Funktionsmaß intelligent innerhalb der konstruktiven Grenzen und verfügbaren
+ *   Breite nachgeführt, statt das Modul stumm unbrauchbar zu quetschen.
+ * - Ist der verfügbare Platz oder die konstruktive Obergrenze erreicht, wird
+ *   transparent gemeldet, welches Limit erreicht wurde — keine stille Degradation.
+ */
+export function resolveParametricChange(
+  typeId: ModuleTypeId,
+  currentParams: Params,
+  key: string,
+  value: ParamValue,
+  ctx: LayoutContext,
+  maxAvailableWidthMm?: number,
+): ParametricChangeResult {
+  const next: Record<string, ParamValue> = { ...currentParams, [key]: value };
+  const adjustments: ParametricAdjustment[] = [];
+  const availW = maxAvailableWidthMm ?? Math.max(80, ctx.panelWidthMm - 2 * PRACTICE.edgeMarginMm);
+
+  const growWidthIfNeeded = (reqW: number, maxFunctionalW: number, reasonKey: string): ParametricChangeResult => {
+    const curW = num(next.breite, 0);
+    if (curW >= reqW) return { params: next, adjustments };
+    const limit = Math.min(maxFunctionalW, availW);
+    if (reqW <= limit) {
+      next.breite = Math.round(reqW);
+      adjustments.push({ key: 'breite', from: curW, to: next.breite, reasonKey });
+      return { params: next, adjustments };
+    }
+    if (limit > curW) {
+      next.breite = Math.round(limit);
+      adjustments.push({ key: 'breite', from: curW, to: next.breite, reasonKey });
+    }
+    return {
+      params: next,
+      adjustments,
+      limitNoteKey: reqW > maxFunctionalW ? 'param.limit.functionalMax' : 'param.limit.panelSpace',
+      limitNoteValues: { benoetigt: Math.round(reqW), max: Math.round(limit) },
+    };
+  };
+
+  if (typeId === 'M09' && (key === 'ringe' || key === 'ringTyp' || key === 'befestigung')) {
+    const rc = ringCapacity(
+      num(next.breite, 106),
+      Math.max(1, Math.round(num(next.ringe, 6))),
+      str(next.ringTyp, 'standard'),
+      str(next.befestigung, 'druckknopf'),
+    );
+    return growWidthIfNeeded(rc.requiredWidth, PRACTICE.ringMaxFunctionalWidthMm, 'param.adj.ringLength');
+  }
+
+  if (typeId === 'M10' && (key === 'paare' || key === 'lochAbstand' || key === 'ohrringTyp' || key === 'befestigung')) {
+    const ec = earringCapacity(
+      num(next.breite, 106),
+      Math.max(1, Math.round(num(next.paare, 6))),
+      num(next.lochAbstand, 12),
+      str(next.ohrringTyp, 'stecker'),
+      str(next.befestigung, 'druckknopf'),
+    );
+    return growWidthIfNeeded(ec.requiredWidth, PRACTICE.earringMaxFunctionalWidthMm, 'param.adj.earringLength');
+  }
+
+  if (typeId === 'M04' && (key === 'loops' || key === 'gegenstandBreite')) {
+    const em = elasticMetrics(next);
+    return growWidthIfNeeded(em.requiredWidthMm, 300, 'param.adj.elasticLength');
+  }
+
+  if (typeId === 'M02' && (key === 'sections' || key === 'steg')) {
+    const n = Math.max(2, Math.round(num(next.sections, 3)));
+    const steg = num(next.steg, 4);
+    const reqW = n * PRACTICE.minSectionMm + (n - 1) * steg;
+    return growWidthIfNeeded(reqW, 300, 'param.adj.sectionWidth');
+  }
+
+  if (typeId === 'M11' && key === 'haken') {
+    const haken = Math.max(1, Math.round(num(next.haken, 4)));
+    const reqW = 2 * PRACTICE.chainEndZoneMm + haken * PRACTICE.minChainPitchMm;
+    return growWidthIfNeeded(reqW, 260, 'param.adj.chainWidth');
+  }
+
+  if (typeId === 'M12' && key === 'sections') {
+    const n = Math.max(1, Math.round(num(next.sections, 3)));
+    return growWidthIfNeeded(n * 14, 200, 'param.adj.sectionWidth');
+  }
+
+  if (typeId === 'M19' && key === 'bindeArt') {
+    const minLen = tieMinLengthMm(str(next.bindeArt, 'knoten'), ctx);
+    const curL = num(next.laenge, 240);
+    if (curL < minLen) {
+      next.laenge = minLen;
+      adjustments.push({ key: 'laenge', from: curL, to: minLen, reasonKey: 'param.adj.tieLength' });
+    }
+    return { params: next, adjustments };
+  }
+
+  if (typeId === 'M20' && key === 'griffArt') {
+    const art = str(next.griffArt, 'tragegriff');
+    const curArc = num(next.bogenLaenge, 175);
+    const curBw = num(next.bandbreite, 22);
+    if (art === 'tragegriff') {
+      if (curArc < PRACTICE.minCarryHandleArcMm) {
+        next.bogenLaenge = 175;
+        adjustments.push({ key: 'bogenLaenge', from: curArc, to: 175, reasonKey: 'param.adj.handleArc' });
+      }
+      if (curBw < 16) {
+        next.bandbreite = 22;
+        adjustments.push({ key: 'bandbreite', from: curBw, to: 22, reasonKey: 'param.adj.handleWidth' });
+      }
+    } else if (curArc > 140) {
+      next.bogenLaenge = 100;
+      adjustments.push({ key: 'bogenLaenge', from: curArc, to: 100, reasonKey: 'param.adj.handleArc' });
+    }
+    return { params: next, adjustments };
+  }
+
+  return { params: next, adjustments };
+}
+
+export function moduleFunctionClass(typeId: ModuleTypeId): ModuleFunctionClass {
+  switch (typeId) {
+    case 'M01':
+    case 'M02':
+    case 'M03':
+    case 'M14':
+    case 'M17':
+    case 'M18':
+      return 'pocket';
+    case 'M09':
+    case 'M10':
+    case 'M11':
+      return 'jewelry';
+    case 'M07':
+    case 'M08':
+    case 'M19':
+    case 'M20':
+      return 'closure';
+    case 'M13':
+      return 'flap';
+    case 'M21':
+      return 'insert';
+    default:
+      return 'holder';
+  }
+}

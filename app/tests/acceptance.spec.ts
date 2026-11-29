@@ -437,9 +437,9 @@ test.describe('9 — PDF-Datei und Drehung', () => {
     await page.locator('.canvas-svg g.mod').first().click({ force: true });
     await page.keyboard.press('r');
     await page.getByRole('button', { name: /Warnungen/i }).first().click();
-    // V-G-13 (Gesamtüberlauf) + V-M03-04/V-M07-04/V-M09-01/V-M11-03 (Höhen-/Platzfehler
-    // nach der Drehung inkl. strenger Verschluss-Höhenprüfung V-M07-04) = 5.
-    await expect(page.locator('.pane.right .finding.error')).toHaveCount(5);
+    // V-G-13 (Gesamtüberlauf) + 4× V-G-14 (Zeilenraum-Überlauf nach Kap. 5.6) +
+    // V-M03-04/V-M07-04/V-M09-01/V-M11-03 (Höhen-/Platzfehler nach der Drehung) = 9.
+    await expect(page.locator('.pane.right .finding.error')).toHaveCount(9);
     await page.locator('.pane.right .finding.error button').first().click();
     await expect(page.locator('.pane.right .finding.error')).toHaveCount(0);
   });

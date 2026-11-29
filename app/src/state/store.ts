@@ -7,6 +7,7 @@ import { construct, isFreePositioned, type Construction, type Project, type Side
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, findingKey } from '../core/fixes';
 import { clamp, mm } from '../core/geometry';
+import { resolveParametricChange } from '../core/parametric';
 import {
   alignModulesFree,
   evaluateAdd,
@@ -800,12 +801,44 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     setParam: (id, key, value) => {
-      const inst = get().project.modules.find((m) => m.id === id);
-      if (inst?.locked) {
+      const p0 = get().project;
+      const inst = p0.modules.find((m) => m.id === id);
+      if (!inst) return;
+      if (inst.locked) {
         get().toast(t('place.lockedBlocked'), 'info');
         return;
       }
-      get().setPar((p) => updateParams(p, id, key, value));
+      const c0 = get().construction;
+      const availW = Math.max(80, p0.base.widthMm - 2 * PRACTICE.edgeMarginMm);
+      const availH = Math.max(80, p0.base.heightMm - 2 * PRACTICE.edgeMarginMm);
+      const pm = c0.modules.find((m) => m.instanceId === id);
+      const row = c0.rows.find((r) => r.id === inst.rowId);
+      const usedSide = row ? (inst.side === 'right' ? row.usedRight : row.usedLeft) : 0;
+      const ownW = pm && !pm.freePositioned ? pm.rect.w : 0;
+      const maxAvailW = pm?.freePositioned ? availW : Math.max(ownW, availW - Math.max(0, usedSide - ownW));
+      const ctx = {
+        channelFreeMm: mm(maxAvailW),
+        panelWidthMm: mm(p0.base.widthMm),
+        panelHeightMm: mm(p0.base.heightMm),
+        rowHeightMm: mm(availH),
+        seamAllowanceMm: mm(p0.settings.seamAllowanceMm),
+        fabricWidthMm: mm(p0.settings.fabricWidthMm),
+        spineWidthMm: mm(p0.base.spineWidthMm),
+      };
+      const resolved = resolveParametricChange(inst.typeId, inst.params, key, value, ctx, maxAvailW);
+      get().setPar((p) => {
+        let cur = updateParams(p, id, key, resolved.params[key] ?? value);
+        for (const adj of resolved.adjustments) {
+          cur = updateParams(cur, id, adj.key, adj.to);
+        }
+        return cur;
+      });
+      if (resolved.limitNoteKey && resolved.limitNoteValues) {
+        get().toast(t(resolved.limitNoteKey, resolved.limitNoteValues), 'info');
+      } else if (resolved.adjustments.length > 0) {
+        const adj = resolved.adjustments[0]!;
+        get().toast(t(adj.reasonKey, { von: String(adj.from), auf: String(adj.to) }), 'info');
+      }
     },
 
     commitParams: (id, nextParams) => {

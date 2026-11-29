@@ -151,6 +151,7 @@ export function validateProject(input: unknown): { ok: true; project: Project } 
 const moduleTypes: Record<string, true> = {
   M01: true, M02: true, M03: true, M04: true, M05: true, M06: true, M07: true, M08: true,
   M09: true, M10: true, M11: true, M12: true, M13: true, M14: true, M15: true, M16: true,
+  M17: true, M18: true, M19: true, M20: true, M21: true,
 };
 
 export function isValidModuleTypeId(id: string): id is ModuleTypeId {

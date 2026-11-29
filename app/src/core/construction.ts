@@ -6,6 +6,7 @@
 import { clamp, hashString, mm, rect, type Mm, type Rect } from './geometry';
 import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
+import { evaluateModuleParametrics } from './parametric';
 import { LIMITS, PRACTICE } from './practice';
 import { findingKey } from './fixes';
 import { computeSpineBulk, evaluateConstruction, type ConstructionEvaluation } from './evaluation';
@@ -16,6 +17,7 @@ import type {
   LayoutContext,
   MaterialKind,
   ModuleTypeId,
+  ParametricEvaluation,
   Params,
   PieceSpec,
   Prim,
@@ -97,6 +99,8 @@ export interface PlacedModule {
   readonly locked: boolean;
   readonly prims: readonly Prim[];
   readonly summary: string;
+  /** Funktional-parametrische Auswertung (Single Source of Truth für Kapazität, Grenzen, Kompatibilität). */
+  readonly parametric: ParametricEvaluation;
 }
 
 export interface PlacedRow {
@@ -435,6 +439,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       locked: inst.locked,
       prims: def.draw(inst.params, drawW, drawH),
       summary: def.summary(inst.params),
+      parametric: evaluateModuleParametrics(inst.typeId, inst.params, ctx0),
     });
 
     findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, p)));
@@ -722,7 +727,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       dismissible: true,
     });
   } else {
-    const hasClosure = p.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M08');
+    const hasClosure = p.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
     if (!hasClosure) {
       findings.push({
         ruleId: 'V-G-10',
@@ -743,7 +748,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
         dismissible: true,
       });
     }
-    const closures = p.modules.filter((m) => m.typeId === 'M07' || m.typeId === 'M08');
+    const closures = p.modules.filter((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
     if (closures.length > LIMITS.maxClosures) {
       const extra = closures[closures.length - 1]!;
       findings.push({
@@ -754,6 +759,66 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
         fix: { kind: 'removeModule', moduleId: extra.id },
         dismissible: true,
       });
+    }
+
+    // V-G-25: Gegenüberliegende harte Beschläge (RV, Snaps, Haken, Knopf) treffen beim Zuklappen aufeinander
+    const hasProtectiveLayer = p.modules.some((m) => m.typeId === 'M21' || m.typeId === 'M13');
+    if (!hasProtectiveLayer) {
+      const leftHard = placedModules.filter((m) => m.side === 'left' && m.parametric.compatibility.hasHardHardware);
+      const rightHard = placedModules.filter((m) => m.side === 'right' && m.parametric.compatibility.hasHardHardware);
+      let worst: { a: PlacedModule; b: PlacedModule; mm: number } | null = null;
+      for (const a of leftHard) {
+        const foldedA = rect(rightOrigin + (flapW - (a.rect.x + a.rect.w)), a.rect.y, a.rect.w, a.rect.h);
+        for (const b of rightHard) {
+          const ov = rectOverlap(foldedA, b.rect);
+          if (ov.ow > 6 && ov.oh > 6) {
+            const minOv = Math.round(Math.min(ov.ow, ov.oh));
+            if (!worst || minOv > worst.mm) worst = { a, b, mm: minOv };
+          }
+        }
+      }
+      if (worst) {
+        findings.push({
+          ruleId: 'V-G-25',
+          severity: 'warn',
+          subject: { kind: 'panel' },
+          values: { a: worst.a.typeId, b: worst.b.typeId, mm: worst.mm },
+          fix: { kind: 'addModule', typeId: 'M21' },
+          dismissible: true,
+        });
+      }
+    }
+
+    // V-G-26: Zugänglichkeit / Eingriffs-Freiraum oberhalb frei platzierter Einsteckmodule
+    for (const lower of placedModules) {
+      const minGap = lower.parametric.compatibility.accessClearanceTopMm;
+      if (minGap <= 0) continue;
+      for (const upper of placedModules) {
+        if (upper.instanceId === lower.instanceId || upper.side !== lower.side) continue;
+        if (!upper.freePositioned && !lower.freePositioned) continue;
+        const ov = rectOverlap(upper.rect, lower.rect);
+        if (ov.ow > 0.5 && ov.oh > 0.5) continue;
+        const hx = Math.min(upper.rect.x + upper.rect.w, lower.rect.x + lower.rect.w) - Math.max(upper.rect.x, lower.rect.x);
+        const gapY = lower.rect.y - (upper.rect.y + upper.rect.h);
+        if (hx > 10 && gapY >= 0 && gapY < minGap) {
+          const origin = lower.side === 'right' ? rightOrigin : 0;
+          const shift = Math.ceil(minGap - gapY);
+          const targetY = Math.round(lower.rect.y + shift);
+          const fitsBelow = targetY + lower.rect.h <= flapH - PRACTICE.edgeMarginMm;
+          const fix: Finding['fix'] = fitsBelow
+            ? { kind: 'moveModuleFree', moduleId: lower.instanceId, side: lower.side, xMm: Math.round(lower.rect.x - origin), yMm: targetY }
+            : { kind: 'growHeight', toMm: Math.round(flapH + shift + 10) };
+          findings.push({
+            ruleId: 'V-G-26',
+            severity: 'warn',
+            subject: { kind: 'module', id: lower.instanceId },
+            values: { typ: lower.typeId, abstand: Math.round(gapY), min: minGap },
+            fix,
+            dismissible: true,
+          });
+          break;
+        }
+      }
     }
   }
 
@@ -1136,6 +1201,7 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   lining: 'mat.lining',
   interfacing: 'mat.interfacing',
   batting: 'mat.batting',
+  vinyl: 'mat.vinyl',
   elastic: 'mat.elastic',
   zipper: 'mat.zipper',
   button: 'mat.button',
@@ -1150,19 +1216,34 @@ function buildMaterials(p: Project, pieces: readonly ComputedPiece[]): { materia
   const lines: MaterialLine[] = [];
   const fabricWidth = p.settings.fabricWidthMm;
 
-  for (const kind of ['fabric', 'lining', 'interfacing', 'batting'] as const) {
+  for (const kind of ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const) {
     const relevant = pieces.filter((pc) => pc.material === kind && pc.kind === 'cut');
     if (relevant.length === 0) continue;
     // Einlage (H250) und Vlies werden typischerweise 90 cm breit verkauft —
-    // nicht mit der Meterwaren-Breite des Außenstoffs packen.
-    const planWidth = kind === 'fabric' || kind === 'lining' ? fabricWidth : PRACTICE.interfacingWidthMm;
+    // Klarsichtfolie/Netz ca. 137 cm breit; Außen-/Futterstoff nutzt Projekt-Stoffbreite.
+    const planWidth =
+      kind === 'fabric' || kind === 'lining'
+        ? fabricWidth
+        : kind === 'vinyl'
+          ? PRACTICE.vinylWidthMm
+          : PRACTICE.interfacingWidthMm;
     const plan = packFabric(pieces, planWidth, kind);
     const areaMm2 = relevant.reduce((acc, pc) => acc + pc.w * pc.h * pc.count, 0);
+    const spec =
+      kind === 'fabric'
+        ? 'canvas-240g'
+        : kind === 'lining'
+          ? 'popeline'
+          : kind === 'interfacing'
+            ? 'h250'
+            : kind === 'batting'
+              ? 'vlies-80g'
+              : 'vinyl-03mm';
     lines.push({
       kind,
-      spec: kind === 'fabric' ? 'canvas-240g' : kind === 'lining' ? 'popeline' : kind === 'interfacing' ? 'h250' : 'vlies-80g',
+      spec,
       labelKey: MAT_LABEL[kind],
-      amount: Math.round((areaMm2 / 1e6) * 1000) / 1000,
+      amount: areaMm2 > 0 ? Math.max(0.0001, Math.round((areaMm2 / 1e6) * 10000) / 10000) : 0,
       unit: 'm2',
       meters: plan.meters,
       certainty: 'estimated',

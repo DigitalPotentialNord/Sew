@@ -1,11 +1,24 @@
 /**
- * Modulbibliothek — neun Konstruktionen, jede mit eigener Geometrie,
- * eigenen Schnittteilen und eigenen Nähoperationen.
+ * Modulbibliothek — 21 funktional-parametrische Konstruktionen (M01–M21),
+ * jede mit eigener Geometrie, Kapazitätslogik, Schnittteilen und Nähoperationen.
  *
  * Jedes Modul ist eine reine Beschreibung: width/height/pieces/operations/draw
- * sind Funktionen ohne Seiteneffekte. Siehe docs/product/module-library.md.
+ * sind Funktionen ohne Seiteneffekte. Alle Kapazitäts- und Grenzformeln stammen
+ * zentral aus `parametric.ts` (Single Source of Truth).
  */
 import { mm, clamp, type Mm } from './geometry';
+import {
+  earringCapacity,
+  earringMaxHeightMm,
+  elasticMetrics,
+  handleFootprintMm,
+  insertBulkMm,
+  needleChannelWidthMm,
+  ringCapacity,
+  tieMinLengthMm,
+  tieredPocketHeightMm,
+  zipOpeningWidthMm,
+} from './parametric';
 import { PRACTICE } from './practice';
 import type {
   Finding,
@@ -104,23 +117,25 @@ const M01: ModuleDef = {
   descriptionKey: 'mod.M01.desc',
   placement: { kind: 'row' },
   tags: ['fach', 'tasche', 'pocket', 'steckfach', 'zubehör'],
-  defaults: { breite: 70, hoehe: 70, saum: 'saum', saumbreite: 10 },
+  defaults: { breite: 70, hoehe: 70, saum: 'saum', saumbreite: 10, inhaltTiefe: 0 },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 20, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 25, max: 400, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'free', min: 20, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 25, max: 400, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
     {
       key: 'saum',
       labelKey: 'f.oberkante',
       kind: 'enum',
+      role: 'stepped',
       options: [
         { value: 'saum', labelKey: 'v.saum' },
         { value: 'einschlag', labelKey: 'v.einschlag' },
       ],
       groupKey: 'g.konstruktion',
     },
-    { key: 'saumbreite', labelKey: 'f.saumbreite', kind: 'length', min: 6, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'saumbreite', labelKey: 'f.saumbreite', kind: 'length', role: 'bounded', min: 6, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.inhalt-tiefe' },
   ],
-  bulkMm: () => 5,
+  bulkMm: (p) => 5 + Math.round(num(p, 'inhaltTiefe', 0) * 0.4),
   width: (p) => mm(num(p, 'breite', 70)),
   height: (p) => mm(num(p, 'hoehe', 70)),
   pieces: (p, ctx) => {
@@ -128,17 +143,20 @@ const M01: ModuleDef = {
     const w = num(p, 'breite', 70);
     const h = num(p, 'hoehe', 70);
     const sb = num(p, 'saumbreite', 10);
+    const depth = Math.max(0, Math.round(num(p, 'inhaltTiefe', 0)));
     const einschlag = str(p, 'saum') === 'einschlag';
+    const cutNetW = w + depth;
     return [
       {
-        ...base(nz, 'fach', 'piece.fach', w + 2 * nz, h + sb + 2 * nz, 'fabric', {
+        ...base(nz, 'fach', 'piece.fach', cutNetW + 2 * nz, h + sb + 2 * nz, 'fabric', {
+          netW: mm(cutNetW),
           netH: mm(h),
           netY: mm(sb + nz),
         }),
         foldEdge: einschlag ? 'top' : 'none',
         noteKey: einschlag ? 'note.einschlag' : 'note.saum',
       },
-      base(0, 'fach-einlage', 'piece.fach-einlage', w, h, 'interfacing', { grain: 'crosswise', noteKey: 'note.einlage' }),
+      base(0, 'fach-einlage', 'piece.fach-einlage', cutNetW, h, 'interfacing', { grain: 'crosswise', noteKey: 'note.einlage' }),
     ];
   },
   operations: (p, _ctx, id) => {
@@ -225,10 +243,10 @@ const M02: ModuleDef = {
   tags: ['geteilt', 'fächer', 'division', 'stifte', 'marker', 'pinsel'],
   defaults: { breite: 120, hoehe: 80, sections: 3, steg: 0 },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 30, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 25, max: 400, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'sections', labelKey: 'f.faecher', kind: 'count', min: 2, max: 12, step: 1, groupKey: 'g.konstruktion' },
-    { key: 'steg', labelKey: 'f.steg', kind: 'length', min: 0, max: 20, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', min: 30, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 25, max: 400, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'sections', labelKey: 'f.faecher', kind: 'count', role: 'capacity', min: 2, max: 12, step: 1, groupKey: 'g.konstruktion' },
+    { key: 'steg', labelKey: 'f.steg', kind: 'length', role: 'bounded', min: 0, max: 20, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 5,
   width: (p) => mm(num(p, 'breite', 120)),
@@ -332,34 +350,59 @@ const M03: ModuleDef = {
   descriptionKey: 'mod.M03.desc',
   placement: { kind: 'row' },
   tags: ['reißverschluss', 'zip', 'rv', 'geheimfach', 'taschen'],
-  defaults: { breite: 160, hoehe: 90, ziptype: 'endlos' },
+  defaults: { breite: 160, hoehe: 90, ziptype: 'endlos', bauart: 'eingesetzt', inhaltTiefe: 0 },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 90, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 50, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'bounded', min: 90, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 50, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
     {
       key: 'ziptype',
       labelKey: 'f.rvtyp',
       kind: 'enum',
+      role: 'stepped',
       options: [
         { value: 'endlos', labelKey: 'v.rv-endlos' },
         { value: 'trennbar', labelKey: 'v.rv-trennbar' },
       ],
       groupKey: 'g.konstruktion',
     },
+    {
+      key: 'bauart',
+      labelKey: 'f.rv-bauart',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'eingesetzt', labelKey: 'v.rv-eingesetzt' },
+        { value: 'aufgesetzt', labelKey: 'v.rv-aufgesetzt' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.inhalt-tiefe' },
   ],
-  bulkMm: () => 9,
+  bulkMm: (p) => 9 + Math.round(num(p, 'inhaltTiefe', 0) * 0.45) + (str(p, 'bauart', 'eingesetzt') === 'aufgesetzt' ? 2 : 0),
   width: (p) => mm(num(p, 'breite', 160)),
   height: (p) => mm(num(p, 'hoehe', 90)),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 160);
     const h = num(p, 'hoehe', 90);
+    const depth = Math.max(0, Math.round(num(p, 'inhaltTiefe', 0)));
     const zipMm = Math.round(w + 20);
-    return [
-      base(nz, 'rv-beutel', 'piece.rv-beutel', w + 2 * nz, h + 2 * nz, 'fabric', { noteKey: 'note.rv-beutel' }),
-      base(nz, 'rv-futter', 'piece.rv-futter', w + 2 * nz, h + 2 * nz, 'lining', { noteKey: 'note.rv-futter' }),
+    const aufgesetzt = str(p, 'bauart', 'eingesetzt') === 'aufgesetzt';
+    const out: PieceSpec[] = [
+      base(nz, 'rv-beutel', 'piece.rv-beutel', w + depth + 2 * nz, h + 2 * nz, 'fabric', {
+        netW: mm(w + depth),
+        noteKey: aufgesetzt ? 'note.rv-aufgesetzt' : 'note.rv-beutel',
+      }),
+      base(nz, 'rv-futter', 'piece.rv-futter', w + depth + 2 * nz, h + 2 * nz, 'lining', {
+        netW: mm(w + depth),
+        noteKey: 'note.rv-futter',
+      }),
       lengthPiece('rv-band', 'piece.rv-band', zipMm, 'zipper', 'exact', 'note.rv-laenge'),
     ];
+    if (aufgesetzt) {
+      out.push(base(0, 'rv-blende', 'piece.rv-blende', w, 18, 'interfacing', { noteKey: 'note.einlage' }));
+    }
+    return out;
   },
   extraMaterials: (p) => {
     const w = num(p, 'breite', 160);
@@ -396,6 +439,16 @@ const M03: ModuleDef = {
         values: { breite: Math.round(w), min: PRACTICE.minZipMm },
         fix: { kind: 'setParam', moduleId: id, key: 'breite', value: PRACTICE.minZipMm },
         dismissible: false,
+      });
+    } else if (zipOpeningWidthMm(w) < PRACTICE.minZipOpeningMm) {
+      const minW = 2 * PRACTICE.zipEndTabMm + PRACTICE.zipSliderParkingMm + PRACTICE.minZipOpeningMm;
+      out.push({
+        ruleId: 'V-M03-05',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { oeffnung: zipOpeningWidthMm(w), min: PRACTICE.minZipOpeningMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: Math.max(90, minW) },
+        dismissible: true,
       });
     }
     if (w > ctx.channelFreeMm) {
@@ -456,17 +509,18 @@ const M04: ModuleDef = {
   placement: { kind: 'row' },
   tags: ['elastik', 'gummi', 'schlaufen', 'loops', 'stifte', 'nadeln', 'makeup'],
   defaults: { breite: 140, loops: 6, gegenstandBreite: 12, gegenstandDicke: 10, bandbreite: 12, zug: PRACTICE.elasticGripMm },
+  derivedHeight: true,
   fields: [
-    { key: 'breite', labelKey: 'f.reihenbreite', kind: 'length', min: 30, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'loops', labelKey: 'f.loops', kind: 'count', min: 1, max: 20, step: 1, groupKey: 'g.masse' },
-    { key: 'gegenstandBreite', labelKey: 'f.gegenstand-breite', kind: 'length', min: 2, max: 80, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
-    { key: 'gegenstandDicke', labelKey: 'f.gegenstand-dicke', kind: 'length', min: 1, max: 60, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
-    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', min: 5, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
-    { key: 'zug', labelKey: 'f.zug', kind: 'length', min: 0, max: 14, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.zug' },
+    { key: 'breite', labelKey: 'f.reihenbreite', kind: 'length', role: 'dependent', min: 30, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'loops', labelKey: 'f.loops', kind: 'count', role: 'capacity', min: 1, max: 20, step: 1, groupKey: 'g.masse' },
+    { key: 'gegenstandBreite', labelKey: 'f.gegenstand-breite', kind: 'length', role: 'material', min: 2, max: 80, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
+    { key: 'gegenstandDicke', labelKey: 'f.gegenstand-dicke', kind: 'length', role: 'material', min: 1, max: 60, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
+    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 5, max: 35, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'zug', labelKey: 'f.zug', kind: 'length', role: 'bounded', min: 0, max: 14, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.zug' },
   ],
   bulkMm: (p) => Math.min(18, Math.max(4, Math.round(num(p, 'gegenstandDicke', 10) * 0.75 + 2))),
   width: (p) => mm(num(p, 'breite', 140)),
-  height: () => mm(26),
+  height: (p) => elasticMetrics(p).carrierHeightMm,
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 140);
@@ -543,13 +597,15 @@ const M04: ModuleDef = {
         dismissible: true,
       });
     }
-    if (26 > ctx.rowHeightMm) {
+    const em = elasticMetrics(p);
+    const h = em.carrierHeightMm;
+    if (h > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M04-04',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { hoehe: 26, panel: Math.round(ctx.rowHeightMm) },
-        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + 26) + 20 },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + h) + 20 },
         dismissible: false,
       });
     }
@@ -569,6 +625,16 @@ const M04: ModuleDef = {
         values: { schlaufe: Math.round(rawLoop), zug: Math.round(grip) },
         fix,
         dismissible: false,
+      });
+    } else if (em.stretchPct > PRACTICE.maxElasticStretchPct && grip > 2) {
+      const safeGrip = Math.max(2, Math.floor(em.loopRawMm * 0.25));
+      out.push({
+        ruleId: 'V-M04-06',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { dehnung: em.stretchPct, max: PRACTICE.maxElasticStretchPct },
+        fix: { kind: 'setParam', moduleId: id, key: 'zug', value: Math.min(14, safeGrip) },
+        dismissible: true,
       });
     }
     return out;
@@ -606,21 +672,24 @@ const M05: ModuleDef = {
   placement: { kind: 'row' },
   tags: ['schlaufe', 'loop', 'gurtband', 'halter', 'schere', 'lineal', 'pinsel'],
   defaults: { breite: 40, bandbreite: 20, umfang: 70, anzahl: 1 },
+  derivedWidth: true,
+  derivedHeight: true,
   fields: [
-    { key: 'anzahl', labelKey: 'f.anzahl', kind: 'count', min: 1, max: 6, step: 1, groupKey: 'g.masse' },
-    { key: 'umfang', labelKey: 'f.umfang', kind: 'length', min: 20, max: 200, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.umfang' },
-    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', min: 8, max: 50, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'anzahl', labelKey: 'f.anzahl', kind: 'count', role: 'capacity', min: 1, max: 6, step: 1, groupKey: 'g.masse' },
+    { key: 'umfang', labelKey: 'f.umfang', kind: 'length', role: 'material', min: 20, max: 200, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.umfang' },
+    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 8, max: 50, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => Math.min(16, Math.max(5, Math.round(num(p, 'umfang', 70) / 8))),
   width: (p) => mm(num(p, 'anzahl', 1) * (num(p, 'bandbreite', 20) + 16) + 16),
-  height: () => mm(46),
+  height: (p) => mm(Math.max(46, Math.round(num(p, 'umfang', 70) * 0.4))),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const anzahl = Math.max(1, num(p, 'anzahl', 1));
+    const h = Math.max(46, Math.round(num(p, 'umfang', 70) * 0.4));
     const bandLaenge = Math.round(num(p, 'umfang', 70) + 2 * nz);
     return [
       {
-        ...base(nz, 'schlaufe-traeger', 'piece.schlaufe-traeger', Math.round(num(p, 'anzahl', 1) * (num(p, 'bandbreite', 20) + 16) + 16) + 2 * nz, 46 + 2 * nz, 'fabric'),
+        ...base(nz, 'schlaufe-traeger', 'piece.schlaufe-traeger', Math.round(num(p, 'anzahl', 1) * (num(p, 'bandbreite', 20) + 16) + 16) + 2 * nz, h + 2 * nz, 'fabric'),
         noteKey: 'note.schlaufe',
       },
       {
@@ -675,13 +744,14 @@ const M05: ModuleDef = {
         dismissible: true,
       });
     }
-    if (46 > ctx.rowHeightMm) {
+    const h = M05.height(p, ctx);
+    if (h > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M05-03',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { hoehe: 46, panel: Math.round(ctx.rowHeightMm) },
-        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + 46) + 20 },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + h) + 20 },
         dismissible: false,
       });
     }
@@ -713,19 +783,32 @@ const M06: ModuleDef = {
   descriptionKey: 'mod.M06.desc',
   placement: { kind: 'row' },
   tags: ['nadel', 'kanal', 'stricknadel', 'häkelnadel', 'channel', 'nadeln'],
-  defaults: { nadellaenge: 200, nadelstaerke: 4, paare: 1, zugabe: 14, verstaerkung: true },
+  defaults: { nadellaenge: 200, nadelstaerke: 4, paare: 1, buendel: 'paar', zugabe: 14, verstaerkung: true, etikett: false },
   derivedWidth: true,
   derivedHeight: true,
   grainSensitive: true,
-  bulkMm: (p) => Math.min(18, Math.round(num(p, 'nadelstaerke', 4) + (bool(p, 'verstaerkung', true) ? 4 : 2))),
+  bulkMm: (p) => Math.min(18, Math.round(num(p, 'nadelstaerke', 4) * (str(p, 'buendel', 'paar') === 'nadelspiel' ? 1.3 : 1) + (bool(p, 'verstaerkung', true) ? 4 : 2))),
   fields: [
-    { key: 'nadellaenge', labelKey: 'f.nadellaenge', kind: 'length', min: 60, max: 400, step: 5, unitKey: 'u.mm', groupKey: 'g.nadel', helpKey: 'help.nadellaenge' },
-    { key: 'nadelstaerke', labelKey: 'f.nadelstaerke', kind: 'length', min: 1, max: 15, step: 1, unitKey: 'u.mm', groupKey: 'g.nadel' },
-    { key: 'paare', labelKey: 'f.paare', kind: 'count', min: 1, max: 6, step: 1, groupKey: 'g.nadel' },
-    { key: 'zugabe', labelKey: 'f.zugabe', kind: 'length', min: 4, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.zugabe' },
-    { key: 'verstaerkung', labelKey: 'f.verstaerkung', kind: 'bool', groupKey: 'g.konstruktion' },
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
+    { key: 'nadellaenge', labelKey: 'f.nadellaenge', kind: 'length', role: 'material', min: 60, max: 400, step: 5, unitKey: 'u.mm', groupKey: 'g.nadel', helpKey: 'help.nadellaenge' },
+    { key: 'nadelstaerke', labelKey: 'f.nadelstaerke', kind: 'length', role: 'material', min: 1, max: 15, step: 1, unitKey: 'u.mm', groupKey: 'g.nadel' },
+    { key: 'paare', labelKey: 'f.paare', kind: 'count', role: 'capacity', min: 1, max: 6, step: 1, groupKey: 'g.nadel' },
+    {
+      key: 'buendel',
+      labelKey: 'f.buendel',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'paar', labelKey: 'v.buendel-paar' },
+        { value: 'nadelspiel', labelKey: 'v.buendel-nadelspiel' },
+        { value: 'einzel', labelKey: 'v.buendel-einzel' },
+      ],
+      groupKey: 'g.nadel',
+    },
+    { key: 'zugabe', labelKey: 'f.zugabe', kind: 'length', role: 'bounded', min: 4, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.zugabe' },
+    { key: 'verstaerkung', labelKey: 'f.verstaerkung', kind: 'bool', role: 'material', groupKey: 'g.konstruktion' },
+    { key: 'etikett', labelKey: 'f.etikett', kind: 'bool', role: 'stepped', groupKey: 'g.konstruktion', helpKey: 'help.etikett' },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
   ],
   width: (p) => mm(channelWidth(p)),
   height: (p) => mm(channelHeight(p)),
@@ -748,6 +831,9 @@ const M06: ModuleDef = {
     ];
     if (bool(p, 'verstaerkung', true)) {
       out.push(base(0, 'kanal-verstaerkung', 'piece.kanal-verstaerkung', w, h, 'interfacing', { noteKey: 'note.einlage' }));
+    }
+    if (bool(p, 'etikett', false)) {
+      out.push(base(0, 'kanal-etikett', 'piece.kanal-etikett', w, 18, 'vinyl', { grain: 'none', noteKey: 'note.etikett' }));
     }
     return out;
   },
@@ -837,8 +923,7 @@ const M06: ModuleDef = {
 };
 
 export function channelWidth(p: Params): number {
-  const paare = Math.max(1, num(p, 'paare', 1));
-  return Math.round(paare * (num(p, 'nadelstaerke', 4) + 2 * PRACTICE.needleClearanceMm) + 2 * PRACTICE.channelEdgeSeamMm);
+  return needleChannelWidthMm(p);
 }
 export function channelHeight(p: Params): number {
   return Math.round(num(p, 'nadellaenge', 200) + num(p, 'zugabe', 14));
@@ -983,7 +1068,7 @@ const M08: ModuleDef = {
   descriptionKey: 'mod.M08.desc',
   placement: { kind: 'edge', edge: 'right' },
   tags: ['knopf', 'button', 'verschluss', 'closure', 'lasche'],
-  defaults: { knopfDurchmesser: 18, laschenLaenge: 90, laschenBreite: 22 },
+  defaults: { knopfDurchmesser: 18, laschenLaenge: 90, laschenBreite: 26 },
   fields: [
     { key: 'knopfDurchmesser', labelKey: 'f.knopf', kind: 'length', min: 10, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
     { key: 'laschenLaenge', labelKey: 'f.laschen-laenge', kind: 'length', min: 40, max: 200, step: 5, unitKey: 'u.mm', groupKey: 'g.masse' },
@@ -1072,6 +1157,17 @@ const M08: ModuleDef = {
         dismissible: false,
       });
     }
+    const maxTabW = Math.min(60, Math.round(d * 2.6));
+    if (lw > maxTabW) {
+      out.push({
+        ruleId: 'V-M08-05',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { lasche: Math.round(lw), max: maxTabW, knopf: Math.round(d) },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenBreite', value: maxTabW },
+        dismissible: true,
+      });
+    }
     return out;
   },
   draw: (p, w, h) => {
@@ -1085,7 +1181,8 @@ const M08: ModuleDef = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// M09 — Ringhalter (Schmuck). Gepolstertes Band, Ringe aufgefädelt.
+// M09 — Ringhalter (Schmuck). Funktional-parametrisches gepolstertes Ringband
+//       mit konstruktiver Höhengrenze, Rand-/Ankerzonen & Druckknopf/Bindeband.
 // ─────────────────────────────────────────────────────────────────────────────
 const M09: ModuleDef = {
   id: 'M09',
@@ -1094,38 +1191,102 @@ const M09: ModuleDef = {
   icon: 'ring',
   descriptionKey: 'mod.M09.desc',
   placement: { kind: 'row' },
-  tags: ['ring', 'schmuck', 'jewelry', 'ringe', 'polster'],
-  defaults: { breite: 110, hoehe: 55, ringe: 6, polsterung: 6 },
+  tags: ['ring', 'schmuck', 'jewelry', 'ringe', 'polster', 'ringband'],
+  defaults: { breite: 110, hoehe: 42, ringe: 6, polsterung: 6, ringTyp: 'standard', befestigung: 'druckknopf' },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 40, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 25, max: 200, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'ringe', labelKey: 'f.ringe', kind: 'count', min: 1, max: 14, step: 1, groupKey: 'g.konstruktion' },
-    { key: 'polsterung', labelKey: 'f.polsterung', kind: 'length', min: 0, max: 15, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'ringe', labelKey: 'f.ringe', kind: 'count', role: 'capacity', min: 1, max: 16, step: 1, groupKey: 'g.konstruktion' },
+    {
+      key: 'ringTyp',
+      labelKey: 'f.ringtyp',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'schmal', labelKey: 'v.ring-schmal' },
+        { value: 'standard', labelKey: 'v.ring-standard' },
+        { value: 'breit', labelKey: 'v.ring-breit' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    {
+      key: 'befestigung',
+      labelKey: 'f.befestigung',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'druckknopf', labelKey: 'v.bef-druckknopf' },
+        { value: 'bindeband', labelKey: 'v.bef-bindeband' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', min: 48, max: 220, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 18, max: PRACTICE.ringMaxFunctionalHeightMm, step: 1, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.ring-hoehe' },
+    { key: 'polsterung', labelKey: 'f.polsterung', kind: 'length', role: 'material', min: 0, max: 15, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => Math.min(18, Math.max(5, Math.round(num(p, 'polsterung', 6) + 5))),
   width: (p) => mm(num(p, 'breite', 110)),
-  height: (p) => mm(num(p, 'hoehe', 55)),
+  height: (p) => mm(num(p, 'hoehe', 42)),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 110);
-    const h = num(p, 'hoehe', 55);
+    const h = num(p, 'hoehe', 42);
     const out: PieceSpec[] = [
       base(nz, 'ring-band', 'piece.ring-band', w + 2 * nz, h + 2 * nz, 'fabric', { noteKey: 'note.ring-band' }),
     ];
     if (num(p, 'polsterung', 6) > 0) {
       out.push(base(0, 'ring-polster', 'piece.ring-polster', w, h, 'batting', { noteKey: 'note.polster' }));
     }
+    if (str(p, 'befestigung', 'druckknopf') === 'bindeband') {
+      out.push(lengthPiece('ring-bindeband', 'piece.ring-bindeband', 240, 'webbing', 'exact', 'note.bindeband'));
+    }
     return out;
   },
-  operations: (p, _ctx, id) => [
-    { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-rings', values: { ringe: Math.round(num(p, 'ringe', 6)) } },
-    { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.quilt-padding', values: { ringe: Math.round(num(p, 'ringe', 6)) } },
-  ],
+  extraMaterials: (p) => {
+    if (str(p, 'befestigung', 'druckknopf') === 'bindeband') {
+      return [
+        {
+          kind: 'webbing',
+          spec: 'bindeband-10mm',
+          labelKey: 'mat.bindeband',
+          amount: 240,
+          unit: 'mm',
+          certainty: 'exact',
+          basisKey: 'basis.bindeband',
+          basisValues: { anzahl: 2, laenge: 120 },
+        },
+      ];
+    }
+    return [
+      {
+        kind: 'snap',
+        spec: 'druckknopf-12mm',
+        labelKey: 'mat.druckknopf',
+        amount: 2,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.druckknopf',
+        basisValues: { anzahl: 2 },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const ringe = Math.round(num(p, 'ringe', 6));
+    const bef = str(p, 'befestigung', 'druckknopf');
+    return [
+      { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-rings', values: { ringe } },
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.quilt-padding', values: { ringe } },
+      ...(bef === 'bindeband'
+        ? [{ kind: 'insert-strap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-ring-tie', values: { laenge: 240 } }]
+        : [{ kind: 'attach-snap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-snap', values: { anzahl: 2 } }]),
+    ];
+  },
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 110);
-    const ringe = Math.max(1, num(p, 'ringe', 6));
-    const slot = w / ringe;
+    const h = num(p, 'hoehe', 42);
+    const ringe = Math.max(1, Math.round(num(p, 'ringe', 6)));
+    const ringTyp = str(p, 'ringTyp', 'standard');
+    const bef = str(p, 'befestigung', 'druckknopf');
+    const rc = ringCapacity(w, ringe, ringTyp, bef);
     if (w > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M09-01',
@@ -1136,46 +1297,80 @@ const M09: ModuleDef = {
         dismissible: false,
       });
     }
-    if (slot < 12) {
+    if (ringe > rc.maxRings) {
+      const fix: Finding['fix'] =
+        rc.maxRings >= 1
+          ? { kind: 'setParam', moduleId: id, key: 'ringe', value: rc.maxRings }
+          : { kind: 'setParam', moduleId: id, key: 'breite', value: Math.min(PRACTICE.ringMaxFunctionalWidthMm, Math.round(rc.requiredWidth)) };
       out.push({
         ruleId: 'V-M09-02',
         severity: 'warn',
         subject: { kind: 'module', id },
-        values: { platz: Math.round(slot), ringe },
-        fix: { kind: 'setParam', moduleId: id, key: 'ringe', value: Math.max(1, Math.floor(w / 16)) },
+        values: { ringe, max: rc.maxRings, benoetigt: Math.round(rc.requiredWidth) },
+        fix,
         dismissible: true,
       });
     }
-    const h = num(p, 'hoehe', 55);
     if (h > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M09-03',
         severity: 'error',
         subject: { kind: 'module', id },
         values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
-        fix: heightFix(ctx, id, 'hoehe', h, 25),
+        fix: heightFix(ctx, id, 'hoehe', h, 18),
         dismissible: false,
+      });
+    }
+    if (h > PRACTICE.ringMaxFunctionalHeightMm) {
+      out.push({
+        ruleId: 'V-M09-04',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), max: PRACTICE.ringMaxFunctionalHeightMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'hoehe', value: PRACTICE.ringMaxFunctionalHeightMm },
+        dismissible: false,
+      });
+    }
+    if (w > PRACTICE.ringMaxFunctionalWidthMm) {
+      out.push({
+        ruleId: 'V-M09-05',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), max: PRACTICE.ringMaxFunctionalWidthMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: PRACTICE.ringMaxFunctionalWidthMm },
+        dismissible: true,
       });
     }
     return out;
   },
   draw: (p, w, h) => {
-    const ringe = Math.max(1, num(p, 'ringe', 6));
-    const step = w / ringe;
+    const ringe = Math.max(1, Math.round(num(p, 'ringe', 6)));
+    const bef = str(p, 'befestigung', 'druckknopf');
+    const ez = Math.min(w * 0.22, bef === 'bindeband' ? PRACTICE.ringTieEndZoneMm : PRACTICE.ringSnapEndZoneMm);
+    const usable = Math.max(12, w - 2 * ez);
+    const step = usable / ringe;
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
-    if (num(p, 'polsterung', 6) > 0) prims.push({ t: 'rect', x: 4, y: 4, w: w - 8, h: h - 8, style: 'padding' });
+    if (num(p, 'polsterung', 6) > 0) prims.push({ t: 'rect', x: ez, y: 4, w: usable, h: h - 8, style: 'padding' });
+    if (bef === 'druckknopf') {
+      prims.push({ t: 'circle', cx: ez / 2, cy: h / 2, r: Math.min(4.5, ez * 0.35), style: 'snap' });
+      prims.push({ t: 'circle', cx: w - ez / 2, cy: h / 2, r: Math.min(4.5, ez * 0.35), style: 'snap' });
+    } else {
+      prims.push({ t: 'line', x1: 2, y1: h * 0.3, x2: ez - 2, y2: h * 0.7, style: 'seam' });
+      prims.push({ t: 'line', x1: w - ez + 2, y1: h * 0.3, x2: w - 2, y2: h * 0.7, style: 'seam' });
+    }
     for (let i = 0; i < ringe; i++) {
-      const x = step * (i + 0.5);
-      prims.push({ t: 'circle', cx: x, cy: h * 0.5, r: Math.min(step * 0.28, h * 0.3), style: 'ring' });
-      if (i > 0) prims.push({ t: 'line', x1: step * i, y1: h * 0.15, x2: step * i, y2: h * 0.85, style: 'divide' });
+      const x = ez + step * (i + 0.5);
+      prims.push({ t: 'circle', cx: x, cy: h * 0.5, r: Math.min(step * 0.28, h * 0.28), style: 'ring' });
+      if (i > 0) prims.push({ t: 'line', x1: ez + step * i, y1: h * 0.18, x2: ez + step * i, y2: h * 0.82, style: 'divide' });
     }
     return prims;
   },
-  summary: (p) => `${num(p, 'ringe', 6)} Ringe · gepolstert`,
+  summary: (p) => `${num(p, 'ringe', 6)} Ringe · ${str(p, 'befestigung', 'druckknopf') === 'bindeband' ? 'Bindeband' : 'Druckknopf'}`,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// M10 — Ohrringhalter. Paarweise Lochleiste (Ösen), ganz andere Geometrie.
+// M10 — Ohrringhalter. Funktional-parametrischer Lochstreifen mit Randzonen,
+//       Ohrringtyp (Stecker/Creolen/Hänger) & Abknöpf-Funktion (Druckknöpfe).
 // ─────────────────────────────────────────────────────────────────────────────
 const M10: ModuleDef = {
   id: 'M10',
@@ -1184,21 +1379,44 @@ const M10: ModuleDef = {
   icon: 'earring',
   descriptionKey: 'mod.M10.desc',
   placement: { kind: 'row' },
-  tags: ['ohrring', 'earring', 'schmuck', 'ösen', 'paare'],
-  defaults: { breite: 110, hoehe: 45, paare: 7, lochAbstand: 10 },
+  tags: ['ohrring', 'earring', 'schmuck', 'ösen', 'paare', 'stecker'],
+  defaults: { breite: 120, hoehe: 42, paare: 6, lochAbstand: 10, ohrringTyp: 'stecker', befestigung: 'druckknopf' },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 40, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 25, max: 150, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'paare', labelKey: 'f.paare', kind: 'count', min: 1, max: 14, step: 1, groupKey: 'g.konstruktion' },
-    { key: 'lochAbstand', labelKey: 'f.lochabstand', kind: 'length', min: 5, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'paare', labelKey: 'f.paare', kind: 'count', role: 'capacity', min: 1, max: 16, step: 1, groupKey: 'g.konstruktion' },
+    { key: 'lochAbstand', labelKey: 'f.lochabstand', kind: 'length', role: 'bounded', min: 5, max: 24, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    {
+      key: 'ohrringTyp',
+      labelKey: 'f.ohrringtyp',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'stecker', labelKey: 'v.ohr-stecker' },
+        { value: 'creolen', labelKey: 'v.ohr-creolen' },
+        { value: 'haenger', labelKey: 'v.ohr-haenger' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    {
+      key: 'befestigung',
+      labelKey: 'f.befestigung',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'druckknopf', labelKey: 'v.bef-druckknopf' },
+        { value: 'aufgesteppt', labelKey: 'v.bef-aufgesteppt' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', min: 48, max: 220, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 22, max: 68, step: 1, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.ohrring-hoehe' },
   ],
-  bulkMm: () => 6,
-  width: (p) => mm(num(p, 'breite', 110)),
-  height: (p) => mm(num(p, 'hoehe', 45)),
+  bulkMm: (p) => (str(p, 'befestigung', 'druckknopf') === 'druckknopf' ? 8 : 6),
+  width: (p) => mm(num(p, 'breite', 120)),
+  height: (p) => mm(num(p, 'hoehe', 42)),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
-    const w = num(p, 'breite', 110);
-    const h = num(p, 'hoehe', 45);
+    const w = num(p, 'breite', 120);
+    const h = num(p, 'hoehe', 42);
     return [
       base(nz, 'ohrring-leiste', 'piece.ohrring-leiste', w + 2 * nz, h + 2 * nz, 'fabric', {
         count: 2,
@@ -1210,21 +1428,48 @@ const M10: ModuleDef = {
       }),
     ];
   },
-  operations: (_p, _ctx, id) => [
+  extraMaterials: (p) =>
+    str(p, 'befestigung', 'druckknopf') === 'druckknopf'
+      ? [
+          {
+            kind: 'snap',
+            spec: 'druckknopf-12mm',
+            labelKey: 'mat.druckknopf',
+            amount: 2,
+            unit: 'stk',
+            certainty: 'exact',
+            basisKey: 'basis.druckknopf',
+            basisValues: { anzahl: 2 },
+          },
+        ]
+      : [],
+  operations: (p, _ctx, id) => [
     { kind: 'fuse', moduleId: id, dependsOn: [], titleKey: 'op.fuse-earring', values: { lagen: 2 } },
-    { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-holes', values: { paare: Math.round(num(_p, 'paare', 7)) } },
+    { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-holes', values: { paare: Math.round(num(p, 'paare', 6)) } },
+    ...(str(p, 'befestigung', 'druckknopf') === 'druckknopf'
+      ? [{ kind: 'attach-snap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-snap', values: { anzahl: 2 } }]
+      : []),
   ],
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
-    const w = num(p, 'breite', 110);
-    const paare = Math.max(1, num(p, 'paare', 7));
-    if (w / paare < num(p, 'lochAbstand', 10) + 2) {
+    const w = num(p, 'breite', 120);
+    const h = num(p, 'hoehe', 42);
+    const paare = Math.max(1, Math.round(num(p, 'paare', 6)));
+    const lochAbstand = num(p, 'lochAbstand', 10);
+    const typ = str(p, 'ohrringTyp', 'stecker');
+    const bef = str(p, 'befestigung', 'druckknopf');
+    const ec = earringCapacity(w, paare, lochAbstand, typ, bef);
+    if (paare > ec.maxPairs) {
+      const fix: Finding['fix'] =
+        ec.maxPairs >= 1
+          ? { kind: 'setParam', moduleId: id, key: 'paare', value: ec.maxPairs }
+          : { kind: 'setParam', moduleId: id, key: 'breite', value: Math.min(PRACTICE.earringMaxFunctionalWidthMm, Math.round(ec.requiredWidth)) };
       out.push({
         ruleId: 'V-M10-01',
         severity: 'warn',
         subject: { kind: 'module', id },
-        values: { platz: Math.round(w / paare), abstand: Math.round(num(p, 'lochAbstand', 10) + 2) },
-        fix: { kind: 'setParam', moduleId: id, key: 'paare', value: Math.max(1, Math.floor(w / (num(p, 'lochAbstand', 10) + 2))) },
+        values: { paare, max: ec.maxPairs, benoetigt: Math.round(ec.requiredWidth) },
+        fix,
         dismissible: true,
       });
     }
@@ -1238,37 +1483,54 @@ const M10: ModuleDef = {
         dismissible: false,
       });
     }
-    const h = num(p, 'hoehe', 45);
     if (h > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M10-03',
         severity: 'error',
         subject: { kind: 'module', id },
         values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
-        fix: heightFix(ctx, id, 'hoehe', h, 25),
+        fix: heightFix(ctx, id, 'hoehe', h, 22),
+        dismissible: false,
+      });
+    }
+    const maxH = earringMaxHeightMm(typ);
+    if (h > maxH) {
+      out.push({
+        ruleId: 'V-M10-04',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), max: maxH },
+        fix: { kind: 'setParam', moduleId: id, key: 'hoehe', value: maxH },
         dismissible: false,
       });
     }
     return out;
   },
   draw: (p, w, h) => {
-    const paare = Math.max(1, num(p, 'paare', 7));
-    const step = w / paare;
-    const d = num(p, 'lochAbstand', 10);
+    const paare = Math.max(1, Math.round(num(p, 'paare', 6)));
+    const bef = str(p, 'befestigung', 'druckknopf');
+    const ez = Math.min(w * 0.2, bef === 'aufgesteppt' ? PRACTICE.earringStitchedEndZoneMm : PRACTICE.earringSnapEndZoneMm);
+    const usable = Math.max(12, w - 2 * ez);
+    const step = usable / paare;
+    const d = Math.min(num(p, 'lochAbstand', 10), step * 0.72);
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
+    if (bef === 'druckknopf') {
+      prims.push({ t: 'circle', cx: ez / 2, cy: h / 2, r: Math.min(4, ez * 0.35), style: 'snap' });
+      prims.push({ t: 'circle', cx: w - ez / 2, cy: h / 2, r: Math.min(4, ez * 0.35), style: 'snap' });
+    }
     for (let i = 0; i < paare; i++) {
-      const x = step * (i + 0.5);
-      prims.push({ t: 'circle', cx: x - d / 2, cy: h / 2, r: 2.5, style: 'hole' });
-      prims.push({ t: 'circle', cx: x + d / 2, cy: h / 2, r: 2.5, style: 'hole' });
+      const x = ez + step * (i + 0.5);
+      prims.push({ t: 'circle', cx: x - d / 2, cy: h / 2, r: 2.2, style: 'hole' });
+      prims.push({ t: 'circle', cx: x + d / 2, cy: h / 2, r: 2.2, style: 'hole' });
       prims.push({ t: 'line', x1: x - d / 2, y1: h / 2, x2: x + d / 2, y2: h / 2, style: 'guide' });
     }
     return prims;
   },
-  summary: (p) => `${num(p, 'paare', 7)} Paare`,
+  summary: (p) => `${num(p, 'paare', 6)} Paare · ${str(p, 'befestigung', 'druckknopf') === 'aufgesteppt' ? 'aufgesteppt' : 'Druckknopf'}`,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// M11 — Kettenhalter. Hakenleiste mit Schlaufen + Tasche darunter.
+// M11 — Kettenhalter. Hakenleiste oder Textilschlaufen + Auffangtasche.
 // ─────────────────────────────────────────────────────────────────────────────
 const M11: ModuleDef = {
   id: 'M11',
@@ -1277,41 +1539,74 @@ const M11: ModuleDef = {
   icon: 'necklace',
   descriptionKey: 'mod.M11.desc',
   placement: { kind: 'row' },
-  tags: ['kette', 'necklace', 'schmuck', 'haken', 'anhänger'],
-  defaults: { breite: 130, hoehe: 120, haken: 5 },
+  tags: ['kette', 'necklace', 'schmuck', 'haken', 'anhänger', 'schlaufen'],
+  defaults: { breite: 130, hoehe: 120, haken: 5, halterArt: 'haken' },
   fields: [
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 60, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 60, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'haken', labelKey: 'f.haken', kind: 'count', min: 1, max: 9, step: 1, groupKey: 'g.konstruktion' },
+    { key: 'haken', labelKey: 'f.haken', kind: 'count', role: 'capacity', min: 1, max: 9, step: 1, groupKey: 'g.konstruktion' },
+    {
+      key: 'halterArt',
+      labelKey: 'f.ketten-halter',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'haken', labelKey: 'v.kette-haken' },
+        { value: 'schlaufen', labelKey: 'v.kette-schlaufen' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', min: 60, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 60, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
   ],
-  bulkMm: () => 6,
+  bulkMm: (p) => (str(p, 'halterArt', 'haken') === 'schlaufen' ? 6 : 8),
   width: (p) => mm(num(p, 'breite', 130)),
   height: (p) => mm(num(p, 'hoehe', 120)),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 130);
     const h = num(p, 'hoehe', 120);
-    const pocketH = Math.min(40, Math.round(h * 0.45));
-    return [
+    const pocketH = Math.round(clamp(h * 0.38, 26, 65));
+    const out: PieceSpec[] = [
       base(nz, 'ketten-panel', 'piece.ketten-panel', w + 2 * nz, h + 2 * nz, 'fabric', { noteKey: 'note.ketten' }),
       base(nz, 'ketten-tasche', 'piece.ketten-tasche', w + 2 * nz, pocketH + 2 * nz, 'fabric', { noteKey: 'note.ketten-tasche' }),
     ];
+    if (str(p, 'halterArt', 'haken') === 'schlaufen') {
+      const n = Math.max(1, Math.round(num(p, 'haken', 5)));
+      out.push(lengthPiece('ketten-schlaufen', 'piece.ketten-schlaufen', n * 40, 'elastic', 'exact', 'note.ketten-schlaufen'));
+    }
+    return out;
   },
-  extraMaterials: (p) => [
-    {
-      kind: 'ring',
-      spec: 'haken-12mm',
-      labelKey: 'mat.haken',
-      amount: Math.max(1, num(p, 'haken', 5)),
-      unit: 'stk',
-      certainty: 'exact',
-      basisKey: 'basis.haken',
-      basisValues: { haken: Math.round(num(p, 'haken', 5)) },
-    },
-  ],
+  extraMaterials: (p) => {
+    const n = Math.max(1, Math.round(num(p, 'haken', 5)));
+    if (str(p, 'halterArt', 'haken') === 'schlaufen') {
+      return [
+        {
+          kind: 'elastic',
+          spec: 'kordel-elastik-3mm',
+          labelKey: 'mat.elastik-schlaufen',
+          amount: n * 40,
+          unit: 'mm',
+          certainty: 'exact',
+          basisKey: 'basis.kettenschlaufen',
+          basisValues: { anzahl: n, je: 40 },
+        },
+      ];
+    }
+    return [
+      {
+        kind: 'ring',
+        spec: 'haken-12mm',
+        labelKey: 'mat.haken',
+        amount: n,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.haken',
+        basisValues: { haken: n },
+      },
+    ];
+  },
   operations: (p, _ctx, id) => {
     const h = num(p, 'hoehe', 120);
-    const pocketH = Math.min(40, Math.round(h * 0.45));
+    const pocketH = Math.round(clamp(h * 0.38, 26, 65));
     return [
       { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-hooks', values: { haken: Math.round(num(p, 'haken', 5)) } },
       { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.stitch-hook-tape', values: { haken: Math.round(num(p, 'haken', 5)) } },
@@ -1321,13 +1616,16 @@ const M11: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 130);
-    if (w / Math.max(1, num(p, 'haken', 5)) < 18) {
+    const n = Math.max(1, Math.round(num(p, 'haken', 5)));
+    const usableW = Math.max(0, w - 2 * PRACTICE.chainEndZoneMm);
+    const maxChains = Math.max(1, Math.floor(usableW / PRACTICE.minChainPitchMm));
+    if (n > maxChains) {
       out.push({
         ruleId: 'V-M11-01',
         severity: 'warn',
         subject: { kind: 'module', id },
-        values: { platz: Math.round(w / Math.max(1, num(p, 'haken', 5))) },
-        fix: { kind: 'setParam', moduleId: id, key: 'haken', value: Math.max(1, Math.floor(w / 20)) },
+        values: { platz: Math.round(usableW / n), max: maxChains },
+        fix: { kind: 'setParam', moduleId: id, key: 'haken', value: maxChains },
         dismissible: true,
       });
     }
@@ -1355,19 +1653,21 @@ const M11: ModuleDef = {
     return out;
   },
   draw: (p, w, h) => {
-    const haken = Math.max(1, num(p, 'haken', 5));
-    const step = w / haken;
-    const pocketH = Math.min(40, Math.round(h * 0.45));
+    const haken = Math.max(1, Math.round(num(p, 'haken', 5)));
+    const ez = Math.min(w * 0.15, PRACTICE.chainEndZoneMm);
+    const usable = Math.max(10, w - 2 * ez);
+    const step = usable / haken;
+    const pocketH = Math.round(clamp(h * 0.38, 26, 65));
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
     for (let i = 0; i < haken; i++) {
-      const x = step * (i + 0.5);
-      prims.push({ t: 'circle', cx: x, cy: 18, r: 4, style: 'ring' });
-      prims.push({ t: 'line', x1: x, y1: 18, x2: x, y2: h * 0.55, style: 'guide' });
+      const x = ez + step * (i + 0.5);
+      prims.push({ t: 'circle', cx: x, cy: 16, r: 3.5, style: str(p, 'halterArt', 'haken') === 'schlaufen' ? 'hole' : 'ring' });
+      prims.push({ t: 'line', x1: x, y1: 16, x2: x, y2: h - pocketH + 6, style: 'guide' });
     }
     prims.push({ t: 'line', x1: 0, y1: h - pocketH, x2: w, y2: h - pocketH, style: 'seam' });
     return prims;
   },
-  summary: (p) => `${num(p, 'haken', 5)} Haken + Tasche`,
+  summary: (p) => `${num(p, 'haken', 5)} ${str(p, 'halterArt', 'haken') === 'schlaufen' ? 'Schlaufen' : 'Haken'} + Tasche`,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1451,6 +1751,16 @@ const M12: ModuleDef = {
         values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
         fix: heightFix(ctx, id, 'hoehe', h, 40),
         dismissible: false,
+      });
+    }
+    if (bool(p, 'schraeg', true) && h < 55) {
+      out.push({
+        ruleId: 'V-M12-04',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), min: 55 },
+        fix: { kind: 'setParam', moduleId: id, key: 'hoehe', value: 60 },
+        dismissible: true,
       });
     }
     return out;
@@ -1692,6 +2002,19 @@ const M15: ModuleDef = {
         dismissible: false,
       });
     }
+    const w = num(p, 'breite', 60);
+    const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h));
+    if (ratio > 2.2) {
+      const target = Math.round(clamp(Math.min(w, h) * 1.5, 30, 100));
+      out.push({
+        ruleId: 'V-M15-03',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), hoehe: Math.round(h) },
+        fix: w > h ? { kind: 'setParam', moduleId: id, key: 'breite', value: target } : { kind: 'setParam', moduleId: id, key: 'hoehe', value: target },
+        dismissible: true,
+      });
+    }
     return out;
   },
   draw: (_p, w, h) => [
@@ -1746,14 +2069,25 @@ const M16: ModuleDef = {
         dismissible: false,
       });
     }
-    if (num(p, 'breite', 60) > ctx.channelFreeMm) {
+    const bw = num(p, 'breite', 60);
+    if (bw > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M16-02',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(num(p, 'breite', 60)), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (num(p, 'breite', 60) - ctx.channelFreeMm) },
+        values: { breite: Math.round(bw), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (bw - ctx.channelFreeMm) },
         dismissible: false,
+      });
+    }
+    if (bw < 32) {
+      out.push({
+        ruleId: 'V-M16-03',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(bw), min: 32 },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: 40 },
+        dismissible: true,
       });
     }
     return out;
@@ -1770,7 +2104,689 @@ const M16: ModuleDef = {
   summary: (p) => `Schere ${Math.round(num(p, 'laenge'))} mm`,
 };
 
-export const MODULES: readonly ModuleDef[] = [M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, M14, M15, M16];
+// ─────────────────────────────────────────────────────────────────────────────
+// M17 — Sicht-Reißverschlussfach (Klarsicht-Vinyl oder Netz + Stoffblenden).
+//       Abgeleitet aus Referenzbild 1 (oberes linkes Klarsichtfach).
+// ─────────────────────────────────────────────────────────────────────────────
+const M17: ModuleDef = {
+  id: 'M17',
+  nameKey: 'mod.M17.name',
+  category: 'taschen',
+  icon: 'windowZip',
+  descriptionKey: 'mod.M17.desc',
+  placement: { kind: 'row' },
+  tags: ['sichtfach', 'vinyl', 'klarsicht', 'netz', 'mesh', 'reißverschluss', 'zip', 'kleinteile'],
+  defaults: { breite: 150, hoehe: 100, fensterMaterial: 'vinyl', blendenHoehe: 18, inhaltTiefe: 8 },
+  fields: [
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'bounded', min: 90, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 60, max: 240, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    {
+      key: 'fensterMaterial',
+      labelKey: 'f.fenstermaterial',
+      kind: 'enum',
+      role: 'material',
+      options: [
+        { value: 'vinyl', labelKey: 'v.fenster-vinyl' },
+        { value: 'netz', labelKey: 'v.fenster-netz' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'blendenHoehe', labelKey: 'f.blendenhoehe', kind: 'length', role: 'bounded', min: 12, max: 35, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
+  ],
+  bulkMm: (p) => 8 + Math.round(num(p, 'inhaltTiefe', 8) * 0.4),
+  width: (p) => mm(num(p, 'breite', 150)),
+  height: (p) => mm(num(p, 'hoehe', 100)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const w = num(p, 'breite', 150);
+    const h = num(p, 'hoehe', 100);
+    const blende = num(p, 'blendenHoehe', 18);
+    const winNetH = Math.max(20, Math.round(h - 2 * blende));
+    const zipMm = Math.round(w + 20);
+    return [
+      base(nz, 'sicht-fenster', 'piece.sicht-fenster', w + 2 * nz, winNetH + 2 * nz, 'vinyl', {
+        grain: 'none',
+        noteKey: str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'note.sicht-netz' : 'note.sicht-vinyl',
+      }),
+      base(nz, 'sicht-blende', 'piece.sicht-blende', w + 2 * nz, 2 * blende + 2 * nz, 'fabric', {
+        count: 2,
+        grain: 'crosswise',
+        noteKey: 'note.sicht-blende',
+      }),
+      lengthPiece('rv-band', 'piece.rv-band', zipMm, 'zipper', 'exact', 'note.rv-laenge'),
+    ];
+  },
+  extraMaterials: (p) => {
+    const w = num(p, 'breite', 150);
+    return [
+      {
+        kind: 'zipper',
+        spec: 'rv-endlos-4mm',
+        labelKey: 'mat.rv',
+        amount: Math.round(w + 20),
+        unit: 'mm',
+        certainty: 'exact',
+        basisKey: 'basis.rv',
+        basisValues: { oeffnung: Math.round(w), zugabe: 20 },
+        purchaseHintKey: 'buy.rv',
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const w = num(p, 'breite', 150);
+    const blende = num(p, 'blendenHoehe', 18);
+    return [
+      { kind: 'install-zip', moduleId: id, dependsOn: [], titleKey: 'op.install-zip', values: { laenge: Math.round(w + 20) } },
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.stitch-vinyl-trim', values: { blende: Math.round(blende) } },
+      { kind: 'topstitch', moduleId: id, dependsOn: [], titleKey: 'op.topstitch-zip', values: { laenge: Math.round(w) }, phase: 'sew-order' },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const w = num(p, 'breite', 150);
+    const h = num(p, 'hoehe', 100);
+    const blende = num(p, 'blendenHoehe', 18);
+    if (w < PRACTICE.minZipMm) {
+      out.push({
+        ruleId: 'V-M17-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), min: PRACTICE.minZipMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: 90 },
+        dismissible: false,
+      });
+    } else if (zipOpeningWidthMm(w) < PRACTICE.minZipOpeningMm) {
+      out.push({
+        ruleId: 'V-M17-05',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { oeffnung: zipOpeningWidthMm(w), min: PRACTICE.minZipOpeningMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: 90 },
+        dismissible: true,
+      });
+    }
+    if (w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M17-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (h > ctx.rowHeightMm) {
+      out.push({
+        ruleId: 'V-M17-03',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: heightFix(ctx, id, 'hoehe', h, 60),
+        dismissible: false,
+      });
+    }
+    const winH = h - 2 * blende - 8;
+    if (winH < 24) {
+      const fix: Finding['fix'] =
+        h >= 56
+          ? { kind: 'setParam', moduleId: id, key: 'blendenHoehe', value: Math.max(12, Math.floor((h - 32) / 2)) }
+          : { kind: 'setParam', moduleId: id, key: 'hoehe', value: Math.min(240, 2 * blende + 32) };
+      out.push({
+        ruleId: 'V-M17-04',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { fenster: Math.max(0, Math.round(winH)), min: 24 },
+        fix,
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const blende = Math.min(h * 0.3, num(p, 'blendenHoehe', 18));
+    const prims: Prim[] = [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'pocket' },
+      { t: 'rect', x: 3, y: blende, w: w - 6, h: Math.max(8, h - 2 * blende), style: 'hatch' },
+      { t: 'line', x1: 4, y1: Math.max(5, blende * 0.5), x2: w - 4, y2: Math.max(5, blende * 0.5), style: 'zip' },
+      { t: 'line', x1: 0, y1: blende, x2: w, y2: blende, style: 'seam' },
+      { t: 'line', x1: 0, y1: h - blende, x2: w, y2: h - blende, style: 'seam' },
+    ];
+    return prims;
+  },
+  summary: (p) => `${str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'Netz' : 'Vinyl'}-RV ${Math.round(num(p, 'breite', 150))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M18 — Gestaffeltes Stufenfach (2–4 überlappende Einsteckfächer, gemeinsame
+//       Bodennaht). Abgeleitet aus Referenzbild 1 (oben rechts).
+// ─────────────────────────────────────────────────────────────────────────────
+const M18: ModuleDef = {
+  id: 'M18',
+  nameKey: 'mod.M18.name',
+  category: 'faecher',
+  icon: 'tiered',
+  descriptionKey: 'mod.M18.desc',
+  placement: { kind: 'row' },
+  tags: ['stufenfach', 'gestaffelt', 'cascading', 'rundstrick', 'kabel', 'karten', 'fächer'],
+  defaults: { breite: 140, stufen: 3, vorderHoehe: 68, stufenVersatz: 24 },
+  derivedHeight: true,
+  fields: [
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'free', min: 60, max: 280, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'stufen', labelKey: 'f.stufen', kind: 'count', role: 'capacity', min: 2, max: 4, step: 1, groupKey: 'g.konstruktion' },
+    { key: 'vorderHoehe', labelKey: 'f.vorderhoehe', kind: 'length', role: 'bounded', min: 45, max: 160, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'stufenVersatz', labelKey: 'f.stufenversatz', kind: 'length', role: 'bounded', min: 15, max: 40, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: (p) => 3 + Math.round(clamp(num(p, 'stufen', 3), 2, 4) * 2.5),
+  width: (p) => mm(num(p, 'breite', 140)),
+  height: (p) => tieredPocketHeightMm(p),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const w = num(p, 'breite', 140);
+    const stufen = Math.round(clamp(num(p, 'stufen', 3), 2, 4));
+    const frontH = num(p, 'vorderHoehe', 68);
+    const step = num(p, 'stufenVersatz', 24);
+    const out: PieceSpec[] = [];
+    for (let i = 0; i < stufen; i++) {
+      const h = Math.round(frontH + i * step);
+      out.push({
+        ...base(nz, `stufenfach-${i + 1}`, 'piece.stufenfach', w + 2 * nz, h + 10 + 2 * nz, 'fabric', {
+          netH: mm(h),
+          netY: mm(10 + nz),
+        }),
+        noteKey: 'note.stufenfach',
+      });
+    }
+    return out;
+  },
+  operations: (p, _ctx, id) => {
+    const stufen = Math.round(clamp(num(p, 'stufen', 3), 2, 4));
+    const step = Math.round(num(p, 'stufenVersatz', 24));
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.press-tiered-tops', values: { stufen } },
+      { kind: 'baste', moduleId: id, dependsOn: [], titleKey: 'op.baste-tiered', values: { stufen, versatz: step } },
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.topstitch-sides', values: {} },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const w = num(p, 'breite', 140);
+    const stufen = Math.round(clamp(num(p, 'stufen', 3), 2, 4));
+    const step = num(p, 'stufenVersatz', 24);
+    const totalH = tieredPocketHeightMm(p);
+    if (w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M18-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (totalH > ctx.rowHeightMm) {
+      const maxFront = Math.floor(ctx.rowHeightMm - (stufen - 1) * step);
+      const fix: Finding['fix'] =
+        maxFront >= 45
+          ? { kind: 'setParam', moduleId: id, key: 'vorderHoehe', value: maxFront }
+          : { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + totalH) + 20 };
+      out.push({
+        ruleId: 'V-M18-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(totalH), panel: Math.round(ctx.rowHeightMm) },
+        fix,
+        dismissible: false,
+      });
+    }
+    if (step < 15) {
+      out.push({
+        ruleId: 'V-M18-03',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { versatz: Math.round(step), min: 15 },
+        fix: { kind: 'setParam', moduleId: id, key: 'stufenVersatz', value: 20 },
+        dismissible: true,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const stufen = Math.round(clamp(num(p, 'stufen', 3), 2, 4));
+    const step = num(p, 'stufenVersatz', 24);
+    const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
+    for (let i = 0; i < stufen; i++) {
+      const y = Math.min(h - 10, i * step + 4);
+      prims.push({ t: 'line', x1: 0, y1: y, x2: w, y2: y, style: 'seam' });
+      prims.push({ t: 'line', x1: 2, y1: y + 4, x2: w - 2, y2: y + 4, style: 'guide' });
+    }
+    return prims;
+  },
+  summary: (p) => `${Math.round(clamp(num(p, 'stufen', 3), 2, 4))} Stufen · ${Math.round(tieredPocketHeightMm(p))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M19 — Bindeband-Verschluss (Wickel-/Knotenband aus Satin/Köperband).
+//       Abgeleitet aus Referenzbildern 2 & 3.
+// ─────────────────────────────────────────────────────────────────────────────
+const M19: ModuleDef = {
+  id: 'M19',
+  nameKey: 'mod.M19.name',
+  category: 'verschluss',
+  icon: 'tie',
+  descriptionKey: 'mod.M19.desc',
+  placement: { kind: 'edge', edge: 'right' },
+  tags: ['bindeband', 'schleife', 'satinband', 'köperband', 'wickeln', 'verschluss', 'closure'],
+  defaults: { bindeArt: 'knoten', bandbreite: 16, laenge: 240 },
+  derivedWidth: true,
+  derivedHeight: true,
+  fields: [
+    {
+      key: 'bindeArt',
+      labelKey: 'f.bindeart',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'knoten', labelKey: 'v.binde-knoten' },
+        { value: 'wickeln', labelKey: 'v.binde-wickeln' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 10, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'laenge', labelKey: 'f.bindelaenge', kind: 'length', role: 'dependent', min: 140, max: 650, step: 10, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.bindelaenge' },
+  ],
+  bulkMm: () => 2,
+  width: () => mm(24),
+  height: (p) => mm(Math.max(24, num(p, 'bandbreite', 16) + 14)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const bw = num(p, 'bandbreite', 16);
+    const laenge = num(p, 'laenge', 240);
+    const count = str(p, 'bindeArt', 'knoten') === 'knoten' ? 2 : 1;
+    const h = Math.max(24, bw + 14);
+    return [
+      base(nz, 'bindeband-anker', 'piece.bindeband-anker', 24 + 2 * nz, h + 2 * nz, 'fabric', {
+        role: 'closure',
+        noteKey: 'note.bindeband-anker',
+      }),
+      {
+        ...lengthPiece('bindeband', 'piece.bindeband', Math.round(laenge), 'webbing', 'exact', 'note.bindeband'),
+        count,
+        role: 'closure',
+      },
+    ];
+  },
+  extraMaterials: (p) => {
+    const bw = Math.round(num(p, 'bandbreite', 16));
+    const laenge = Math.round(num(p, 'laenge', 240));
+    const count = str(p, 'bindeArt', 'knoten') === 'knoten' ? 2 : 1;
+    return [
+      {
+        kind: 'webbing',
+        spec: `bindeband-${bw}mm`,
+        labelKey: 'mat.bindeband',
+        amount: count * laenge,
+        unit: 'mm',
+        certainty: 'exact',
+        basisKey: 'basis.bindeband',
+        basisValues: { anzahl: count, laenge },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const laenge = Math.round(num(p, 'laenge', 240));
+    const anzahl = str(p, 'bindeArt', 'knoten') === 'knoten' ? 2 : 1;
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.prep-tie-ribbon', values: { anzahl, laenge } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-tie-ribbon', values: { anzahl } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const art = str(p, 'bindeArt', 'knoten');
+    const laenge = num(p, 'laenge', 240);
+    const minLen = tieMinLengthMm(art, ctx);
+    const w = M19.width(p, ctx);
+    const h = M19.height(p, ctx);
+    if (laenge < minLen) {
+      out.push({
+        ruleId: 'V-M19-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(laenge), min: minLen },
+        fix: { kind: 'setParam', moduleId: id, key: 'laenge', value: Math.min(650, minLen) },
+        dismissible: false,
+      });
+    }
+    if (w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M19-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (h > ctx.rowHeightMm) {
+      out.push({
+        ruleId: 'V-M19-03',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + h) + 20 },
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => [
+    { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+    { t: 'line', x1: 2, y1: h * 0.35, x2: w - 2, y2: h * 0.65, style: 'seam' },
+    { t: 'line', x1: 2, y1: h * 0.65, x2: w - 2, y2: h * 0.35, style: 'seam' },
+    { t: 'text', x: w / 2, y: h - 3, text: `${Math.round(num(p, 'laenge', 240))}`, anchor: 'middle' },
+  ],
+  summary: (p) => `${str(p, 'bindeArt', 'knoten') === 'wickeln' ? 'Wickelband' : '2× Bindeband'} ${Math.round(num(p, 'laenge', 240))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M20 — Tragegriff / Aufhängeschlaufe (ergonomischer Griff oder Hakenöse).
+//       Abgeleitet aus Referenzbildern 1 & 5.
+// ─────────────────────────────────────────────────────────────────────────────
+const M20: ModuleDef = {
+  id: 'M20',
+  nameKey: 'mod.M20.name',
+  category: 'verschluss',
+  icon: 'handle',
+  descriptionKey: 'mod.M20.desc',
+  placement: { kind: 'edge', edge: 'top' },
+  tags: ['tragegriff', 'griff', 'aufhänger', 'schlaufe', 'handle', 'tragen'],
+  defaults: { griffArt: 'tragegriff', bandbreite: 22, bogenLaenge: 175, verstaerkt: true },
+  derivedWidth: true,
+  derivedHeight: true,
+  fields: [
+    {
+      key: 'griffArt',
+      labelKey: 'f.griffart',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'tragegriff', labelKey: 'v.griff-hand' },
+        { value: 'aufhaenger', labelKey: 'v.griff-haken' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 12, max: 35, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'bogenLaenge', labelKey: 'f.bogenlaenge', kind: 'length', role: 'bounded', min: 80, max: 260, step: 5, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.bogenlaenge' },
+    { key: 'verstaerkt', labelKey: 'f.verstaerkung', kind: 'bool', role: 'material', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: () => 4,
+  width: (p) => handleFootprintMm(p).w,
+  height: (p) => handleFootprintMm(p).h,
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const bw = num(p, 'bandbreite', 22);
+    const fp = handleFootprintMm(p);
+    const out: PieceSpec[] = [
+      base(nz, 'griff-band', 'piece.griff-band', 2 * bw + 2 * nz, fp.cutLen + 2 * nz, 'fabric', {
+        foldEdge: 'left',
+        role: 'closure',
+        noteKey: 'note.griff-band',
+      }),
+    ];
+    if (bool(p, 'verstaerkt', true)) {
+      out.push(base(0, 'griff-einlage', 'piece.griff-einlage', bw, fp.cutLen, 'interfacing', {
+        role: 'stabilizer',
+        noteKey: 'note.einlage',
+      }));
+    }
+    return out;
+  },
+  operations: (p, _ctx, id) => {
+    const fp = handleFootprintMm(p);
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.make-handle', values: { laenge: fp.cutLen } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-handle', values: { weite: fp.gripSpan } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const art = str(p, 'griffArt', 'tragegriff');
+    const bw = num(p, 'bandbreite', 22);
+    const arc = num(p, 'bogenLaenge', 175);
+    const fp = handleFootprintMm(p);
+    if (fp.w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M20-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(fp.w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (fp.w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (fp.h > ctx.rowHeightMm) {
+      out.push({
+        ruleId: 'V-M20-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(fp.h), panel: Math.round(ctx.rowHeightMm) },
+        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + fp.h) + 20 },
+        dismissible: false,
+      });
+    }
+    if (art === 'tragegriff' && arc < PRACTICE.minCarryHandleArcMm) {
+      out.push({
+        ruleId: 'V-M20-03',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { bogen: Math.round(arc), min: PRACTICE.minCarryHandleArcMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'bogenLaenge', value: PRACTICE.minCarryHandleArcMm },
+        dismissible: true,
+      });
+    }
+    if (art === 'tragegriff' && bw < 16) {
+      out.push({
+        ruleId: 'V-M20-04',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(bw), min: 16 },
+        fix: { kind: 'setParam', moduleId: id, key: 'bandbreite', value: 20 },
+        dismissible: true,
+      });
+    }
+    return out;
+  },
+  draw: (_p, w, h) => [
+    { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+    { t: 'line', x1: 6, y1: h - 4, x2: 6, y2: 5, style: 'seam' },
+    { t: 'line', x1: 6, y1: 5, x2: w - 6, y2: 5, style: 'seam' },
+    { t: 'line', x1: w - 6, y1: 5, x2: w - 6, y2: h - 4, style: 'seam' },
+  ],
+  summary: (p) => `${str(p, 'griffArt', 'tragegriff') === 'aufhaenger' ? 'Aufhänger' : 'Tragegriff'} ${Math.round(num(p, 'bogenLaenge', 175))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M21 — Herausnehmbarer Einsatz / Trennblatt (beidseitig nutzbar, geschützt).
+//       Verbindet Druckknopf-Lösbarkeit (Bild 2) mit Schutz-Trennwand (Bild 1/4).
+// ─────────────────────────────────────────────────────────────────────────────
+const M21: ModuleDef = {
+  id: 'M21',
+  nameKey: 'mod.M21.name',
+  category: 'struktur',
+  icon: 'insert',
+  descriptionKey: 'mod.M21.desc',
+  placement: { kind: 'row' },
+  tags: ['einsatz', 'trennblatt', 'trennwand', 'herausnehmbar', 'insert', 'divider', 'schutz'],
+  defaults: { breite: 150, hoehe: 130, befestigung: 'druckknopf', kernStaerke: 'mittel', passformSpielMm: 8 },
+  fields: [
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'bounded', min: 80, max: 260, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 80, max: 280, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    {
+      key: 'befestigung',
+      labelKey: 'f.befestigung',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'druckknopf', labelKey: 'v.bef-druckknopf' },
+        { value: 'klett', labelKey: 'v.bef-klett' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    {
+      key: 'kernStaerke',
+      labelKey: 'f.kernstaerke',
+      kind: 'enum',
+      role: 'material',
+      options: [
+        { value: 'leicht', labelKey: 'v.kern-leicht' },
+        { value: 'mittel', labelKey: 'v.kern-mittel' },
+        { value: 'fest', labelKey: 'v.kern-fest' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'passformSpielMm', labelKey: 'f.passformspiel', kind: 'length', role: 'bounded', min: 4, max: 20, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.passformspiel' },
+  ],
+  bulkMm: (p) => insertBulkMm(str(p, 'kernStaerke', 'mittel')),
+  width: (p) => mm(num(p, 'breite', 150)),
+  height: (p) => mm(num(p, 'hoehe', 130)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const w = num(p, 'breite', 150);
+    const h = num(p, 'hoehe', 130);
+    return [
+      base(nz, 'einsatz-aussen', 'piece.einsatz-aussen', w + 2 * nz, h + 2 * nz, 'fabric', {
+        count: 2,
+        noteKey: 'note.einsatz-aussen',
+      }),
+      base(0, 'einsatz-kern', 'piece.einsatz-kern', w, h, 'interfacing', {
+        role: 'stabilizer',
+        noteKey: 'note.einsatz-kern',
+      }),
+      base(nz, 'einsatz-lasche', 'piece.einsatz-lasche', 28 + 2 * nz, 34 + 2 * nz, 'fabric', {
+        count: 2,
+        role: 'closure',
+        noteKey: 'note.einsatz-lasche',
+      }),
+    ];
+  },
+  extraMaterials: (p) =>
+    str(p, 'befestigung', 'druckknopf') === 'klett'
+      ? [
+          {
+            kind: 'velcro',
+            spec: 'klett-25mm',
+            labelKey: 'mat.klett',
+            amount: 2,
+            unit: 'stk',
+            certainty: 'exact',
+            basisKey: 'basis.klett',
+            basisValues: { anzahl: 1 },
+          },
+        ]
+      : [
+          {
+            kind: 'snap',
+            spec: 'druckknopf-15mm',
+            labelKey: 'mat.druckknopf',
+            amount: 2,
+            unit: 'stk',
+            certainty: 'exact',
+            basisKey: 'basis.druckknopf',
+            basisValues: { anzahl: 2 },
+          },
+        ],
+  operations: (p, _ctx, id) => [
+    { kind: 'fuse', moduleId: id, dependsOn: [], titleKey: 'op.fuse-insert', values: { breite: Math.round(num(p, 'breite', 150)) } },
+    { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.stitch-insert', values: { hoehe: Math.round(num(p, 'hoehe', 130)) } },
+    { kind: 'turn', moduleId: id, dependsOn: [], titleKey: 'op.turn-insert', values: {} },
+    ...(str(p, 'befestigung', 'druckknopf') === 'klett'
+      ? [{ kind: 'insert-strap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-insert-velcro', values: { anzahl: 2 } }]
+      : [{ kind: 'attach-snap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-snap', values: { anzahl: 2 } }]),
+  ],
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const w = num(p, 'breite', 150);
+    const h = num(p, 'hoehe', 130);
+    const spiel = num(p, 'passformSpielMm', 8);
+    if (w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M21-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (h > ctx.rowHeightMm) {
+      out.push({
+        ruleId: 'V-M21-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: heightFix(ctx, id, 'hoehe', h, 80),
+        dismissible: false,
+      });
+    }
+    const maxW = Math.floor(ctx.panelWidthMm - 2 * spiel);
+    if (w > maxW) {
+      out.push({
+        ruleId: 'V-M21-03',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), max: Math.max(0, maxW), spiel: Math.round(spiel) },
+        fix: maxW >= 80
+          ? { kind: 'setParam', moduleId: id, key: 'breite', value: maxW }
+          : { kind: 'widenBase', toMm: Math.ceil(w + 2 * spiel) },
+        dismissible: false,
+      });
+    }
+    const maxH = Math.floor(ctx.panelHeightMm - 2 * spiel);
+    if (h > maxH) {
+      out.push({
+        ruleId: 'V-M21-04',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), max: Math.max(0, maxH), spiel: Math.round(spiel) },
+        fix: maxH >= 80
+          ? { kind: 'setParam', moduleId: id, key: 'hoehe', value: maxH }
+          : { kind: 'growHeight', toMm: Math.ceil(h + 2 * spiel) },
+        dismissible: false,
+      });
+    }
+    if (spiel < PRACTICE.minInsertClearanceMm) {
+      out.push({
+        ruleId: 'V-M21-05',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { spiel: Math.round(spiel), min: PRACTICE.minInsertClearanceMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'passformSpielMm', value: 8 },
+        dismissible: true,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const prims: Prim[] = [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'shadow' },
+      { t: 'rect', x: 6, y: 6, w: Math.max(8, w - 12), h: Math.max(8, h - 12), style: 'padding' },
+      { t: 'line', x1: 6, y1: 6, x2: 6, y2: h - 6, style: 'fold' },
+    ];
+    if (str(p, 'befestigung', 'druckknopf') === 'druckknopf') {
+      prims.push({ t: 'circle', cx: 12, cy: Math.min(20, h * 0.25), r: 4, style: 'snap' });
+      prims.push({ t: 'circle', cx: 12, cy: Math.max(h - 20, h * 0.75), r: 4, style: 'snap' });
+    }
+    prims.push({ t: 'text', x: w / 2, y: h / 2, text: 'Trennblatt', anchor: 'middle' });
+    return prims;
+  },
+  summary: (p) => `Einsatz ${Math.round(num(p, 'breite', 150))} × ${Math.round(num(p, 'hoehe', 130))} mm`,
+};
+
+export const MODULES: readonly ModuleDef[] = [
+  M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, M14, M15, M16,
+  M17, M18, M19, M20, M21,
+];
 
 const registry = new Map<ModuleTypeId, ModuleDef>(MODULES.map((m) => [m.id, m]));
 

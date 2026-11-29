@@ -12,6 +12,7 @@ export type MaterialKind =
   | 'lining'
   | 'interfacing'
   | 'batting'
+  | 'vinyl'
   | 'elastic'
   | 'zipper'
   | 'button'
@@ -186,9 +187,112 @@ export type ModuleTypeId =
   | 'M13'
   | 'M14'
   | 'M15'
-  | 'M16';
+  | 'M16'
+  | 'M17'
+  | 'M18'
+  | 'M19'
+  | 'M20'
+  | 'M21';
 
 export type ModuleCategory = 'taschen' | 'faecher' | 'nadeln' | 'elastik' | 'verschluss' | 'schmuck' | 'werkzeug' | 'struktur';
+
+/** Konstruktive Rolle eines Parameters im funktional-parametrischen Modulmodell. */
+export type ParamRole =
+  | 'free'
+  | 'bounded'
+  | 'fixed'
+  | 'dependent'
+  | 'capacity'
+  | 'material'
+  | 'stepped';
+
+/** Funktionale Klasse eines Moduls (Verhalten, Geometrie, Zugang, Faltbarkeit). */
+export type ModuleFunctionClass =
+  | 'pocket'
+  | 'holder'
+  | 'jewelry'
+  | 'closure'
+  | 'flap'
+  | 'insert';
+
+/** Regeldefinition pro Parameter im parametrischen Modulmodell. */
+export interface ParamRuleSpec {
+  readonly key: string;
+  readonly role: ParamRole;
+  readonly functionalMin?: number;
+  readonly functionalMax?: number;
+  readonly reasonKey: LocalizedKey;
+}
+
+/** Geometrisch berechnete Kapazität einer Modulinstanz (Single Source of Truth). */
+export interface ParametricCapacity {
+  readonly current: number;
+  readonly maxAtCurrentSize: number;
+  readonly absoluteMax: number;
+  readonly unitKey: LocalizedKey;
+  readonly requiredWidthMm: number;
+  readonly requiredHeightMm: number;
+  readonly openingWidthMm?: number;
+  readonly slotPitchMm?: number;
+  readonly volumeCm3?: number;
+  readonly stretchPct?: number;
+  readonly fits: boolean;
+}
+
+/** Material- & Belastungsdaten einer Modulinstanz. */
+export interface ParametricMaterial {
+  readonly layerCount: number;
+  readonly effectiveBulkMm: number;
+  readonly requiresReinforcement: boolean;
+  readonly hardwareSummaryKey: LocalizedKey;
+}
+
+/** Inter-Modul-Kompatibilitätsprofil einer Modulinstanz. */
+export interface ParametricCompatibility {
+  readonly foldCrossable: boolean;
+  readonly accessClearanceTopMm: number;
+  readonly detachable: boolean;
+  readonly hasHardHardware: boolean;
+}
+
+/** Vollständige funktional-parametrische Auswertung einer Modulinstanz. */
+export interface ParametricEvaluation {
+  readonly typeId: ModuleTypeId;
+  readonly functionClass: ModuleFunctionClass;
+  readonly outerWidthMm: number;
+  readonly outerHeightMm: number;
+  readonly usableWidthMm: number;
+  readonly usableHeightMm: number;
+  readonly attachmentZoneXMm: number;
+  readonly attachmentZoneYMm: number;
+  readonly minFunctionalWidthMm: number;
+  readonly maxFunctionalWidthMm: number;
+  readonly minFunctionalHeightMm: number;
+  readonly maxFunctionalHeightMm: number;
+  readonly capacity: ParametricCapacity;
+  readonly material: ParametricMaterial;
+  readonly compatibility: ParametricCompatibility;
+  readonly summaryKey: LocalizedKey;
+  readonly summaryValues: Readonly<Record<string, number | string>>;
+  readonly alternativeKey?: LocalizedKey;
+  readonly alternativeValues?: Readonly<Record<string, number | string>>;
+}
+
+/** Beschreibung einer automatisch abgeleiteten Parameter-Nachführung im Konfigurator. */
+export interface ParametricAdjustment {
+  readonly key: string;
+  readonly from: ParamValue;
+  readonly to: ParamValue;
+  readonly reasonKey: LocalizedKey;
+}
+
+/** Ergebnis einer funktional-parametrischen Parameteränderung. */
+export interface ParametricChangeResult {
+  readonly params: Params;
+  readonly adjustments: readonly ParametricAdjustment[];
+  readonly limitNoteKey?: LocalizedKey;
+  readonly limitNoteValues?: Readonly<Record<string, number | string>>;
+}
 
 /** Wo ein Modul sitzt. */
 export type Placement =
@@ -203,6 +307,7 @@ export interface FieldSpec {
   readonly key: string;
   readonly labelKey: LocalizedKey;
   readonly kind: FieldKind;
+  readonly role?: ParamRole;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
