@@ -1,0 +1,365 @@
+{
+ "report": {
+  "name": "Independent Audit – Sew Planner – Material & Cutting",
+  "repository": "DigitalPotentialNord/Sew",
+  "branch": "arena/de8780af-sew",
+  "base_commit": "b303bf932074afca3a350656a53608be176f9c6a",
+  "date": "2026-11-29",
+  "scope": "material-and-cutting",
+  "method": "read-only static review + pipeline execution probes + fuzz (300 runs)",
+  "test_baseline": {
+   "total": 533,
+   "passed": 532,
+   "failed": 1,
+   "failed_id": "MC-06"
+  }
+ },
+ "findings": [
+  {
+   "id": "MC-01",
+   "severity": "P1",
+   "status": "CONFIRMED",
+   "title": "Kaufempfehlung ohne Kennzeichnung bei ungültigem Plan; T-M-11-Verletzung; V-G-12-Schweregrad zu niedrig",
+   "area": "Verbrauch/Kaufmenge",
+   "location": "app/src/core/construction.ts – buildMaterials (Z. 1249–1251: meters: plan.meters), construct (Z. 1544–1558: V-G-12); app/src/core/nesting.ts – nestPieces (overflowPolicy 'isolate-row', valid-Berechnung Z. 2010 ff.); app/src/ui/MaterialsView.tsx (Z. 162)",
+   "expected": "Passt ein Teil nicht in die (nutzbare) Stoffbreite, darf die Materialzeile keine unverdächtigte Kaufmenge ausweisen. Doku material-calculation.md §1: 'Eine Zahl, die wie eine Messung aussieht und eine Schätzung ist, führt dazu, dass jemand zu wenig Stoff kauft – und das ist der eine Fehler, der ein Nähprojekt wirklich zerstört.' T-M-11: meter >= Fläche/Breite ist die wichtigste Invariante. Ein Teil breiter als die VOLLE Stoffbahn ist unkürzbar -> error (blockierend), nicht warn.",
+   "actual": "buildMaterials übernimmt plan.meters ungeachtet plan.valid === false. V-G-12 ist severity 'warn', dismissible: true – auch wenn pc.w > fabricWidthMm (physisch unmöglich). Die Materialzeile zeigt '0,33 m Meterware', Badge 'geschätzt', ohne Plan-Hinweis.",
+   "repro": "Projekt widthMm=300, heightMm=250, spine=0, hasLining=true, keine Module, fabricWidthMm=400 (LIMITS-Minimum, UI-erreichbar) -> panel-aussen 620 mm breit. Ergebnis (per Probe bestätigt): plan.valid=false, oversizedPieceIds=['panel-aussen']; Materialzeile fabric display='0,33 m Meterware', meters=0.33; Flächen-Untergrenze T-M-11: 0.1999 m² / 0.4 m = 0.418 m > 0.33 m -> VERLETZT; Findings: V-G-12 warn dismissible (2x); evaluation.verdict='caution', Note C – kein Block.",
+   "impact": "Der Nutzer kauft die angezeigte Menge schmalen Stoffs, auf den das Panel nie passen kann; selbst rechnerisch ist die Menge zu klein. Genau die Fehlerklasse, die die Doku als projektzerstörend definiert.",
+   "code_reasoning": "lines.push({ ... meters: plan.meters ... }) ohne Prüfung von plan.valid / plan.fitsInUsableWidth; const exceedsUsable = matPlan.oversizedPieceIds.includes(pc.id) klassifiziert 'über nutzbare Breite' und 'über volle Breite' gleich.",
+   "fix": "(a) plan.valid === false -> Kaufmenge mit Hinweis 'nicht kaufbar bei dieser Stoffbreite' kennzeichnen oder unterdrücken; (b) V-G-12 zweistufig: pc.w > fabricWidthMm -> error (nicht dismissible), > usableWidthMm -> warn + Fix setFabricWidth; (c) evaluation soll ungültigen Plan hart auf 'fail' ziehen.",
+   "regression_test": "Template fabricWidthMm=400, Panel 620 mm: plan.valid=false => Materialzeile enthält Invalid-Hinweis, meters >= area/fabricWidthMm (oder keine Kaufmenge), Finding V-G-12 severity 'error' bei w > fabricWidthMm."
+  },
+  {
+   "id": "MC-02",
+   "severity": "P1",
+   "status": "CONFIRMED",
+   "title": "Sicherheits-Property-Test P-06 vergleicht m² mit m und prüft die falsche Variable",
+   "area": "Tests",
+   "location": "app/src/_tests/construction.test.ts – 'Stoffmeter sind nie kleiner als Fläche / Stoffbreite (P-06)', Z. 344–353",
+   "expected": "Geprüft wird material.meters (bzw. fabricPlan.meters) in Metern gegen areaM²/breite_m – T-M-11 laut Doku 'der exakte, billige Beweis gegen die schlimmste Fehlerklasse'.",
+   "actual": "const planned = c.materials.find(m => m.kind === 'fabric')!.amount; // m²!  expect(planned).toBeGreaterThanOrEqual(minMeters * 0.95); // m! Der Test besteht bei allen Templates nur zufällig, weil m²-Zahlen bei kleinen Projekten numerisch größer sind als Meter-Zahlen. Zusätzlich lädt der 0.95-Faktor zur Unterschreitung ein (die echte Invariante hat keinen Toleranzfaktor). MC-01 existiert genau deshalb unentdeckt.",
+   "repro": "Testquelle einlesen: Zeile 350 prüft .amount (Einheit m²), Zeile 349 berechnet minMeters (Einheit m). Einheiteninkonsistent; zusätzlich gegen Probe zu MC-01: echte Verletzung der Invariante durch meters wird nicht entdeckt.",
+   "impact": "Die dokumentierte zentrale Sicherheitsinvariante ist ungetestet; die Test-Suite signalisiert fälschlich Schutz.",
+   "code_reasoning": "Assertion vergleicht zwei verschiedene physikalische Größen; die Kaufmenge (meters) wird nie geprüft.",
+   "fix": "Assertion auf c.materials.find(...).meters! >= areaM2/(fabricWidthMm/1000) (ohne 0.95) plus dedizierten Test für fabricPlan.meters; zusätzlich Property über alle Flächenmaterialien.",
+   "regression_test": "Der korrigierte Test selbst; plus Gegenprobe MC-01 (ungültiger Plan) als Sollbruchstelle."
+  },
+  {
+   "id": "MC-03",
+   "severity": "P1",
+   "status": "CONFIRMED",
+   "title": "Kopierte Einkaufsliste ohne 'ca.' und ohne 'geschätzt'-Kennzeichnung (FR-60)",
+   "area": "Ehrlichkeitsversprechen/UX",
+   "location": "app/src/ui/MaterialsView.tsx – buildPlainList (Z. 66–75); app/src/core/construction.ts – withDisplay (Z. 1375–1395: display = '0,27 m Meterware' ohne 'ca.')",
+   "expected": "Doku §2.3/§6.2: 'Jede geschätzte Zeile trägt das Wort ca.' (FR-60, harte Anforderung); §6.2 'Kopierbar als Klartext (FR-63)' für den Moment 'im Stoffladen' (§1). Beispielausgabe §6.1: 'ca. 0,45 m'.",
+   "actual": "buildPlainList erzeugt '[ ] Außenstoff (canvas-240g): 0,27 m Meterware' und '[ ] Reißverschluss (rv-endlos-4mm): 170 mm' – kein Unterscheidungsmerkmal zwischen geschätzt und exakt. Auch Druck-HTML/PDF zeigen die Zahl ohne 'ca.' (nur separate Spalte 'geschätzt'), das UI-Tabellen-Display ohne 'ca.' (Badge daneben).",
+   "repro": "Beliebiges Template -> Material-Tab -> 'Liste kopieren'/'Exportieren' -> Klartext ohne Kennzeichnung.",
+   "impact": "Verstoß gegen die im PRD als Kernvertrauenssignal definierte Regel gerade im entscheidenden Kanal (Einkaufsliste). Doku §6.2: 'Eine Zahl ohne ca. wird als Messung gelesen.'",
+   "code_reasoning": "display-Erzeugung in withDisplay enthält kein Präfix; buildPlainList formatiert nur display ohne certainty.",
+   "fix": "display-Erzeugung zentral ändern: geschätzte Zeilen 'ca. X m'; buildPlainList ergänzt '[geschätzt]'; PDF/Druck-Mengen über dasselbe display.",
+   "regression_test": "Für alle Templates/Zeilen: certainty==='estimated' => display.match(/(^|\\s)ca\\.?/) und Klartextexport enthält 'geschätzt' bzw. 'ca.'; exact => kein 'ca.'."
+  },
+  {
+   "id": "MC-04",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "'Offengelegte Rechnung' für Elastik nicht nachrechenbar (2x Nahtzugabe fehlt in der Basis)",
+   "area": "Transparenz FR-47",
+   "location": "app/src/core/modules.ts – M04 extraMaterials (Z. 541–557, insb. Z. 553); app/src/i18n/de.ts Z. 289 ('basis.elastik')",
+   "expected": "FR-47/Doku §2.2: basisValues machen die Menge nachvollziehbar; §3.1: bandLaenge = loops*loopLaenge + 2*seamAllowance + 2*10.",
+   "actual": "Probe M04 (6 Loops, 8/8, Zug 5, NZ 10): amount=154 mm, basisValues={loops:6, loop:19, reserve:20}, Anzeige '6 Schlaufen x 19 mm + 20 mm Reserve' = 134 mm != 154 mm. Der Term 2*seamAllowanceMm (20 mm) ist weder im String noch in basisValues enthalten.",
+   "repro": "construct() mit M04 (loops=6, gegenstandBreite=8, gegenstandDicke=8, zug=5) -> Materialzeile 'elastic' ausgeben (Probe H1).",
+   "impact": "Die 'offengelegte Rechnung' lässt sich nicht prüfen; 20 mm bleiben unerklärt – genau die Transparenz, auf die das Produkt baut.",
+   "code_reasoning": "basisValues: { loops, loop: Math.round(loopLength(p)), reserve: 2 * PRACTICE.elasticTailMm } ohne nz-Term; i18n-Formeltext kennt nur loops/loop/reserve.",
+   "fix": "basisValues: { loops, loop, nz: ctx.seamAllowanceMm, reserve: 2*PRACTICE.elasticTailMm }, String '{loops} x {loop} mm + 2 x {nz} mm NZ + {reserve} mm Reserve'.",
+   "regression_test": "Für alle Module mit basisKey/basisValues: Nachrechnung f(basisValues) === amount (i18n-Template als Formel-Vertrag, z. B. pro basisKey eine recompute-Map im Test)."
+  },
+  {
+   "id": "MC-05",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "Basis-Formel Gurtband für anzahl > 1 nicht nachrechenbar",
+   "area": "Transparenz FR-47",
+   "location": "app/src/core/modules.ts – M05 extraMaterials (Z. 703–718); app/src/i18n/de.ts Z. 290 ('basis.gurtband')",
+   "expected": "amount = anzahl*(umfang + 2*nz) ist die Code-Formel (Z. 712); die Basis-Anzeige muss dieselbe Formel ausdrücken (FR-47).",
+   "actual": "Probe: anzahl=3, umfang=70, nz=10 -> amount=270 mm; Anzeige '3 x Umfang 70 mm + 2 x 10 mm Nahtzugabe' liest sich als 3*70+20=230 – 40 mm Differenz. Hinweis: Ein Voraudit (docs/quality/construction-core-audit.md Nr. 3) behauptet, basis.gurtband sei 'ohne missverständliche Nahtzugaben-Behauptung' – der Text macht weiterhin eine nicht zu amount passende NZ-Aussage.",
+   "repro": "construct() mit M05 (anzahl=3, umfang=70, bandbreite=20) -> Zeile 'webbing' (Probe H2).",
+   "impact": "FR-47-Vertrag ('offengelegte Rechnung') bricht bei Mehrfachstückzahlen; Nutzer-Nachrechnung scheitert um 2*nz je weiteres Stück.",
+   "code_reasoning": "i18n-Text '{anzahl} x Umfang {umfang} mm + 2 x {nz} mm Nahtzugabe' drückt anzahl*umfang + 2*nz aus, Code rechnet anzahl*(umfang+2*nz).",
+   "fix": "String '{anzahl} x (Umfang {umfang} + 2 x {nz} mm)' bzw. basisValues: { anzahl, je: umfang + 2*nz }.",
+   "regression_test": "Wie MC-04 (Nachrechenbarkeit aller basis-Strings), Szenario anzahl >= 2."
+  },
+  {
+   "id": "MC-06",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "Regressionstest auf main rot (Benchmark-Erwartung 286 != 282)",
+   "area": "Tests/CI",
+   "location": "app/src/_tests/nesting.test.ts – 'schlägt den bisherigen Shelf-Packer ...' (Z. 473)",
+   "expected": "Die Test-Suite des Hauptzweigs ist grün; Sollwerte stimmen mit der Implementierung überein.",
+   "actual": "npm test (unveränderter Branch): 1 failed / 532 passed. expect(legacyZeroGap.usedHeightMm).toBe(286) erhält 282 (legacyShelfPack über die schmuck-Teile). Ursache: brüchige Festwerte, die an Template-Stückmaße gekoppelt sind (die relativen Aussagen 'modern < legacy' treffen weiter zu: 220 < 282).",
+   "repro": "cd app && npm ci && npx vitest run src/_tests/nesting.test.ts -> AssertionError: expected 282 to be 286 (Zeile 473).",
+   "impact": "CI-Signallage kaputt ('Tests grün' nicht mehr als Qualitätssignal nutzbar); Folgefehler werden übersehen.",
+   "code_reasoning": "Harte Gleichheits-Assertion auf einen heuristischen Benchmark-Wert, der von Template-Inhalten abhängt.",
+   "fix": "Harte Gleichheits-Assertions auf legacyShelfPack-Höhen durch Relationen ersetzen (modern < legacy, modern <= Untergrenze max piece height) oder Sollwert nach dokumentierter Begründung aktualisieren.",
+   "regression_test": "Der Test selbst; zusätzlich CI-Merge-Gate prüfen (rote Tests dürfen nicht mergen)."
+  },
+  {
+   "id": "MC-07",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "Zusammengeführte Mehrfach-Zuschnitte behalten Label 'exakt' (widerspricht eigenem Code-Kommentar)",
+   "area": "Ehrlichkeitsversprechen",
+   "location": "app/src/core/construction.ts – buildMaterials, extraGroups-Merge (Z. 1327–1353, insb. 1340–1349)",
+   "expected": "Code-Kommentar Z. 1333–1335: 'zwei Reißverschlüsse à 170 mm sind ein Kauf von 340 mm, NICHT 340 mm exakt in einem Zug'. Doku §2.3: exakt nur, wenn es exakt ist.",
+   "actual": "Probe: 2x M03 (ziptype='trennbar', je 180 mm) -> EINE Zeile rv-trennbar-4mm · 360 mm · 'exakt' · basis.summe {teile:2}. Für trennbare Reißverschlüsse ist ein Kauf von 360 mm in einem Stück physisch falsch (man kauft 2x ca. 180 mm); das Label 'exakt' bleibt.",
+   "repro": "construct() mit zwei M03-Instanzen (trennbar, breite=160) -> Zeile 'zipper' (Probe).",
+   "impact": "Höchstes Vertrauenslabel 'exakt' auf einer Kaufzusammenfassung, die der Code-Kommentar selbst als nicht-exakt-in-einem-Zug beschreibt.",
+   "code_reasoning": "const partial = e.parts > 1 && e.unit === 'mm' ändert nur basisKey, nicht certainty: Zeile behält e.certainty='exact'.",
+   "fix": "Bei partial === true -> certainty 'estimated' (oder Label 'Summe' ohne exakt/geschätzt-Claim) bzw. für spec-Klasse 'trennbar' getrennte Zeilen je Stück + purchaseHint.",
+   "regression_test": "2x M03 trennbar => Zeile darf nicht certainty 'exact' bei zusammengeführtem basis.summe tragen."
+  },
+  {
+   "id": "MC-08",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "FR-64-Einkaufshinweise fehlen für Elastik und Garn; RV-Hinweis falsch für 'trennbar'",
+   "area": "Einkaufsberatung FR-64",
+   "location": "app/src/core/modules.ts – M04 extraMaterials (kein purchaseHintKey); app/src/core/construction.ts Z. 1362–1373 (Thread ohne Hint); app/src/i18n/de.ts Z. 300 ('buy.rv')",
+   "expected": "Doku §3.1 (FR-64): purchaseHint '1 Packung à 3 m (Bedarf 0,154 m)' – 'Diese Zeile ist unbequem und richtig'; §6.1: Nähgarn als 'ca. 1 Spule'; §2.3: zip purchaseHint (5-cm-Stufen).",
+   "actual": "Nur M03 setzt purchaseHintKey – unabhängig von ziptype; der Endlos-Hinweis 'Endlos-RV wird ab 30 cm verkauft' erscheint auch bei rv-trennbar-4mm. Elastik ('1 Packung à 3 m') und Garn (Spulen) haben keinen Hinweis; Garn wird in Metern gezeigt ('26,84 m'), nicht als Spulen.",
+   "repro": "construct() mit M04 -> Materialzeile 'elastic' ohne purchaseHintKey; schmuck-Template -> Zeile 'thread' display '26,84 m'.",
+   "impact": "FR-64 unerfüllt; der im PRD gelobte '95 % der Packung übrig'-Moment fehlt; falscher RV-Hinweis irreführend.",
+   "code_reasoning": "purchaseHintKey nur in M03.extraMaterials gesetzt; Thread-Zeile hat kein purchaseHintKey-Feld.",
+   "fix": "purchaseHintKey je Klasse (elastic: Packungsgröße x Bedarf; thread: Spulen ~= amount/Spulenlänge); buy.rv spezifisch nach ziptype.",
+   "regression_test": "Materialzeilen elastic/thread enthalten purchaseHintKey; M03 'trennbar' != buy.rv-Endlos-Text."
+  },
+  {
+   "id": "MC-09",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "I11-Certainty-Min-Regel im extraMaterials-Pfad nicht implementiert (latent)",
+   "area": "Datenmodell I11",
+   "location": "app/src/core/construction.ts – buildMaterials, Z. 1287 (extra.push({...em}) ohne Min-Regel) vs. Z. 1303 (gruppierte Längenteile: korrekt)",
+   "expected": "Doku §2.2.1/I11: certainty(Material) = min(certainty über alle sources); 'estimated gewinnt immer'. T-M-13 verlangt Test.",
+   "actual": "Im Extra-Pfad wird em.certainty der Moduldeklaration unverändert übernommen, auch wenn die zugeordneten Längen-sources 'estimated' sind. Aktuell kein Modul mit dieser Kombination (M05-Rollform aus der Doku existiert im Code nicht) – Fehler ist latent, aber die dokumentierte Invariante ist an einem von zwei Pfaden nicht implementiert und nirgends getestet (INV-18 prüft nur fabric/lining/thread).",
+   "repro": "Coderead: construction.ts Z. 1287 extra.push({ ...em, sources }) übernimmt em.certainty; Vergleich Z. 1303 mit Min-Regel im grouped-Pfad.",
+   "impact": "Künftige Module (z. B. Rollform-Band wie in der Doku §3.2 beschrieben) würden eine geschätzte Länge als 'exact' ausweisen – der in §2.2.1 als projektzerstörend benannte Fehler.",
+   "code_reasoning": "Min-Regel nur im grouped-Pfad implementiert; extraMaterials-Pfad ohne Herleitung von sources' certainty.",
+   "fix": "Beim extra.push Min-Regel über modLengthSources-Pieces anwenden; INV-18 erweitern.",
+   "regression_test": "Synthetischer Fall (Länge 'estimated' + extra 'exact', gleiche kind) => Zeile 'estimated' (T-M-13)."
+  },
+  {
+   "id": "MC-10",
+   "severity": "P2",
+   "status": "CONFIRMED",
+   "title": "sources: [] widerspricht dokumentierter Regel T-M-08; Test absichtlich abgeschwächt",
+   "area": "Transparenz FR-47",
+   "location": "app/src/core/construction.ts Z. 1372 (Thread sources: []), Z. 1287 (Extra ohne Längenstücke: ring/snap/velcro -> sources: []); app/src/_tests/construction.test.ts Z. 100–103",
+   "expected": "Doku §2.2.1/T-M-08: 'Kein Material ohne sources[] – jedes Material braucht >= 1 Quelle (Zod-Fehler)'.",
+   "actual": "Probe (schmuck): thread: sources [], ring: sources [], snap (2x): sources [], velcro: sources []. Der Test lautet expect(m.sources.length > 0 || m.basisKey.length > 0) – eine Oder-Verknüpfung, die die dokumentierte Regel außer Kraft setzt.",
+   "repro": "construct(buildTemplate('schmuck')).materials ausgeben -> Zeilen mit sources=[].",
+   "impact": "Herleitungs-Transparenz (FR-47) fehlt bei Garn/Stückware; Doku-Regel de facto abgeschafft, ohne dokumentierte Entscheidung.",
+   "code_reasoning": "Thread-Zeile hardcoded sources: []; extra.push füllt sources nur aus modLengthSources (leer bei Stückware).",
+   "fix": "Entweder sources füllen (Thread: alle cut-Teile; Stückware: Quellmodule) oder T-M-08 im Doku-Text auf 'Herleitung via basisKey' abschwächen – explizit entscheiden.",
+   "regression_test": "sources.length > 0 für alle Zeilen (bei implementierter Variante) oder dokumentierte Ausnahmeliste."
+  },
+  {
+   "id": "MC-11",
+   "severity": "P3",
+   "status": "CONFIRMED",
+   "title": "'Fläche exakt' ist Bounding-Box-Fläche, nicht Konturfläche (T-M-07 nicht erfüllt/getestet)",
+   "area": "Konsistenz",
+   "location": "app/src/core/construction.ts Z. 1234 (areaMm2 = Summe pc.w*pc.h*pc.count) vs. app/src/core/nesting.ts contourAreaMm2 (rounded-rect zieht (4-PI)r² ab)",
+   "expected": "Doku §4.2 'Stufe 1 FLÄCHE (exakt)'; T-M-07: Summe Fläche(Teile) = areaMm2 je Material, exakt.",
+   "actual": "Probe (schmuck): Zeile '20,0 dm²' (0.1999 m²) vs. Plan pieceAreaMm2 0.19965 m² (Eckenradius 16 mm). Zwei 'exakte' Zahlen weichen voneinander ab; kein Test verbindet sie.",
+   "repro": "construct(buildTemplate('schmuck')) -> materials.find(fabric).amount gegen fabricPlans.fabric.pieceAreaMm2/1e6 (Probe H3).",
+   "impact": "Klein, aber es untergräbt die Zusage 'Fläche ist die belastbare, prüfbare Zahl'; Ausnutzungs-% (Kontur) und Materialzeile (Bounding Box) sind nicht vergleichbar.",
+   "code_reasoning": "Zwei unabhängige Flächenberechnungen ohne gemeinsame Quelle.",
+   "fix": "Eine Quelle wählen (contourAreaMm2), T-M-07 als Test; fachlich entscheiden, ob die Zuschnitt-Bounding-Box oder die reale Stofffläche gemeint ist.",
+   "regression_test": "T-M-07-Test: material.amount*1e6 === plan.pieceAreaMm2 (nach Klarstellung)."
+  },
+  {
+   "id": "MC-12",
+   "severity": "P3",
+   "status": "CONFIRMED",
+   "title": "Doku-Drift Verschnitt: Doku 10 % (§4.4) vs. Code 22 %; UX-Beispiele '5 %/10 % Reserve'",
+   "area": "Dokumentation",
+   "location": "app/src/core/practice.ts (fabricWastePct: 22) vs. docs/engineering/material-calculation.md §4.3/§4.4/§6.1",
+   "expected": "Konsistente Reserve-Angabe zwischen Fachdoku, UI und Code.",
+   "actual": "material-calculation.md §4.4: 'Das ist im MVP nur eine Konstante (10 %)'; §6.1 Beispiel '10 % Reserve'; §4.5 '5 % Reserve empfohlen'; §4.3 nennt v = 22 %. Code: PRACTICE.fabricWastePct = 22, Print zeigt '+22 % Kaufreserve'. Die Doku widerspricht sich intern; der Code ist die konservativere (sichere) Zahl.",
+   "repro": "Coderead practice.ts Z. 36–41 vs. Doku-Zitate; UI/Print: '+22 % Kaufreserve'.",
+   "impact": "Kein Zu-wenig-Risiko (Überschuss), aber Vertrauens-/Kalibrierungsfrage; vor Testnähung N1 klären.",
+   "code_reasoning": "Konstante 22 % ist dokumentiert (Code-Kommentar: Kauf-/Einlauf-/Anschnittreserve) – nur die Fachdoku nennt daneben 10 %/5 %.",
+   "fix": "Doku angleichen oder Faktor kalibrieren (Testnähung N1).",
+   "regression_test": "Doku-Paritäts-Check (analog i18n-completeness): material-calculation.md-Werte gegen PRACTICE."
+  },
+  {
+   "id": "MC-13",
+   "severity": "P3",
+   "status": "CONFIRMED",
+   "title": "Nicht-Monotonie: +1 Teil kann Stoffhöhe/Meter SENKEN (T-M-12 weder wahr noch getestet)",
+   "area": "Stabilität/Nutzererwartung",
+   "location": "app/src/core/nesting.ts – nestPieces (Turnier-Auswahl); app/src/_tests/construction.test.ts P-07 (prüft nur Fläche)",
+   "expected": "Doku §7 T-M-12 (Monotonie-Eigenschaft bei +1 Modul); Test 'mehr Module -> nicht weniger Stoff'.",
+   "actual": "Fuzz (300 Läufe, Seed 12345): Gegenbeispiel – 4 Teile [[268x129 x3],[164x324 x3],[254x253],[42x342 x2]] + Teil 197x311 auf 1100 mm Stoff, gap 5: usedHeightMm 476 -> 458 (anderes Turnier-Gewinner-Layout). Beide Layouts sind gültig, die Anzeige sinkt trotz zusätzlichem Material. P-07 prüft nur metrics.fabricAreaM2 (trivial monoton), nicht meters.",
+   "repro": "nestPieces(base) vs. nestPieces(base + extra) mit obigen Maßen (Probe /tmp/probe4.ts).",
+   "impact": "Nutzer sehen nach Hinzufügen eines Moduls plötzlich weniger Stoff – Vertrauensverlust; die dokumentierte Eigenschaft ist falsch.",
+   "code_reasoning": "Heuristisches Turnier ohne Monotonie-Garantie; die Doku behauptet eine Eigenschaft, die die Implementierung nicht liefert.",
+   "fix": "Entweder Monotonie garantieren (Mindesthöhe über Teilmenge) oder Doku strecken ('heuristisch, nicht monoton'); Property-Test mit Fix-Seeds.",
+   "regression_test": "Property-Test: für jedes Projekt P und Teil t: meters(P+t) >= meters(P) – oder dokumentierter Verzicht + Stabilitätstest."
+  },
+  {
+   "id": "MC-14",
+   "severity": "P3",
+   "status": "PARTLY CONFIRMED / NOT VERIFIED",
+   "title": "Garn-Basis 'Nahtlänge' ist Zuschnitt-Umfang; M05-Bandlänge ohne separate Überlappung",
+   "area": "Fachliche Formeln",
+   "location": "app/src/core/construction.ts Z. 1358–1368 (seamLength = Summe 2(w+h)*count über Zuschnitt-Rechtecke); app/src/i18n/de.ts Z. 298 ('basis.garn'); app/src/core/modules.ts M05 (Z. 685–718)",
+   "expected": "Basis-Beschriftung nennt die tatsächlich zugrunde gelegte Größe; M05-Schlaufenlänge inkl. Verschluss-Überlappung (Doku §3.2 rechnet mit ueberlappung).",
+   "actual": "(1) 'seamLength' misst den Umfang der Zuschnitte inkl. Nahtzugabe, der Basis-Text behauptet 'Nahtlänge'. (2) M05: bandLaenge = umfang + 2*nz, certainty 'exact', ohne separaten Überlappungsterm; die Doku rechnet explizit mit ueberlappung (bzw. Rollform = geschätzt). Ob 'umfang' die Knopf-Überlappung bereits enthält, ist aus Code/Doku nicht belegbar.",
+   "repro": "Coderead construction.ts Z. 1358–1368; Doku §3.2 vs. modules.ts M05.pieces/extraMaterials.",
+   "impact": "Garn-Schätzung grob (akzeptiert, 'estimated'), aber Basis-Beschriftung falsch; M05 evtl. zu kurze Bandlänge beim Knopfverschluss – fachliche Prüfung nötig.",
+   "code_reasoning": "Basisgarn-Wert = perimeter proxy; M05 ohne ueberlappung-Feld (anders M07, das ueberlappung in laenge validiert).",
+   "fix": "Basis-Text 'Umfang der Zuschnitte' o. ä.; M05: Feld ueberlappung (wie M07) oder Doku-Definition von 'umfang' schärfen.",
+   "regression_test": "M05-Test mit Knopfverschluss gegen Referenzmaß aus der Testnähung (NOT VERIFIED bis dahin)."
+  },
+  {
+   "id": "MC-15",
+   "severity": "P3",
+   "status": "SUSPECTED (latent)",
+   "title": "Nicht eindeutige Piece-IDs machen V-G-12/unplacedPieceIds mengenbasiert",
+   "area": "Datenmodell",
+   "location": "app/src/core/modules.ts base()/lengthPiece() (Z. 71–107); app/src/core/construction.ts Z. 1547 (oversizedPieceIds.includes(pc.id)); app/src/core/nesting.ts expandPieces/unplacedPieceIds",
+   "expected": "Eindeutige Kennung je Schnittteil-Exemplar; Prüfungen arbeiten auf Exemplarebene.",
+   "actual": "IDs werden pro Modultyp vergeben (Strick-Template: sechs Teile 'kanal' mit Breiten 38–42 mm). matPlan.oversizedPieceIds.includes(pc.id) markiert bei einem überbreiten 'kanal' ALLE kanal-Teile (False Positive); unplacedPieceIds sammelt Duplikate. Aktuell kaum erreichbar (Modulteil-Breiten max. ca. 320 mm < min. Nutzbreite 392 mm).",
+   "repro": "Coderead + Probe: strick-Template pieces.filter(id==='kanal') -> 6 Treffer mit unterschiedlichen Maßen.",
+   "impact": "Latent: falsche Findings und verwischte Oversized-Meldungen, sobald Modulteile breiter werden.",
+   "code_reasoning": "base() setzt id: key (ohne Instanzpräfix); Konsumenten vergleichen per includes(pc.id).",
+   "fix": "pieceId = instanceId + '-' + key (ID-Schema); Prüfungen auf instanceKey/sourcePieceIndex umstellen.",
+   "regression_test": "V-G-12 bei zwei gleichnamigen Modulteilen unterschiedlicher Größe (nur das große Teil gemeldet)."
+  },
+  {
+   "id": "MC-16",
+   "severity": "P3",
+   "status": "SUSPECTED (latent)",
+   "title": "V-G-20 vergleicht gegen 900 statt nutzbarer 882 mm",
+   "area": "Regelwerk",
+   "location": "app/src/core/construction.ts Z. 1561 (pc.w > PRACTICE.interfacingWidthMm)",
+   "expected": "Oversized-Erkennung für Einlage/Vlies gegen die nutzbare Breite des Einlagen-Plans (900*0.98 = 882).",
+   "actual": "Teile 883–900 mm wären im Einlagen-Plan 'oversized' (isolate-row), ohne Finding. Aktuell nicht erreichbar (max. Einlagenteil ca. 244 mm, Probe H7).",
+   "repro": "Coderead Z. 1561 vs. computeFabricBounds(900).usableWidthMm=882.",
+   "impact": "Latent; nur bei künftig breiteren Einlagenteilen.",
+   "code_reasoning": "Vergleich gegen die Rollenbreite statt gegen usableWidthMm des Plans.",
+   "fix": "matPlan.oversizedPieceIds analog V-G-12 für interfacing/batting/vinyl nutzen.",
+   "regression_test": "Einlageteil 885 mm breit => Finding vorhanden."
+  },
+  {
+   "id": "MC-17",
+   "severity": "P3",
+   "status": "CONFIRMED",
+   "title": "Doku-Zusammenfassung 'Gesamtfläche · Verschnitt %' fehlt im UI; i18n-Schlüssel ungenutzt",
+   "area": "UX/Vollständigkeit",
+   "location": "app/src/i18n/de.ts Z. 533/539 (mat.tab.total, mat.tab.planHint) – ohne Verbraucher in app/src",
+   "expected": "Doku §6.1 Schlusszeile 'Gesamtfläche Zuschnitt: 0,071 m² · Verschnitt: ca. 18 %'.",
+   "actual": "Die Zusammenfassungszeile fehlt im Material-Tab; mat.tab.total und mat.tab.planHint sind tote i18n-Schlüssel. Damit fehlt die einzige Stelle, an der der reale Verschnittanteil (geometrisch + Reserve) offenbart würde.",
+   "repro": "grep über app/src: keine Verbraucher der Schlüssel; MaterialsView rendert keine Summenzeile.",
+   "impact": "Gering; untergräbt aber die in §6.1 zugesagte Offenlegung des Verschnitts.",
+   "code_reasoning": "Feature laut Doku spezifiziert, UI nicht umgesetzt.",
+   "fix": "Summenzeile in MaterialsView ergänzen (nutzt plan.utilizationPct/geometricWastePct + wastePct).",
+   "regression_test": "Material-Tab enthält Summenzeile mit Plan-Metriken."
+  },
+  {
+   "id": "MC-18",
+   "severity": "P3",
+   "status": "CONFIRMED",
+   "title": "rawMeters rundet nach oben (Doku: round2); Reserve = Differenz gerundeter Werte",
+   "area": "Rundung/Kosmetik",
+   "location": "app/src/core/nesting.ts Z. 208–211 (ceilCentimetersToMeters), Z. 2030 ff.",
+   "expected": "Doku §4.3: rawMeters = round2(usedHeightMm/1000); reserveMeters = round2(meters - rawMeters).",
+   "actual": "rawMeters = Ceil auf cm (Sicherheitsrichtung OK, aber Doku-Drift); reserveMeters = round2(meters - rawMeters) zeigt '+22 %: +0,05 m' als Differenz gerundeter Werte (22 % von 0,22 = 0,048).",
+   "repro": "nestPieces mit usedHeightMm=220, wastePct=22: raw=0.22, meters=0.27, reserve=0.05 (Probe, Test Z. 393–398 bestätigt die Ist-Werte).",
+   "impact": "Kleine optische Abweichung zwischen ausgewiesener Prozentzahl und Metern; Richtung konservativ.",
+   "code_reasoning": "ceilCentimetersToMeters rundet auf 0.01 m auf; Doku nennt round2.",
+   "fix": "Doku angleichen (Ceil dokumentieren) oder Rundung an Doku anpassen.",
+   "regression_test": "Rundungs-Test rawMeters/meters/reserveMeters für exemplarische Höhen (0.005-m-Raster)."
+  }
+ ],
+ "missing_tests": [
+  {
+   "id": "T1",
+   "description": "T-M-11 echt: fabricPlan.meters >= areaM²/fabricWidth_m über alle Materialien UND Oversized-Fall (heute: P-06 mit Einheitenfehler, MC-02)"
+  },
+  {
+   "id": "T2",
+   "description": "T-M-04: fabricWidthMm 1400->900: amount (Fläche) konstant, meters >= vorher"
+  },
+  {
+   "id": "T3",
+   "description": "T-M-07: contourArea-Summe = plan.pieceAreaMm2 = material.amount (nach Klarstellung MC-11)"
+  },
+  {
+   "id": "T4",
+   "description": "T-M-08: sources.length >= 1 für jede Zeile (heute abgeschwächt, MC-10)"
+  },
+  {
+   "id": "T5",
+   "description": "T-M-12/Monotonie: +1 Teil => meters nie kleiner (oder dokumentierter Verzicht + Stabilitätstest, MC-13)"
+  },
+  {
+   "id": "T6",
+   "description": "T-M-13: certainty-Min-Regel im extraMaterials-Pfad (MC-09)"
+  },
+  {
+   "id": "T7",
+   "description": "Basis-Nachrechenbarkeit: pro basisKey recompute(basisValues) === amount (MC-04/05)"
+  },
+  {
+   "id": "T8",
+   "description": "FR-60-Vertrag: geschätzt => 'ca.' in display, Klartextexport, PDF/Druck (MC-03)"
+  },
+  {
+   "id": "T9",
+   "description": "V-G-12-Schweregrad: w > fabricWidthMm => error, nicht dismissible; Materialzeile ohne Kaufclaim (MC-01)"
+  },
+  {
+   "id": "T10",
+   "description": "Determinismus-Regression unter Kappung (maxEvaluations erschöpft) und für >45 Teile (reduzierte Strategiemengen)"
+  },
+  {
+   "id": "T11",
+   "description": "legacyShelfPack-Benchmark in Relationen statt Festwerten (MC-06)"
+  },
+  {
+   "id": "T12",
+   "description": "V-G-12 bei zwei gleichnamigen Modulteilen unterschiedlicher Größe (MC-15)"
+  }
+ ],
+ "critical_dependencies": [
+  "PRACTICE-Konstanten sind Fachannahmen [H], keine Messwerte: fabricWastePct 22, usableFabricRatio 0.98, interfacingWidthMm 900, vinylWidthMm 1370, threadDensityFactor 3.4, elasticGripMm 6, elasticTailMm 10. Jede wirkt direkt auf Kaufzahlen; Kalibrierung (Testnähung N1) steht aus; die ±15 %-Zusage ist laut Doku eine Annahme.",
+  "FabricPlan ist Single Source of Truth (UI, Druck-HTML, SVG, PDF) – jeder Plan-Fehler propagiert ungefiltert in alle Kanäle (fließt in MC-01 ein).",
+  "buildPieces-ID-Schema (base()-IDs ohne Instanzpräfix) – V-G-12, unplacedPieceIds, Export-Namensauflösung hängen daran (MC-15).",
+  "i18n-basis.*-Strings sind Teil des FR-47-Vertrags und werden nicht gegen den Code geprüft (MC-04/05) – ein Redaktionsfehler dort ist ein Vertrauensfehler im Produkt.",
+  "settings-Validierung: Zod (validateProject) und UI-NumberField-Clamp begrenzen fabricWidthMm auf 400–2000 – die Kombination 'schmaler Stoff + breites Panel' ist regelkonform möglich (MC-01 bewusst erreichbar, kein Schemafehler).",
+  "Evaluation-Gate: MATERIAL_RULES wertet V-G-12/V-G-20 nur als Warnung; verdict 'caution' blockiert weder Export noch Kaufempfehlung."
+ ],
+ "recommendations": [
+  {
+   "priority": "Sofort (P1)",
+   "actions": "MC-01: Kaufmenge bei plan.valid === false kennzeichnen/sperren; V-G-12 zweistufig (> fabricWidthMm => error). MC-02: P-06 auf meters und richtige Einheit reparieren. MC-03: 'ca.' in display + Klartextexport."
+  },
+  {
+   "priority": "Kurz (P2)",
+   "actions": "MC-06 (Test-Suite grün – CI-Gate!), MC-04/05 (Basis nachrechenbar + Vertragstest T7), MC-08 (FR-64-Hinweise), MC-07 ('exakt' bei Summen), MC-09/10 (I11 vollständig + T-M-08 entscheiden)."
+  },
+  {
+   "priority": "Mittel (P3)",
+   "actions": "Flächen-Einheitlichkeit (MC-11) inkl. T-M-07, Doku-Drift (MC-12) vor Testnähung N1 bereinigen, Monotonie-Entscheidung (MC-13), Garn-Basis-Beschriftung (MC-14), Piece-ID-Schema (MC-15) vor der nächsten Modulerweiterung, Zusammenfassungszeile §6.1 (MC-17)."
+  },
+  {
+   "priority": "Fachlich extern validieren (NOT VERIFIED)",
+   "actions": "±15 %-Zusage, 22 %-Reserve vs. 10 %-Doku, M05-Schlaufenlänge ohne Überlappung (MC-14), Faktor 3.4 / Spulen-Umrechnung."
+  }
+ ]
+}
