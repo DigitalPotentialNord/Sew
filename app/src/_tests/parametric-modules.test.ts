@@ -5,14 +5,15 @@ import { buildPrintHtml, type PrintStrings } from '../core/export';
 import { buildPdf } from '../core/pdf';
 import { checkConstructionInvariants } from '../core/invariants';
 import { MODULES, moduleDef } from '../core/modules';
+import { RING_SIZES, ringSizeByValue } from '../core/ringSizes';
 import {
   evaluateModuleParametrics,
   moduleFunctionClass,
   PARAM_RULES,
   paramRule,
   resolveParametricChange,
+  ringBandMetrics,
 } from '../core/parametric';
-import { PRACTICE } from '../core/practice';
 import { mm } from '../core/geometry';
 import {
   blankProject,
@@ -161,9 +162,11 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
     useStore.getState().loadTemplate('schmuck', { force: true });
     useStore.getState().addModule('M09');
     const m09Id = useStore.getState().session.selection[0]!;
-    const wBefore = Number(useStore.getState().project.modules.find((m) => m.id === m09Id)!.params.breite);
+    const m09Width = (): number =>
+      useStore.getState().construction.modules.find((m) => m.instanceId === m09Id)!.parametric.outerWidthMm;
+    const wBefore = m09Width();
     useStore.getState().setParam(m09Id, 'ringe', 10);
-    const wAfter = Number(useStore.getState().project.modules.find((m) => m.id === m09Id)!.params.breite);
+    const wAfter = m09Width();
     expect(wAfter).toBeGreaterThan(wBefore);
 
     // M15 in Schmuck-Vorlage frei auf X=140, Y=16 setzen + 1-mm-Nudge → 141 (editor-redesign.spec.ts Kontrakt)
@@ -183,42 +186,42 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
 });
 
 describe('Nicht-physikalische Funktionsgrenzen & gekoppelte Parametrik', () => {
-  it('M09 Ringhalter: begrenzt Höhe auf max. 48 mm (V-M09-04), Länge auf max. 220 mm (V-M09-05) und skaliert Länge mit Ringzahl', () => {
-    // 1) Nicht-physikalische Höhe (z. B. 90 mm) erzeugt harten Fehler mit Fix auf 48 mm
-    const tooTall = instWith('M09', 'r1', { hoehe: 90 });
-    const cTall = construct(makeProj([tooTall]));
-    const fTall = cTall.findings.find((f) => f.ruleId === 'V-M09-04');
-    expect(fTall?.severity).toBe('error');
-    expect(fTall?.fix).toEqual({
-      kind: 'setParam',
-      moduleId: tooTall.id,
-      key: 'hoehe',
-      value: PRACTICE.ringMaxFunctionalHeightMm,
-    });
-    const fixedTall = applyFix(makeProj([tooTall]), fTall!.fix!);
-    expect(construct(fixedTall).findings.some((f) => f.ruleId === 'V-M09-04')).toBe(false);
-
-    // 2) Zu lange Ringstange (> 220 mm) warnt wegen Durchhängen (V-M09-05)
-    const tooLong = instWith('M09', 'r1', { breite: 240 });
-    const cLong = construct(makeProj([tooLong], { widthMm: 280 }));
-    expect(cLong.findings.some((f) => f.ruleId === 'V-M09-05')).toBe(true);
-
-    // 3) Gekoppelte Änderung: Ringzahl erhöhen erweitert Breite automatisch, begrenzt aber bei 220 mm
-    const inst = makeInstance('M09', 'r1');
+  it('M09 Ringhalter: Bandbreite folgt der genormten Ringgröße, Polsterung (V-M09-04) und Ringzahl (V-M09-02) sind begrenzt', () => {
     const ctx = layoutCtx(260, 300);
-    const res10 = resolveParametricChange('M09', inst.params, 'ringe', 10, ctx);
-    expect(res10.params.ringe).toBe(10);
-    expect(Number(res10.params.breite)).toBeGreaterThanOrEqual(146);
-    expect(res10.adjustments.length).toBeGreaterThan(0);
 
-    // Bei 16 breiten Ringen (16*18 + 32 = 320 mm > 220 mm Funktionsgrenze) greift Limit-Hinweis
-    const wideParams = { ...inst.params, ringTyp: 'breit' };
-    const resLimit = resolveParametricChange('M09', wideParams, 'ringe', 16, ctx);
-    expect(Number(resLimit.params.breite)).toBeLessThanOrEqual(PRACTICE.ringMaxFunctionalWidthMm);
-    expect(resLimit.limitNoteKey).toBe('param.limit.functionalMax');
+    // 1) Polsterung, die nicht mehr durch die Ringöffnung passt → harter Fehler,
+    //    Fix reduziert die Polsterung auf das größte zulässige Maß.
+    const tooThick = instWith('M09', 'r1', { ringGroesse: '44', polsterung: 12 });
+    const pThick = makeProj([tooThick], { widthMm: 400 });
+    const cThick = construct(pThick);
+    const fPad = cThick.findings.find((f) => f.ruleId === 'V-M09-04');
+    expect(fPad?.severity).toBe('error');
+    expect(fPad?.fix).toEqual({ kind: 'setParam', moduleId: tooThick.id, key: 'polsterung', value: 6 });
+    expect(construct(applyFix(pThick, fPad!.fix!)).findings.some((f) => f.ruleId === 'V-M09-04')).toBe(false);
 
-    // 4) Befestigungsart Bindeband statt Druckknöpfe ändert Stückliste & Kapazität
-    const tieBar = instWith('M09', 'r1', { befestigung: 'bindeband', breite: 110, ringe: 6 });
+    // 2) Ringzahl über der Funktionsgrenze (Band > 220 mm) → Warnung mit Fix auf das Maximum
+    const tooMany = instWith('M09', 'r1', { ringe: 16 });
+    const cMany = construct(makeProj([tooMany], { widthMm: 420 }));
+    const fMany = cMany.findings.find((f) => f.ruleId === 'V-M09-02');
+    expect(fMany?.severity).toBe('warn');
+    expect(fMany?.fix).toEqual({ kind: 'setParam', moduleId: tooMany.id, key: 'ringe', value: 8 });
+
+    // 3) Gekoppelte Änderung: Ringzahl erhöhen verlängert das Band, wird aber auf
+    //    die Kanalkapazität begrenzt (kein stilles Überschreiten des Platzes).
+    const inst = makeInstance('M09', 'r1');
+    const res = resolveParametricChange('M09', inst.params, 'ringe', 11, ctx);
+    expect(res.params.ringe).toBe(8);
+    expect(moduleDef('M09').width(res.params, ctx)).toBeGreaterThan(moduleDef('M09').width(inst.params, ctx));
+    expect(res.adjustments).toEqual([{ key: 'ringe', from: 11, to: 8, reasonKey: 'param.adj.ringCount' }]);
+    expect(res.limitNoteKey).toBe('param.limit.functionalMax');
+
+    // 4) Ringgröße bestimmt die Bandbreite: größerer Ring → breiteres Band
+    const small = moduleDef('M09').height({ ...inst.params, ringGroesse: '48' }, ctx);
+    const large = moduleDef('M09').height({ ...inst.params, ringGroesse: '62' }, ctx);
+    expect(large).toBeGreaterThan(small);
+
+    // 5) Befestigungsart Bindeband statt Druckknöpfe ändert Stückliste & Material
+    const tieBar = instWith('M09', 'r1', { befestigung: 'bindeband', ringe: 6 });
     const pTie = makeProj([tieBar]);
     const cTie = construct(pTie);
     expect(cTie.pieces.some((pc) => pc.nameKey === 'piece.ring-bindeband')).toBe(true);
@@ -291,9 +294,58 @@ describe('Nicht-physikalische Funktionsgrenzen & gekoppelte Parametrik', () => {
     expect(imp.ok).toBe(true);
     useStore.getState().setParam(inst.id, 'ringe', 11);
     const updated = useStore.getState().project.modules.find((m) => m.id === inst.id)!;
-    expect(updated.params.ringe).toBe(11);
-    expect(Number(updated.params.breite)).toBeGreaterThanOrEqual(158);
+    // 11 Ringe passen nicht in den 260-mm-Kanal → auf die Kapazität (8) begrenzt.
+    expect(updated.params.ringe).toBe(8);
+    const placed = useStore.getState().construction.modules.find((m) => m.instanceId === inst.id)!;
+    expect(placed.parametric.outerWidthMm).toBeGreaterThan(moduleDef('M09').width(inst.params, layoutCtx(260, 300)));
     expect(useStore.getState().toasts.length).toBeGreaterThan(0);
+  });
+});
+
+describe('M09 Ringgrößen-Katalog (ISO 8653) & Zuschnitt', () => {
+  it('bietet ausschließlich genormte Ringgrößen 44–70 an', () => {
+    expect(RING_SIZES).toHaveLength(27);
+    expect(RING_SIZES[0]!.size).toBe(44);
+    expect(RING_SIZES[RING_SIZES.length - 1]!.size).toBe(70);
+    // Nur ganze Größen: 53,5 oder 54,5 sind keine handelsüblichen Ringgrößen.
+    expect(ringSizeByValue(53.5)).toBeUndefined();
+    expect(ringSizeByValue('54')!.innerDiameterMm).toBe(17.2);
+    expect(ringSizeByValue(44)!.innerDiameterMm).toBe(14);
+
+    const options = moduleDef('M09').fields.find((f) => f.key === 'ringGroesse')!.options ?? [];
+    expect(options.map((o) => o.value)).toEqual(RING_SIZES.map((s) => String(s.size)));
+  });
+
+  it('leitet Bandbreite und Zuschnitt aus Ringgröße, Polsterung und Materialdicke ab', () => {
+    const cut = (params: Params): { netH: number; h: number; netW: number } => {
+      const c = construct(makeProj([makeInstance('M09', 'r1', params)]));
+      const piece = c.pieces.find((pc) => pc.nameKey === 'piece.ring-band')!;
+      return { netH: piece.netH, h: piece.h, netW: piece.netW };
+    };
+
+    // Größe 54 (Ø 17,2), Polsterung 6 → Dicke 7; Bandbreite = ⌊√(15,7² − 7²)⌋ = 14
+    const stdParams = { ringGroesse: '54', polsterung: 6 };
+    const std = cut(stdParams);
+    expect(ringBandMetrics(stdParams).bandWidthMm).toBe(14);
+    expect(std.netH).toBe(2 * (14 + 7)); // Schlauchumfang inkl. Materialstärke
+    expect(std.h).toBe(2 * (14 + 7) + 2 * 10); // + 2 × Nahtzugabe
+
+    // Mehr Polsterung → schmaleres Band (dickere Wand passt schlechter durch den Ring)
+    const thick = { ringGroesse: '54', polsterung: 9 };
+    expect(ringBandMetrics(thick).bandWidthMm).toBeLessThan(ringBandMetrics(stdParams).bandWidthMm);
+    // Größerer Ring → breiteres Band
+    const bigger = { ringGroesse: '60', polsterung: 6 };
+    expect(ringBandMetrics(bigger).bandWidthMm).toBeGreaterThan(ringBandMetrics(stdParams).bandWidthMm);
+    expect(cut(bigger).netH).toBe(2 * (ringBandMetrics(bigger).bandWidthMm + ringBandMetrics(bigger).thicknessMm));
+  });
+
+  it('verhindert unzulässige Kombinationen und meldet sie konkret', () => {
+    // 12 mm Polsterung passen nicht durch eine Ringöffnung von 14 mm
+    const c = construct(makeProj([makeInstance('M09', 'r1', { ringGroesse: '44', polsterung: 12 })], { widthMm: 400 }));
+    const f = c.findings.find((x) => x.ruleId === 'V-M09-04');
+    expect(f?.severity).toBe('error');
+    expect(f?.values.max).toBe(6);
+    expect(c.metrics.errorCount).toBeGreaterThan(0);
   });
 });
 

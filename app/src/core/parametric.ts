@@ -10,6 +10,7 @@
  */
 import { clamp, mm, type Mm } from './geometry';
 import { PRACTICE } from './practice';
+import { DEFAULT_RING_SIZE, RING_SIZES, ringSizeByValue, type RingSize } from './ringSizes';
 import type {
   LayoutContext,
   ModuleFunctionClass,
@@ -28,30 +29,150 @@ const str = (v: unknown, fb = ''): string => (typeof v === 'string' ? v : fb);
 
 // ─── Einzel-Formeln (von modules.ts und evaluateModuleParametrics geteilt) ───
 
-export function ringSpec(ringTyp: string): { readonly w: number; readonly gap: number } {
-  if (ringTyp === 'schmal') return { w: 4, gap: 5 };
-  if (ringTyp === 'breit') return { w: 10, gap: 8 };
-  return { w: 6, gap: 6 };
+/**
+ * Ringband M09 — komplette konstruktive Ableitung aus der genormten Ringgröße.
+ *
+ * Ein Ring wird über das gepolsterte Band gefädelt. Daraus folgen zwei getrennte
+ * Maße, die nicht verwechselt werden dürfen:
+ *  - Bandbreite (Querschnitt): muss mit Materialstärke durch die Ringöffnung
+ *    passen → Wurzel aus (Innendurchmesser − Bewegungsspiel)² − Dicke².
+ *  - Modulfläche (Länge × Höhe): Länge aus Ringzahl × Ringaußendurchmesser,
+ *    Höhe aus dem Ringaußendurchmesser (die Ringe stehen über das Band hinaus).
+ *
+ * Es gibt bewusst keinen freien Längen-/Breitenparameter: Ringgröße und Ringzahl
+ * bestimmen alle Maße, die Befestigung bestimmt die Randzonen.
+ */
+export interface RingBandMetrics {
+  readonly ringSize: RingSize;
+  readonly ringCount: number;
+  readonly paddingMm: number;
+  /** Dicke des Bandquerschnitts: Polsterung + zwei Stofflagen. */
+  readonly thicknessMm: number;
+  /** Bandbreite über dem Querschnitt (durch die Ringöffnung). */
+  readonly bandWidthMm: number;
+  /** Außendurchmesser des Rings (Innendurchmesser + 2 × Profilzuschlag). */
+  readonly ringOuterDiameterMm: number;
+  readonly slotPitchMm: number;
+  readonly endZoneMm: number;
+  readonly lengthMm: number;
+  readonly usableLengthMm: number;
+  /** Kapazität bei maximaler Bandlänge (Durchhängegrenze). */
+  readonly maxRings: number;
+  /** Größte Polsterdicke, bei der das Band noch durch die Ringöffnung passt. */
+  readonly maxPaddingMm: number;
+  readonly snapSpec: string | null;
+  readonly snapCapMm: number | null;
+  readonly bandFits: boolean;
+  readonly snapFits: boolean;
+  readonly fits: boolean;
 }
 
 export function ringEndZoneMm(befestigung: string): number {
   return befestigung === 'bindeband' ? PRACTICE.ringTieEndZoneMm : PRACTICE.ringSnapEndZoneMm;
 }
 
-export function ringCapacity(breite: number, ringe: number, ringTyp: string, befestigung: string): {
-  readonly endZone: number;
-  readonly usableW: number;
-  readonly pitch: number;
-  readonly maxRings: number;
-  readonly requiredWidth: number;
-} {
-  const endZone = ringEndZoneMm(befestigung);
-  const { w: rw, gap } = ringSpec(ringTyp);
-  const pitch = rw + gap;
-  const usableW = Math.max(0, breite - 2 * endZone);
-  const maxRings = usableW < rw ? 0 : 1 + Math.floor((usableW - rw) / pitch);
-  const requiredWidth = 2 * endZone + Math.max(1, ringe) * rw + Math.max(0, ringe - 1) * gap;
-  return { endZone, usableW, pitch, maxRings, requiredWidth };
+/** Druckknopf-Spezifikation aus dem realen Kappendurchmesser (9,5 mm → 'druckknopf-9-5mm'). */
+export function snapSpecForCap(capMm: number): string {
+  return `druckknopf-${String(capMm).replace('.', '-')}mm`;
+}
+
+/** Länge des Bands für n Ringe (ohne Rundung), in mm. */
+function ringBandLengthRaw(ringCount: number, outerMm: number, endZoneMm: number): number {
+  const n = Math.max(1, ringCount);
+  return 2 * endZoneMm + n * outerMm + (n - 1) * PRACTICE.ringSlotGapMm;
+}
+
+/** Bandbreite im Querschnitt: größte Breite, die noch durch die Ringöffnung passt. */
+function bandWidthRaw(innerDiameterMm: number, paddingMm: number): number {
+  const thickness = paddingMm + 2 * PRACTICE.fabricLayerMm;
+  const free = innerDiameterMm - PRACTICE.ringSlidingClearanceMm;
+  if (free <= thickness) return 0;
+  return Math.sqrt(free * free - thickness * thickness);
+}
+
+function feasibleBand(innerDiameterMm: number, paddingMm: number): boolean {
+  const bw = bandWidthRaw(innerDiameterMm, paddingMm);
+  const thickness = paddingMm + 2 * PRACTICE.fabricLayerMm;
+  return bw >= PRACTICE.ringMinBandWidthMm && thickness <= bw;
+}
+
+/**
+ * Kleinste genormte Ringgröße, mit der eine gegebene Polsterung UND Befestigung
+ * physisch funktionieren. Wird von der v3→v4-Migration gebraucht: der alte
+ * „Ringtyp" war kein genormtes Maß, die Polsterung und der Verschluss waren es
+ * aber sehr wohl — sie bleiben erhalten, die Ringgröße wird daraus bestimmt.
+ */
+export function minimumRingSizeFor(paddingMm: number, befestigung: string): RingSize {
+  const pad = Math.round(clamp(paddingMm, 0, PRACTICE.ringMaxPaddingMm));
+  const wantsSnap = befestigung !== 'bindeband';
+  const minSnapBand = PRACTICE.snapCapMm[0] + 2 * PRACTICE.snapEdgeMarginMm;
+  for (const size of RING_SIZES) {
+    const band = Math.floor(bandWidthRaw(size.innerDiameterMm, pad));
+    if (band < PRACTICE.ringMinBandWidthMm) continue;
+    if (!feasibleBand(size.innerDiameterMm, pad)) continue;
+    if (wantsSnap && band < minSnapBand) continue;
+    return size;
+  }
+  return RING_SIZES[RING_SIZES.length - 1]!;
+}
+
+export function ringBandMetrics(p: Params): RingBandMetrics {
+  const ringSize = ringSizeByValue(p.ringGroesse as string | number | undefined) ?? ringSizeByValue(DEFAULT_RING_SIZE)!;
+  const ringCount = Math.max(1, Math.round(num(p.ringe, 6)));
+  const paddingMm = Math.round(clamp(num(p.polsterung, 6), 0, PRACTICE.ringMaxPaddingMm));
+  const befestigung = str(p.befestigung, 'druckknopf');
+
+  const inner = ringSize.innerDiameterMm;
+  const thicknessMm = Math.round((paddingMm + 2 * PRACTICE.fabricLayerMm) * 10) / 10;
+  const ringOuterDiameterMm = Math.round((inner + 2 * PRACTICE.ringProfileAllowanceMm) * 10) / 10;
+  const slotPitchMm = Math.round((ringOuterDiameterMm + PRACTICE.ringSlotGapMm) * 10) / 10;
+  const endZoneMm = ringEndZoneMm(befestigung);
+
+  // Nie 0 mm breit zeichnen: ein unmöglicher Querschnitt wird gemeldet (V-M09-04),
+  // nicht stillschweigend als Nullbreite weiterverarbeitet.
+  const bandWidthMm = Math.max(1, Math.floor(bandWidthRaw(inner, paddingMm)));
+
+  let maxPaddingMm = 0;
+  for (let pad = 0; pad <= PRACTICE.ringMaxPaddingMm; pad++) {
+    if (feasibleBand(inner, pad)) maxPaddingMm = pad;
+  }
+
+  const lengthMm = Math.round(ringBandLengthRaw(ringCount, ringOuterDiameterMm, endZoneMm));
+  const maxRings = Math.max(
+    0,
+    Math.floor(
+      (PRACTICE.ringMaxFunctionalWidthMm - 2 * endZoneMm + PRACTICE.ringSlotGapMm) /
+        (ringOuterDiameterMm + PRACTICE.ringSlotGapMm),
+    ),
+  );
+
+  let snapCapMm: number | null = null;
+  for (const cap of PRACTICE.snapCapMm) {
+    if (cap + 2 * PRACTICE.snapEdgeMarginMm <= bandWidthMm) snapCapMm = cap;
+  }
+  const snapSpec = snapCapMm === null ? null : snapSpecForCap(snapCapMm);
+
+  const bandFits = bandWidthMm >= PRACTICE.ringMinBandWidthMm && feasibleBand(inner, paddingMm);
+  const snapFits = befestigung !== 'druckknopf' || snapSpec !== null;
+  return {
+    ringSize,
+    ringCount,
+    paddingMm,
+    thicknessMm,
+    bandWidthMm,
+    ringOuterDiameterMm,
+    slotPitchMm,
+    endZoneMm,
+    lengthMm,
+    usableLengthMm: Math.max(0, lengthMm - 2 * endZoneMm),
+    maxRings,
+    maxPaddingMm,
+    snapSpec,
+    snapCapMm,
+    bandFits,
+    snapFits,
+    fits: bandFits && snapFits && ringCount <= maxRings,
+  };
 }
 
 export function earringPairGapMm(ohrringTyp: string): number {
@@ -219,12 +340,12 @@ export const PARAM_RULES: Readonly<Record<ModuleTypeId, readonly ParamRuleSpec[]
     { key: 'laschenBreite', role: 'bounded', reasonKey: 'prole.reason.buttonTabRatio' },
   ],
   M09: [
+    { key: 'ringGroesse', role: 'stepped', reasonKey: 'prole.reason.ringSize' },
     { key: 'ringe', role: 'capacity', reasonKey: 'prole.reason.ringCount' },
-    { key: 'ringTyp', role: 'stepped', reasonKey: 'prole.reason.ringType' },
     { key: 'befestigung', role: 'stepped', reasonKey: 'prole.reason.ringMount' },
+    { key: 'polsterung', role: 'material', functionalMin: 0, functionalMax: PRACTICE.ringMaxPaddingMm, reasonKey: 'prole.reason.ringPadding' },
     { key: 'breite', role: 'dependent', functionalMax: PRACTICE.ringMaxFunctionalWidthMm, reasonKey: 'prole.reason.ringLength' },
-    { key: 'hoehe', role: 'bounded', functionalMin: 18, functionalMax: PRACTICE.ringMaxFunctionalHeightMm, reasonKey: 'prole.reason.ringHeight' },
-    { key: 'polsterung', role: 'material', functionalMin: 0, functionalMax: 15, reasonKey: 'prole.reason.ringPadding' },
+    { key: 'hoehe', role: 'dependent', reasonKey: 'prole.reason.ringBandWidth' },
   ],
   M10: [
     { key: 'paare', role: 'capacity', reasonKey: 'prole.reason.earringCount' },
@@ -712,67 +833,72 @@ export function evaluateModuleParametrics(
     }
 
     case 'M09': {
-      const w = num(p.breite, 106);
-      const h = num(p.hoehe, 46);
-      const ringe = Math.max(1, Math.round(num(p.ringe, 6)));
-      const polsterung = num(p.polsterung, 6);
-      const ringTyp = str(p.ringTyp, 'standard');
-      const befestigung = str(p.befestigung, 'druckknopf');
-      const rc = ringCapacity(w, ringe, ringTyp, befestigung);
-      const maxH = PRACTICE.ringMaxFunctionalHeightMm;
+      const g = ringBandMetrics(p);
       const maxW = PRACTICE.ringMaxFunctionalWidthMm;
-      const fits = ringe <= rc.maxRings && h <= maxH && w <= maxW;
-      const bulk = 6 + polsterung;
+      const footprintH = Math.ceil(g.ringOuterDiameterMm);
+      const minLength = Math.round(2 * g.endZoneMm + g.ringOuterDiameterMm);
+      const alternativeKey = !g.bandFits
+        ? 'param.alt.ringPadding'
+        : !g.snapFits
+          ? 'param.alt.ringTie'
+          : 'param.alt.ringCapacity';
       return {
         typeId,
         functionClass: 'jewelry',
-        outerWidthMm: w,
-        outerHeightMm: h,
-        usableWidthMm: rc.usableW,
-        usableHeightMm: Math.min(h, maxH),
-        attachmentZoneXMm: rc.endZone,
-        attachmentZoneYMm: 4,
-        minFunctionalWidthMm: rc.requiredWidth,
+        outerWidthMm: g.lengthMm,
+        outerHeightMm: footprintH,
+        usableWidthMm: g.usableLengthMm,
+        usableHeightMm: g.bandWidthMm,
+        attachmentZoneXMm: g.endZoneMm,
+        attachmentZoneYMm: Math.max(0, Math.round((footprintH - g.bandWidthMm) / 2)),
+        minFunctionalWidthMm: minLength,
         maxFunctionalWidthMm: maxW,
-        minFunctionalHeightMm: 18,
-        maxFunctionalHeightMm: maxH,
+        // Höhe ist vollständig abgeleitet (Ringaußendurchmesser), nicht einstellbar.
+        minFunctionalHeightMm: footprintH,
+        maxFunctionalHeightMm: footprintH,
         capacity: {
-          current: ringe,
-          maxAtCurrentSize: Math.min(16, rc.maxRings),
+          current: g.ringCount,
+          maxAtCurrentSize: Math.min(16, g.maxRings),
           absoluteMax: 16,
           unitKey: 'cap.unit.ringe',
-          requiredWidthMm: rc.requiredWidth,
-          requiredHeightMm: Math.min(h, maxH),
-          slotPitchMm: rc.pitch,
-          fits,
+          requiredWidthMm: g.lengthMm,
+          requiredHeightMm: footprintH,
+          slotPitchMm: Math.round(g.slotPitchMm),
+          fits: g.fits,
         },
         material: {
-          layerCount: polsterung > 0 ? 3 : 2,
-          effectiveBulkMm: bulk,
-          requiresReinforcement: true,
-          hardwareSummaryKey: befestigung === 'bindeband' ? 'hw.tieRibbon' : 'hw.snaps2',
+          layerCount: g.paddingMm > 0 ? 3 : 2,
+          effectiveBulkMm: Math.round(g.thicknessMm),
+          requiresReinforcement: g.snapSpec !== null,
+          hardwareSummaryKey: g.snapSpec === null ? 'hw.tieRibbon' : 'hw.snaps2',
         },
         compatibility: {
           foldCrossable: false,
           accessClearanceTopMm: 8,
           detachable: true,
-          hasHardHardware: befestigung === 'druckknopf',
+          hasHardHardware: g.snapSpec !== null,
         },
         summaryKey: 'param.sum.rings',
-        summaryValues: { ringe, max: Math.min(16, rc.maxRings), nutzB: rc.usableW, rand: rc.endZone },
-        ...(!fits
+        summaryValues: {
+          ringe: g.ringCount,
+          max: Math.min(16, g.maxRings),
+          groesse: g.ringSize.size,
+          // Deutsche Schreibweise: 17,2 mm (der Wert steht so auch in den Optionstexten)
+          durchmesser: String(g.ringSize.innerDiameterMm).replace('.', ','),
+          band: g.bandWidthMm,
+          laenge: g.lengthMm,
+        },
+        ...(!g.fits
           ? {
-              alternativeKey:
-                h > maxH
-                  ? 'param.alt.ringHeight'
-                  : w > maxW
-                    ? 'param.alt.splitRingBar'
-                    : 'param.alt.ringCapacity',
+              alternativeKey,
               alternativeValues: {
-                max: Math.max(1, Math.min(16, rc.maxRings)),
-                reqW: Math.min(maxW, rc.requiredWidth),
-                maxH,
+                max: Math.max(1, Math.min(16, g.maxRings)),
+                reqW: Math.min(maxW, g.lengthMm),
+                maxH: footprintH,
                 maxW,
+                durchmesser: g.ringSize.innerDiameterMm,
+                maxPolsterung: g.maxPaddingMm,
+                snap: g.snapCapMm ?? 0,
               },
             }
           : {}),
@@ -1435,14 +1561,34 @@ export function resolveParametricChange(
     };
   };
 
-  if (typeId === 'M09' && (key === 'ringe' || key === 'ringTyp' || key === 'befestigung')) {
-    const rc = ringCapacity(
-      num(next.breite, 106),
-      Math.max(1, Math.round(num(next.ringe, 6))),
-      str(next.ringTyp, 'standard'),
-      str(next.befestigung, 'druckknopf'),
+  if (typeId === 'M09' && (key === 'ringe' || key === 'ringGroesse' || key === 'polsterung' || key === 'befestigung')) {
+    // Länge und Höhe sind abgeleitet — nachgeführt wird ausschließlich die
+    // Ringzahl, wenn die neue Ringgröße/Befestigung nicht mehr in die Grenzen passt.
+    const g = ringBandMetrics(next);
+    const maxBySpace = Math.max(
+      0,
+      Math.floor(
+        (Math.min(PRACTICE.ringMaxFunctionalWidthMm, availW) - 2 * g.endZoneMm + PRACTICE.ringSlotGapMm) /
+          (g.ringOuterDiameterMm + PRACTICE.ringSlotGapMm),
+      ),
     );
-    return growWidthIfNeeded(rc.requiredWidth, PRACTICE.ringMaxFunctionalWidthMm, 'param.adj.ringLength');
+    const limit = Math.max(1, Math.min(g.maxRings, maxBySpace));
+    const requested = Math.max(1, Math.round(num(next.ringe, 6)));
+    let limitNoteKey: ParametricChangeResult['limitNoteKey'];
+    if (requested > limit) {
+      next.ringe = limit;
+      adjustments.push({ key: 'ringe', from: requested, to: limit, reasonKey: 'param.adj.ringCount' });
+      limitNoteKey = requested > g.maxRings ? 'param.limit.functionalMax' : 'param.limit.panelSpace';
+    }
+    if (limitNoteKey) {
+      return {
+        params: next,
+        adjustments,
+        limitNoteKey,
+        limitNoteValues: { benoetigt: Math.round(g.lengthMm), max: Math.round(Math.min(PRACTICE.ringMaxFunctionalWidthMm, availW)) },
+      };
+    }
+    return { params: next, adjustments };
   }
 
   if (typeId === 'M10' && (key === 'paare' || key === 'lochAbstand' || key === 'ohrringTyp' || key === 'befestigung')) {

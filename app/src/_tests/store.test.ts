@@ -362,7 +362,11 @@ describe('Store: Erweiterte Editor-Funktionen', () => {
     useStore.getState().selectAll();
     const allIds = useStore.getState().session.selection;
     expect(allIds.length).toBe(useStore.getState().project.modules.length);
-    const pair = allIds.slice(0, 2);
+    // Die ersten beiden Module der Schmuck-Vorlage (M09-Ringband 119 mm +
+    // M10-Ohrringstreifen 106 mm) passen zusammen nicht auf eine Innenfläche
+    // (220 mm) — die strenge Platzierung würde den Wechsel zu Recht ablehnen.
+    // Für den Batch-Test daher die beiden schmalen Module der dritten Zeile.
+    const pair = allIds.slice(-2);
     useStore.getState().batchMoveToSide(pair, 'right');
     for (const id of pair) {
       expect(useStore.getState().project.modules.find((m) => m.id === id)!.side).toBe('right');

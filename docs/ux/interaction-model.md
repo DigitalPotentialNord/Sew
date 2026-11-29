@@ -45,7 +45,7 @@ Beide Wege sind real: Klick ist primär, Drag & Drop zusätzlich (nicht alternat
   Panel; mobil: rechter Drawer) — nur die Felder dieses Moduls.
 - Primärwerte (Größe/Anzahl) oben; Position (Innenfläche/Zeile) und Material
   darunter; **Weitere Einstellungen** eingeklappt.
-- Beispiel *Ringhalter* (M09): Breite, Höhe, Ringe (primär) · Position · Material
+- Beispiel *Ringband* (M09): Ringgröße, Ringe, Polsterung, Befestigung (primär) · Position · Material — Breite und Höhe sind berechnet und nur lesbar
   · Polsterung („Weitere Einstellungen").
 - Beispiel *Reißverschlussfach* (M03): Breite, Höhe (primär) · RV-Typ · Position
   · Material.

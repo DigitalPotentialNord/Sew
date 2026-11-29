@@ -27,7 +27,6 @@ const TALL = 200;
 
 const cases: { id: Parameters<typeof makeInstance>[0]; param: string; ruleId: string }[] = [
   { id: 'M02', param: 'hoehe', ruleId: 'V-M02-03' },
-  { id: 'M09', param: 'hoehe', ruleId: 'V-M09-03' },
   { id: 'M10', param: 'hoehe', ruleId: 'V-M10-03' },
   { id: 'M11', param: 'hoehe', ruleId: 'V-M11-03' },
   { id: 'M12', param: 'hoehe', ruleId: 'V-M12-03' },
@@ -69,10 +68,45 @@ describe('Issue #18: Schnittteil höher als die verfügbare Fläche', () => {
     });
   }
 
+  // M09 hat keine frei einstellbare Höhe mehr: Die Modulhöhe ist der
+  // Ringaußendurchmesser (aus der genormten Ringgröße). Ein zu niedriges Etui
+  // ist deshalb der einzige Weg, V-M09-03 auszulösen.
+  describe('M09: Ringaußendurchmesser größer als die Zeilenhöhe', () => {
+    const small = (): Project => at([makeInstance('M09', 'r1')], 40); // availH 20 < 21 mm
+    it('meldet V-M09-03 als error und blockiert den Export', () => {
+      const c = construct(small());
+      const f = c.findings.find((x) => x.ruleId === 'V-M09-03');
+      expect(f).toBeDefined();
+      expect(f!.severity).toBe('error');
+      expect(f!.dismissible).toBe(false);
+      expect(c.metrics.errorCount).toBeGreaterThan(0);
+    });
+
+    it('der angebotene Fix behebt V-M09-03', () => {
+      const c = construct(small());
+      const f = c.findings.find((x) => x.ruleId === 'V-M09-03')!;
+      expect(f.fix!.kind).toBe('growHeight');
+      const fixed = construct(applyFix(small(), f.fix!));
+      expect(fixed.findings.find((x) => x.ruleId === 'V-M09-03')).toBeUndefined();
+    });
+
+    it('das Schnittteil wird NICHT stillschweigend beschnitten', () => {
+      const c = construct(small());
+      const owned = c.pieces.filter((p) => p.sourceModuleId && p.kind === 'cut' && p.nameKey === 'piece.ring-band');
+      expect(owned).toHaveLength(1);
+      expect(owned[0]!.h).toBeGreaterThan(20);
+      expect(c.metrics.errorCount).toBeGreaterThan(0);
+    });
+  });
+
   it('M03 meldet bei >90 % zusätzlich die Warnung V-M03-03', () => {
     const inst = makeInstance('M03', 'r1', { hoehe: 120 }); // availH=120, 0.9·120=108 < 120
     const c = construct(at([inst]));
     expect(c.findings.find((x) => x.ruleId === 'V-M03-03')?.severity).toBe('warn');
+  });
+
+  it('M09 meldet ohne Not keinen Höhenfehler', () => {
+    expect(construct(at([makeInstance('M09', 'r1')], 240)).findings.some((x) => x.ruleId === 'V-M09-03')).toBe(false);
   });
 
   it('kein Fehler ohne Not: Defaults aller betroffenen Module bleiben exportfähig', () => {

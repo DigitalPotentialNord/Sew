@@ -30,7 +30,7 @@ import type {
 // v3: `Instance.side` — auf welcher Innenfläche ein Modul sitzt. Siehe
 // docs/architecture/positioning-model-decision.md. Migration v2→v3 vergibt
 // 'left' (nicht-destruktiv: ein v2-Projekt sieht danach genauso aus wie vorher).
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export type { Side, ConstructionEvaluation };
 

@@ -22,6 +22,11 @@ const bool = (p: Params, k: string, fallback: boolean): boolean => {
   return typeof v === 'boolean' ? v : fallback;
 };
 
+const str = (p: Params, k: string, fallback: string): string => {
+  const v = p[k];
+  return typeof v === 'string' ? v : fallback;
+};
+
 const uniform = (nz: number): EdgeAllowances => {
   const v = mm(Math.max(4, Math.round(nz)));
   return { top: v, right: v, bottom: v, left: v };
@@ -218,13 +223,26 @@ const SPECS: Record<ModuleTypeId, IndustrialSewingSpec> = {
     topstitchMm: 2,
     reinforcementKey: 'ind.reinf.tubeAnchor',
     threadKey: 'ind.thread.heavy',
-    needleFootKey: 'ind.foot.zipper',
+    needleFootKey: 'ind.foot.edgeStitch',
     edgeFinishKey: 'ind.edge.turnedTube',
     methodKey: 'ind.M09.method',
-    qcKey: 'ind.qc.snapHold',
-    edgeAllowances: (_p, nz) =>
-      edges(Math.max(6, Math.round(nz * 0.8)), Math.max(6, Math.round(nz * 0.7)), Math.max(6, Math.round(nz * 0.8)), nz),
-    reinforcements: (_p, _w, h) => [{ kind: 'box-x', x: 3, y: Math.max(3, h / 2 - 5), w: 9, h: Math.min(10, h - 6) }],
+    qcKey: 'ind.qc.ringBand',
+    edgeAllowances: (p, nz) => {
+      // Bindeband braucht an den Enden mehr Nahtzugabe als ein Druckknopf.
+      const end = str(p, 'befestigung', 'druckknopf') === 'bindeband' ? nz : Math.max(6, Math.round(nz * 0.7));
+      // Kante links/rechts = Bandenden (Druckknopf/Bindeband), oben/unten = Schlauchnaht.
+      return edges(Math.max(6, Math.round(nz * 0.8)), end, Math.max(6, Math.round(nz * 0.8)), end);
+    },
+    // Box-X an BEIDEN Bandenden: dort sitzen Druckknopf bzw. Bindeband-Zug.
+    reinforcements: (_p, w, h) => {
+      const y = Math.max(3, h / 2 - 5);
+      const hh = Math.min(10, h - 6);
+      if (w < 24) return [];
+      return [
+        { kind: 'box-x', x: 3, y, w: 9, h: hh },
+        { kind: 'box-x', x: Math.max(3, w - 12), y, w: 9, h: hh },
+      ];
+    },
   },
   M10: {
     isoStitch: 'ISO 301 + 304',

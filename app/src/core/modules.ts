@@ -14,12 +14,14 @@ import {
   handleFootprintMm,
   insertBulkMm,
   needleChannelWidthMm,
-  ringCapacity,
+  ringBandMetrics,
+  snapSpecForCap,
   tieMinLengthMm,
   tieredPocketHeightMm,
   zipOpeningWidthMm,
 } from './parametric';
 import { PRACTICE } from './practice';
+import { RING_SIZES } from './ringSizes';
 import type {
   Finding,
   LayoutContext,
@@ -1181,8 +1183,10 @@ const M08: ModuleDef = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// M09 — Ringhalter (Schmuck). Funktional-parametrisches gepolstertes Ringband
-//       mit konstruktiver Höhengrenze, Rand-/Ankerzonen & Druckknopf/Bindeband.
+// M09 — Ringhalter (Schmuck). Gepolstertes Band, auf das Ringe aufgefädelt
+//       werden. Die genormte Ringgröße (ISO 8653) bestimmt Querschnitt und
+//       Ringabstand; Ringzahl und Befestigung bestimmen die Länge. Breite und
+//       Höhe sind deshalb berechnet und nicht frei einstellbar.
 // ─────────────────────────────────────────────────────────────────────────────
 const M09: ModuleDef = {
   id: 'M09',
@@ -1192,21 +1196,20 @@ const M09: ModuleDef = {
   descriptionKey: 'mod.M09.desc',
   placement: { kind: 'row' },
   tags: ['ring', 'schmuck', 'jewelry', 'ringe', 'polster', 'ringband'],
-  defaults: { breite: 110, hoehe: 42, ringe: 6, polsterung: 6, ringTyp: 'standard', befestigung: 'druckknopf' },
+  defaults: { ringGroesse: '54', ringe: 6, polsterung: 6, befestigung: 'druckknopf' },
+  derivedWidth: true,
+  derivedHeight: true,
   fields: [
-    { key: 'ringe', labelKey: 'f.ringe', kind: 'count', role: 'capacity', min: 1, max: 16, step: 1, groupKey: 'g.konstruktion' },
     {
-      key: 'ringTyp',
-      labelKey: 'f.ringtyp',
+      key: 'ringGroesse',
+      labelKey: 'f.ringgroesse',
       kind: 'enum',
       role: 'stepped',
-      options: [
-        { value: 'schmal', labelKey: 'v.ring-schmal' },
-        { value: 'standard', labelKey: 'v.ring-standard' },
-        { value: 'breit', labelKey: 'v.ring-breit' },
-      ],
+      options: RING_SIZES.map((s) => ({ value: String(s.size), labelKey: `v.ringgroesse.${s.size}` })),
       groupKey: 'g.konstruktion',
+      helpKey: 'help.ringgroesse',
     },
+    { key: 'ringe', labelKey: 'f.ringe', kind: 'count', role: 'capacity', min: 1, max: 16, step: 1, groupKey: 'g.konstruktion' },
     {
       key: 'befestigung',
       labelKey: 'f.befestigung',
@@ -1218,22 +1221,33 @@ const M09: ModuleDef = {
       ],
       groupKey: 'g.konstruktion',
     },
-    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', min: 48, max: 220, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 18, max: PRACTICE.ringMaxFunctionalHeightMm, step: 1, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.ring-hoehe' },
-    { key: 'polsterung', labelKey: 'f.polsterung', kind: 'length', role: 'material', min: 0, max: 15, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'polsterung', labelKey: 'f.polsterung', kind: 'length', role: 'material', min: 0, max: PRACTICE.ringMaxPaddingMm, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'breite', labelKey: 'f.ringband-laenge', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
+    { key: 'hoehe', labelKey: 'f.ringband-hoehe', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet', helpKey: 'help.ringband-hoehe' },
   ],
-  bulkMm: (p) => Math.min(18, Math.max(5, Math.round(num(p, 'polsterung', 6) + 5))),
-  width: (p) => mm(num(p, 'breite', 110)),
-  height: (p) => mm(num(p, 'hoehe', 42)),
+  bulkMm: (p) => Math.max(4, Math.round(ringBandMetrics(p).thicknessMm + 2)),
+  width: (p) => mm(ringBandMetrics(p).lengthMm),
+  height: (p) => mm(Math.ceil(ringBandMetrics(p).ringOuterDiameterMm)),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
-    const w = num(p, 'breite', 110);
-    const h = num(p, 'hoehe', 42);
+    const g = ringBandMetrics(p);
+    // Gefalteter Schlauch um die Polsterung: Der Zuschnitt muss den GESAMTEN
+    // Umfang des gepolsterten Querschnitts enthalten — 2 × (Bandbreite + Dicke),
+    // nicht nur 2 × Bandbreite. Sonst fehlt die Materialstärke im Zuschnitt und
+    // das Band ließe sich nicht um die 6-mm-Polsterung wenden.
+    const tubeNetH = 2 * (g.bandWidthMm + g.thicknessMm);
     const out: PieceSpec[] = [
-      base(nz, 'ring-band', 'piece.ring-band', w + 2 * nz, h + 2 * nz, 'fabric', { noteKey: 'note.ring-band' }),
+      {
+        ...base(nz, 'ring-band', 'piece.ring-band', g.lengthMm + 2 * nz, tubeNetH + 2 * nz, 'fabric', {
+          noteKey: 'note.ring-band',
+          foldEdge: 'bottom',
+        }),
+      },
     ];
-    if (num(p, 'polsterung', 6) > 0) {
-      out.push(base(0, 'ring-polster', 'piece.ring-polster', w, h, 'batting', { noteKey: 'note.polster' }));
+    if (g.paddingMm > 0) {
+      // Vlieseinlage wird eingelegt, nicht gewendet → Rolle 'stabilizer'
+      // (dieselbe Einordnung wie Einlage bei M20/M21).
+      out.push(base(0, 'ring-polster', 'piece.ring-polster', g.lengthMm, g.bandWidthMm, 'batting', { role: 'stabilizer', noteKey: 'note.polster' }));
     }
     if (str(p, 'befestigung', 'druckknopf') === 'bindeband') {
       out.push(lengthPiece('ring-bindeband', 'piece.ring-bindeband', 240, 'webbing', 'exact', 'note.bindeband'));
@@ -1241,6 +1255,7 @@ const M09: ModuleDef = {
     return out;
   },
   extraMaterials: (p) => {
+    const g = ringBandMetrics(p);
     if (str(p, 'befestigung', 'druckknopf') === 'bindeband') {
       return [
         {
@@ -1255,25 +1270,26 @@ const M09: ModuleDef = {
         },
       ];
     }
+    const cap = g.snapCapMm ?? PRACTICE.snapCapMm[0];
     return [
       {
         kind: 'snap',
-        spec: 'druckknopf-12mm',
+        spec: snapSpecForCap(cap),
         labelKey: 'mat.druckknopf',
         amount: 2,
         unit: 'stk',
         certainty: 'exact',
         basisKey: 'basis.druckknopf',
-        basisValues: { anzahl: 2 },
+        basisValues: { anzahl: 2, kappe: cap },
       },
     ];
   },
   operations: (p, _ctx, id) => {
-    const ringe = Math.round(num(p, 'ringe', 6));
+    const g = ringBandMetrics(p);
     const bef = str(p, 'befestigung', 'druckknopf');
     return [
-      { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-rings', values: { ringe } },
-      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.quilt-padding', values: { ringe } },
+      { kind: 'mark', moduleId: id, dependsOn: [], titleKey: 'op.mark-rings', values: { ringe: g.ringCount, teilung: Math.round(g.slotPitchMm) } },
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.quilt-padding', values: { ringe: g.ringCount } },
       ...(bef === 'bindeband'
         ? [{ kind: 'insert-strap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-ring-tie', values: { laenge: 240 } }]
         : [{ kind: 'attach-snap' as const, moduleId: id, dependsOn: [], titleKey: 'op.attach-snap', values: { anzahl: 2 } }]),
@@ -1281,91 +1297,92 @@ const M09: ModuleDef = {
   },
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
-    const w = num(p, 'breite', 110);
-    const h = num(p, 'hoehe', 42);
-    const ringe = Math.max(1, Math.round(num(p, 'ringe', 6)));
-    const ringTyp = str(p, 'ringTyp', 'standard');
-    const bef = str(p, 'befestigung', 'druckknopf');
-    const rc = ringCapacity(w, ringe, ringTyp, bef);
-    if (w > ctx.channelFreeMm) {
+    const g = ringBandMetrics(p);
+    const footprintH = Math.ceil(g.ringOuterDiameterMm);
+    if (g.lengthMm > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M09-01',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        values: { breite: g.lengthMm, frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (g.lengthMm - ctx.channelFreeMm) },
         dismissible: false,
       });
     }
-    if (ringe > rc.maxRings) {
-      const fix: Finding['fix'] =
-        rc.maxRings >= 1
-          ? { kind: 'setParam', moduleId: id, key: 'ringe', value: rc.maxRings }
-          : { kind: 'setParam', moduleId: id, key: 'breite', value: Math.min(PRACTICE.ringMaxFunctionalWidthMm, Math.round(rc.requiredWidth)) };
+    if (g.ringCount > g.maxRings) {
       out.push({
         ruleId: 'V-M09-02',
         severity: 'warn',
         subject: { kind: 'module', id },
-        values: { ringe, max: rc.maxRings, benoetigt: Math.round(rc.requiredWidth) },
-        fix,
+        values: { ringe: g.ringCount, max: g.maxRings, benoetigt: g.lengthMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'ringe', value: Math.max(1, g.maxRings) },
         dismissible: true,
       });
     }
-    if (h > ctx.rowHeightMm) {
+    if (footprintH > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M09-03',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
-        fix: heightFix(ctx, id, 'hoehe', h, 18),
+        values: { hoehe: footprintH, panel: Math.round(ctx.rowHeightMm) },
+        fix: { kind: 'growHeight', toMm: Math.ceil(ctx.panelHeightMm - ctx.rowHeightMm + footprintH) + 20 },
         dismissible: false,
       });
     }
-    if (h > PRACTICE.ringMaxFunctionalHeightMm) {
+    if (!g.bandFits) {
       out.push({
         ruleId: 'V-M09-04',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { hoehe: Math.round(h), max: PRACTICE.ringMaxFunctionalHeightMm },
-        fix: { kind: 'setParam', moduleId: id, key: 'hoehe', value: PRACTICE.ringMaxFunctionalHeightMm },
+        values: { polsterung: g.paddingMm, max: g.maxPaddingMm, breite: g.bandWidthMm, durchmesser: g.ringSize.innerDiameterMm, min: PRACTICE.ringMinBandWidthMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'polsterung', value: g.maxPaddingMm },
         dismissible: false,
       });
     }
-    if (w > PRACTICE.ringMaxFunctionalWidthMm) {
+    if (!g.snapFits) {
+      const cap = PRACTICE.snapCapMm[0];
       out.push({
-        ruleId: 'V-M09-05',
-        severity: 'warn',
+        ruleId: 'V-M09-06',
+        severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(w), max: PRACTICE.ringMaxFunctionalWidthMm },
-        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: PRACTICE.ringMaxFunctionalWidthMm },
-        dismissible: true,
+        values: { breite: g.bandWidthMm, kappe: cap, mindest: cap + 2 * PRACTICE.snapEdgeMarginMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'befestigung', value: 'bindeband' },
+        dismissible: false,
       });
     }
     return out;
   },
   draw: (p, w, h) => {
-    const ringe = Math.max(1, Math.round(num(p, 'ringe', 6)));
-    const bef = str(p, 'befestigung', 'druckknopf');
-    const ez = Math.min(w * 0.22, bef === 'bindeband' ? PRACTICE.ringTieEndZoneMm : PRACTICE.ringSnapEndZoneMm);
-    const usable = Math.max(12, w - 2 * ez);
-    const step = usable / ringe;
-    const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
-    if (num(p, 'polsterung', 6) > 0) prims.push({ t: 'rect', x: ez, y: 4, w: usable, h: h - 8, style: 'padding' });
-    if (bef === 'druckknopf') {
-      prims.push({ t: 'circle', cx: ez / 2, cy: h / 2, r: Math.min(4.5, ez * 0.35), style: 'snap' });
-      prims.push({ t: 'circle', cx: w - ez / 2, cy: h / 2, r: Math.min(4.5, ez * 0.35), style: 'snap' });
-    } else {
-      prims.push({ t: 'line', x1: 2, y1: h * 0.3, x2: ez - 2, y2: h * 0.7, style: 'seam' });
-      prims.push({ t: 'line', x1: w - ez + 2, y1: h * 0.3, x2: w - 2, y2: h * 0.7, style: 'seam' });
+    const g = ringBandMetrics(p);
+    const bandH = Math.max(2, Math.min(h, g.bandWidthMm));
+    const y0 = (h - bandH) / 2;
+    const ez = Math.min(w / 3, g.endZoneMm);
+    const prims: Prim[] = [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+      { t: 'rect', x: 0, y: y0, w, h: bandH, style: 'pocket' },
+    ];
+    if (g.paddingMm > 0) {
+      prims.push({ t: 'rect', x: ez, y: y0 + 1, w: Math.max(1, w - 2 * ez), h: Math.max(1, bandH - 2), style: 'padding' });
     }
-    for (let i = 0; i < ringe; i++) {
-      const x = ez + step * (i + 0.5);
-      prims.push({ t: 'circle', cx: x, cy: h * 0.5, r: Math.min(step * 0.28, h * 0.28), style: 'ring' });
-      if (i > 0) prims.push({ t: 'line', x1: ez + step * i, y1: h * 0.18, x2: ez + step * i, y2: h * 0.82, style: 'divide' });
+    const bef = str(p, 'befestigung', 'druckknopf');
+    if (bef === 'druckknopf' && g.snapCapMm !== null) {
+      const r = Math.min(bandH / 2, g.snapCapMm / 2);
+      prims.push({ t: 'circle', cx: ez / 2, cy: h / 2, r, style: 'snap' });
+      prims.push({ t: 'circle', cx: w - ez / 2, cy: h / 2, r, style: 'snap' });
+    } else {
+      prims.push({ t: 'line', x1: 2, y1: y0 + bandH * 0.25, x2: ez - 2, y2: y0 + bandH * 0.75, style: 'seam' });
+      prims.push({ t: 'line', x1: w - ez + 2, y1: y0 + bandH * 0.25, x2: w - 2, y2: y0 + bandH * 0.75, style: 'seam' });
+    }
+    for (let i = 0; i < g.ringCount; i++) {
+      const x = ez + g.ringOuterDiameterMm / 2 + i * g.slotPitchMm;
+      prims.push({ t: 'circle', cx: x, cy: h / 2, r: g.ringOuterDiameterMm / 2, style: 'ring' });
     }
     return prims;
   },
-  summary: (p) => `${num(p, 'ringe', 6)} Ringe · ${str(p, 'befestigung', 'druckknopf') === 'bindeband' ? 'Bindeband' : 'Druckknopf'}`,
+  summary: (p) => {
+    const g = ringBandMetrics(p);
+    return `${g.ringCount} Ringe · Größe ${g.ringSize.size} · ${g.lengthMm} × ${Math.ceil(g.ringOuterDiameterMm)} mm`;
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2820,6 +2837,25 @@ export function heightFieldKey(def: ModuleDef): string | undefined {
 
 export function moduleOrDefaults(id: ModuleTypeId): Params {
   return { ...moduleDef(id).defaults };
+}
+
+/**
+ * Neutraler Kontext für die Anzeige abgeleiteter Maße.
+ * `width()`/`height()` der abgeleiteten Module (M06, M09) hängen ausschließlich
+ * von ihren Parametern ab; der Kontext existiert nur, damit die Signatur
+ * einheitlich bleibt. Die UI darf deshalb keine eigene Maßechnung führen.
+ */
+const DISPLAY_CONTEXT: LayoutContext = {
+  channelFreeMm: mm(0),
+  panelWidthMm: mm(0),
+  panelHeightMm: mm(0),
+  rowHeightMm: mm(0),
+  seamAllowanceMm: mm(0),
+  fabricWidthMm: mm(0),
+};
+
+export function derivedDimension(def: ModuleDef, p: Params, key: 'breite' | 'hoehe'): number {
+  return key === 'breite' ? def.width(p, DISPLAY_CONTEXT) : def.height(p, DISPLAY_CONTEXT);
 }
 
 export type { Mm, ParamValue };

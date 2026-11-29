@@ -11,7 +11,7 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { computeSpineBulk } from '../core/evaluation';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
-import { moduleDef, channelHeight, channelWidth } from '../core/modules';
+import { derivedDimension, moduleDef } from '../core/modules';
 import { paramRule } from '../core/parametric';
 import { suggestRepairMove, type AlignKind } from '../core/placement';
 import { LIMITS, PRACTICE } from '../core/practice';
@@ -20,7 +20,7 @@ import type { Side } from '../core/construction';
 import { useStore, type FabricThemeId } from '../state/store';
 import { fmtMm, t } from '../i18n/de';
 import { Icon, ModuleIcon } from './icons';
-import { Button, Collapsible, EmptyState, NumberField, Segmented, Switch } from './parts/primitives';
+import { Button, Collapsible, EmptyState, NumberField, Segmented, SelectField, Switch } from './parts/primitives';
 
 export const FABRIC_THEMES: readonly {
   readonly id: FabricThemeId;
@@ -59,8 +59,11 @@ const ALIGN_LABELS: Record<AlignKind, string> = {
  *  ebenso die ABGELEITETEN Werte: sie sind Lesetext, den man sehen will. */
 const ADVANCED_KEYS = new Set([
   'steg', 'zugabe', 'verstaerkung', 'schraege', 'mitZug', 'mitKnopf',
-  'saumbreite', 'lochAbstand', 'polsterung', 'ueberlappung',
+  'saumbreite', 'lochAbstand', 'ueberlappung',
 ]);
+// Hinweis: `polsterung` (M09) ist bewusst KEIN Fortgeschrittenen-Wert mehr — sie
+// bestimmt die Dicke des Bandquerschnitts und damit die berechnete Bandbreite;
+// im einfachen Modus muss sichtbar sein, warum das Band so breit ist.
 
 export function Properties(): JSX.Element {
   const project = useStore((s) => s.project);
@@ -185,23 +188,42 @@ export function Properties(): JSX.Element {
   // Bei 90°/270° belegt das Feld „Breite“ die vertikale Richtung und umgekehrt —
   // Beschriftung getauscht (+ Gradzahl), Werte bleiben die Konstruktions-Parameter.
   const fieldLabel = (f: (typeof def.fields)[number]): string => {
-    if (swapped && f.key === 'breite') return `${t('f.hoehe')} (${inst.rotation}°)`;
-    if (swapped && f.key === 'hoehe') return `${t('f.breite')} (${inst.rotation}°)`;
+    // Nur echte Achsenfelder tauschen die Beschriftung: „Bandlänge“/„Bandbreite“
+    // (M09) bzw. die berechnete Kanalbreite (M06) sind intrinsische Maße des
+    // Moduls und werden durch die Drehung nicht zu Breite/Höhe der Fläche.
+    if (swapped && !f.derived && (f.key === 'breite' || f.key === 'hoehe')) {
+      const other = def.fields.find((x) => x.key === (f.key === 'breite' ? 'hoehe' : 'breite'));
+      return `${t(other?.labelKey ?? (f.key === 'breite' ? 'f.hoehe' : 'f.breite'))} (${inst.rotation}°)`;
+    }
     return t(f.labelKey);
+  };
+
+  const helpTextFor = (f: (typeof def.fields)[number]): string | undefined => {
+    if (f.helpKey) return t(f.helpKey);
+    const rule = paramRule(inst.typeId, f.key);
+    return rule ? `${t(`prole.${rule.role}`)} · ${t(rule.reasonKey)}` : undefined;
   };
 
   const renderField = (f: (typeof def.fields)[number]): JSX.Element => {
     const value = inst.params[f.key];
     if (f.derived) {
-      const derivedValue = f.key === 'breite' ? channelWidth(inst.params) : f.key === 'hoehe' ? channelHeight(inst.params) : 0;
+      // Abgeleitete Maße kommen aus der Moduldefinition (Single Source of Truth),
+      // nicht aus einer zweiten Rechnung in der UI.
+      const derivedValue = f.key === 'breite' || f.key === 'hoehe' ? Math.round(derivedDimension(def, inst.params, f.key)) : 0;
       return <NumberField key={f.key} label={fieldLabel(f)} value={derivedValue} min={0} max={600} unit="mm" displayUnit={unit} derived help={t('props.derivedHint')} />;
     }
     if (f.kind === 'bool') {
       return <Switch key={f.key} label={fieldLabel(f)} checked={value === true} disabled={inst.locked} onChange={(v) => setParam(id, f.key, v)} />;
     }
     if (f.kind === 'enum') {
+      const options = (f.options ?? []).map((o) => ({ value: o.value, label: t(o.labelKey) }));
+      // Lange, normierte Wertelisten (z. B. 27 Ringgrößen) als Auswahlfeld —
+      // 27 Segmente wären weder lesbar noch touch-tauglich.
+      if (options.length > 6) {
+        return <SelectField key={f.key} label={fieldLabel(f)} value={String(value)} disabled={inst.locked} options={options} help={helpTextFor(f)} onChange={(v) => setParam(id, f.key, v)} />;
+      }
       return (
-        <Segmented key={f.key} label={fieldLabel(f)} value={String(value)} disabled={inst.locked} options={(f.options ?? []).map((o) => ({ value: o.value, label: t(o.labelKey) }))} onChange={(v) => setParam(id, f.key, v)} />
+        <Segmented key={f.key} label={fieldLabel(f)} value={String(value)} disabled={inst.locked} options={options} onChange={(v) => setParam(id, f.key, v)} />
       );
     }
     const numeric = typeof value === 'number' ? value : 0;
