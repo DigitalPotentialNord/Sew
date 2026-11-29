@@ -91,9 +91,25 @@ export function applyFix(p: Project, fix: FixKind): Project {
       });
     case 'relocateModule': {
       if (!p.rows.some((r) => r.id === fix.rowId)) return p;
+      const relocated = relocateInModules(p.modules, fix.moduleId, fix.side, fix.rowId, fix.index).map((m) => {
+        if (m.id !== fix.moduleId) return m;
+        const { xMm: _x, yMm: _y, ...rest } = m;
+        return rest;
+      });
       return touch({
         ...p,
-        modules: relocateInModules(p.modules, fix.moduleId, fix.side, fix.rowId, fix.index),
+        modules: relocated,
+      });
+    }
+    case 'moveModuleFree': {
+      if (!Number.isFinite(fix.xMm) || !Number.isFinite(fix.yMm)) return p;
+      const xMm = Math.round(clamp(fix.xMm, -200, 1500));
+      const yMm = Math.round(clamp(fix.yMm, -200, 1500));
+      return touch({
+        ...p,
+        modules: p.modules.map((m) =>
+          m.id === fix.moduleId ? { ...m, side: fix.side, xMm, yMm } : m,
+        ),
       });
     }
     case 'removeModule':

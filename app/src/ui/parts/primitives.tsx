@@ -135,8 +135,14 @@ export function NumberField({
       return;
     }
     const next = clamp(Math.round(mmVal), min, max);
-    setDraft(fmt(next));
-    if (next !== value && onChange) onChange(next);
+    if (next !== value && onChange) {
+      onChange(next);
+      // Bleibt der Wert unverändert (z. B. durch strenge Platzierungsprüfung abgelehnt),
+      // sofort auf den echten Zustand zurücksetzen statt den abgelehnten Entwurf stehenzulassen.
+      setDraft(fmt(value));
+    } else {
+      setDraft(fmt(value));
+    }
   };
 
   const commit = (raw: string): void => {

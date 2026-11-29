@@ -161,4 +161,41 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await expect(page.locator('.canvas-svg .dim-group').first()).toBeVisible();
     await expect(page.locator('.canvas-svg .flap-outline')).toHaveCount(1);
   });
+
+  test('Freie 2D-Positionierung, Nahtzugaben-Rahmen & Industriestandard-Karte', async ({ page }) => {
+    await openSchmuck(page);
+    // Äußerer gestrichelter Nahtzugaben-Rahmen + Legende sind standardmäßig sichtbar
+    await expect(page.locator('.canvas-svg rect.mod-seam')).toHaveCount(5);
+    await expect(page.locator('.canvas-legend-pill')).toBeVisible();
+
+    // Neues Modul (M15) landet frei auf der rechten Seite → X/Y-Position & Ausrichten prüfen
+    await page.locator('.lib-item[data-module-id="M15"]').first().click();
+    const mod = page.locator('.canvas-svg g.mod.sel');
+    await expect(mod).toHaveCount(1);
+
+    const posX = page.getByRole('spinbutton', { name: /X \(Seite\)/i });
+    const posY = page.getByRole('spinbutton', { name: /Y \(Oben\)/i });
+    await expect(posX).toBeVisible();
+    await expect(posY).toBeVisible();
+    await posX.fill('40');
+    await posX.blur();
+    await posY.fill('60');
+    await posY.blur();
+    await expect(posX).toHaveValue('40');
+    await expect(posY).toHaveValue('60');
+
+    // Alt+Arrow verschiebt das Modul um 1 mm
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect(posX).toHaveValue('41');
+
+    // ISO 4915 / 4916 Industriestandard-Karte im Eigenschaften-Panel sichtbar
+    await expect(page.locator('.pane.right .ind-card')).toBeVisible();
+    await expect(page.locator('.pane.right .ind-card')).toContainText(/ISO 4915/);
+
+    // Schnittmuster & Anleitung führen ISO 4915 / 4916 Angaben fort
+    await tab(page, 'Schnittmuster').click();
+    await expect(page.locator('.piece-ind-strip').first()).toContainText(/ISO 4915/);
+    await tab(page, 'Anleitung').click();
+    await expect(page.locator('.step-ind-meta').first()).toContainText(/ISO 4915/);
+  });
 });

@@ -28,6 +28,10 @@ export const instanceSchema = z.object({
   locked: z.boolean(),
   // v3: Innenfläche. Fehlt das Feld (altes Projekt), setzt die Migration 'left'.
   side: z.union([z.literal('left'), z.literal('right')]).default('left'),
+  // Optionale freie 2D-Position (mm, lokal zur eigenen Innenfläche). Fehlt sie,
+  // greift die automatische Zeilenplatzierung (100 % abwärtskompatibel zu v3).
+  xMm: z.number().finite().min(-500).max(2000).optional(),
+  yMm: z.number().finite().min(-500).max(2000).optional(),
 });
 
 export const projectSchema = z.object({

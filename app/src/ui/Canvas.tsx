@@ -10,22 +10,25 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
 import { useStore } from '../state/store';
+import { isFreePositioned } from '../core/construction';
+import { industrialSpec } from '../core/industrial';
 import { moduleDef } from '../core/modules';
 import {
-  evaluateAdd,
-  evaluateMove,
+  evaluateAddFree,
+  evaluateMoveFree,
   evaluateResize,
-  findBestPlacement,
+  findBestFreePlacement,
   previewModuleDim,
-  resolveDropTarget,
+  resolveFreeDropTarget,
   suggestRepairMove,
   type PlacementEvaluation,
-  type ResolvedDropTarget,
+  type ResolvedFreeDropTarget,
+  type SnapGuide,
 } from '../core/placement';
 import { isValidModuleTypeId } from '../core/project';
 import { clamp, roundedRectPath, type Rect } from '../core/geometry';
 import { LIMITS, PRACTICE } from '../core/practice';
-import type { ModuleTypeId, Params, Prim, Side } from '../core/types';
+import type { ModuleTypeId, Params, Prim, ReinforcementMark, Side } from '../core/types';
 import { t, fmtMm } from '../i18n/de';
 import { Button } from './parts/primitives';
 import { chooseContextBarPlacement, type PixelRect } from './contextBar';
@@ -50,16 +53,18 @@ interface ActiveDrag {
   readonly startY: number;
   readonly origX: number;
   readonly origY: number;
+  readonly grabOffsetX: number;
+  readonly grabOffsetY: number;
   readonly dx: number;
   readonly dy: number;
   readonly moved: boolean;
-  readonly resolved: ResolvedDropTarget | null;
+  readonly resolved: ResolvedFreeDropTarget | null;
   readonly evaluation: PlacementEvaluation | null;
 }
 
 interface LibDragPreview {
   readonly typeId: ModuleTypeId;
-  readonly resolved: ResolvedDropTarget;
+  readonly resolved: ResolvedFreeDropTarget;
   readonly evaluation: PlacementEvaluation;
 }
 
@@ -98,11 +103,13 @@ export function Canvas(): JSX.Element {
   const addRowAction = useStore((s) => s.addRowAction);
   const swapSides = useStore((s) => s.swapSides);
   const reorderInRow = useStore((s) => s.reorderInRow);
-  const relocate = useStore((s) => s.relocate);
+  const moveFree = useStore((s) => s.moveFree);
+  const nudgeFree = useStore((s) => s.nudgeFree);
   const relocateToBest = useStore((s) => s.relocateToBest);
   const autoOptimize = useStore((s) => s.autoOptimize);
   const addModule = useStore((s) => s.addModule);
-  const addModuleAt = useStore((s) => s.addModuleAt);
+  const addModuleFree = useStore((s) => s.addModuleFree);
+  const alignSelected = useStore((s) => s.alignSelected);
   const moveToSide = useStore((s) => s.moveToSide);
   const rotate = useStore((s) => s.rotate);
   const duplicate = useStore((s) => s.duplicate);
@@ -194,34 +201,12 @@ export function Canvas(): JSX.Element {
         e.preventDefault();
         setSpaceDown(true);
       }
-      if (e.altKey && session.selection.length === 1 && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-        const modId = session.selection[0]!;
-        const inst = project.modules.find((m) => m.id === modId);
-        if (!inst) return;
+      if (e.altKey && session.selection.length >= 1 && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         e.preventDefault();
-        const sameSlot = project.modules.filter((m) => m.rowId === inst.rowId && m.side === inst.side);
-        const curIdx = sameSlot.findIndex((m) => m.id === modId);
-        const rowIdx = project.rows.findIndex((r) => r.id === inst.rowId);
-        if (e.key === 'ArrowLeft') {
-          if (curIdx > 0) relocate(modId, { side: inst.side, rowId: inst.rowId, index: curIdx - 1 });
-          else if (inst.side === 'right') {
-            const leftCount = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'left').length;
-            relocate(modId, { side: 'left', rowId: inst.rowId, index: leftCount });
-          }
-        } else if (e.key === 'ArrowRight') {
-          if (curIdx < sameSlot.length - 1) relocate(modId, { side: inst.side, rowId: inst.rowId, index: curIdx + 1 });
-          else if (inst.side === 'left') {
-            relocate(modId, { side: 'right', rowId: inst.rowId, index: 0 });
-          }
-        } else if (e.key === 'ArrowUp' && rowIdx > 0) {
-          const prevRow = project.rows[rowIdx - 1]!;
-          const cnt = project.modules.filter((m) => m.rowId === prevRow.id && m.side === inst.side).length;
-          relocate(modId, { side: inst.side, rowId: prevRow.id, index: cnt });
-        } else if (e.key === 'ArrowDown' && rowIdx < project.rows.length - 1) {
-          const nextRow = project.rows[rowIdx + 1]!;
-          const cnt = project.modules.filter((m) => m.rowId === nextRow.id && m.side === inst.side).length;
-          relocate(modId, { side: inst.side, rowId: nextRow.id, index: cnt });
-        }
+        const step = e.shiftKey ? 5 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        nudgeFree(session.selection, dx, dy);
       }
     };
     const up = (e: KeyboardEvent): void => {
@@ -233,7 +218,7 @@ export function Canvas(): JSX.Element {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [session.selection, project.modules, project.rows, relocate]);
+  }, [session.selection, nudgeFree]);
 
   const toWorld = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
@@ -265,7 +250,7 @@ export function Canvas(): JSX.Element {
     }
   };
 
-  // Drag aus der Bibliothek (live Vorschau + strenge Auswertung!)
+  // Drag aus der Bibliothek (freie 2D-Vorschau + strenge Auswertung!)
   const onDragOver = (e: DragEvent): void => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -274,8 +259,14 @@ export function Canvas(): JSX.Element {
     if (!typeId) return;
     const w = toWorld(e.clientX, e.clientY);
     const dim = previewModuleDim(project, typeId);
-    const resolved = resolveDropTarget(project, c, w.x, w.y, { movingDim: dim, snap: session.snap });
-    const evaluation = evaluateAdd(project, typeId, resolved.target, undefined, c);
+    const resolved = resolveFreeDropTarget(project, c, w.x - dim.w / 2, w.y - dim.h / 2, {
+      movingDim: dim,
+      movingTypeId: typeId,
+      snap: session.snap,
+      gridMm: e.shiftKey ? 1 : session.gridMm,
+      allowSwap: false,
+    });
+    const evaluation = evaluateAddFree(project, typeId, resolved.target, undefined, c);
     setLibDrag({ typeId, resolved, evaluation });
     if (session.snap) {
       setGuides(resolved.guides.map((g) => ({ axis: g.axis, at: g.pos })));
@@ -302,21 +293,27 @@ export function Canvas(): JSX.Element {
     }
     const w = toWorld(e.clientX, e.clientY);
     const dim = previewModuleDim(project, raw);
-    const resolved = resolveDropTarget(project, c, w.x, w.y, { movingDim: dim, snap: session.snap });
-    const res = addModuleAt(raw, resolved.target);
-    // Wenn die exakte Zielzeile voll ist, aber anderswo auf dem Etui ein sauberer
-    // freier Platz existiert (z. B. freie Gegenseite), automatisch dorthin setzen.
-    if (!res.id && session.strictPlacement) {
-      const best = findBestPlacement(project, raw, resolved.target.side, undefined, c);
+    const resolved = resolveFreeDropTarget(project, c, w.x - dim.w / 2, w.y - dim.h / 2, {
+      movingDim: dim,
+      movingTypeId: raw,
+      snap: session.snap,
+      gridMm: e.shiftKey ? 1 : session.gridMm,
+      allowSwap: false,
+    });
+    const ev = evaluateAddFree(project, raw, resolved.target, undefined, c);
+    // Wenn die genaue Zielposition blockiert ist (z. B. Überlappung), ohne vorherigen Fehler-Toast automatisch nächsten freien 2D-Platz wählen.
+    if (session.strictPlacement && !ev.allowed) {
+      const best = findBestFreePlacement(project, raw, resolved.target.side, undefined, c);
       if (best.evaluation.allowed) {
-        const placed = addModuleAt(raw, best.target);
+        const placed = addModuleFree(raw, best.target);
         if (placed.id) {
-          const rowName = project.rows.find((r) => r.id === best.target.rowId)?.name ?? '';
           const sideName = best.target.side === 'right' ? t('side.right') : t('side.left');
-          toast(t('place.autoFallback', { seite: sideName, zeile: rowName }), 'info');
+          toast(t('place.autoFallback', { seite: sideName, zeile: `${best.target.xMm}/${best.target.yMm} mm` }), 'info');
+          return;
         }
       }
     }
+    addModuleFree(raw, resolved.target);
   };
 
   // Canvas-Hintergrund: Klick hebt Auswahl auf, Leertaste/mittlere Maustaste pannt
@@ -339,7 +336,7 @@ export function Canvas(): JSX.Element {
 
   const onBgUp = (): void => setPanning(null);
 
-  // Modul-Drag (live Placement-Engine + Reflow + strenges Gate)
+  // Modul-Drag (freie 2D-Positionierung + Magnet-Guides + Falz-Schutz + strenges Gate)
   const startModDrag = (e: PointerEvent, id: string, origRect: Rect): void => {
     e.stopPropagation();
     if (document.activeElement instanceof HTMLElement && isInteractiveTarget(document.activeElement)) {
@@ -357,12 +354,15 @@ export function Canvas(): JSX.Element {
       return;
     }
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const w = toWorld(e.clientX, e.clientY);
     setDrag({
       id,
       startX: e.clientX,
       startY: e.clientY,
       origX: origRect.x,
       origY: origRect.y,
+      grabOffsetX: w.x - origRect.x,
+      grabOffsetY: w.y - origRect.y,
       dx: 0,
       dy: 0,
       moved: false,
@@ -379,12 +379,19 @@ export function Canvas(): JSX.Element {
     if (!moved) return;
 
     const w = toWorld(e.clientX, e.clientY);
-    const resolved = resolveDropTarget(project, c, w.x, w.y, {
+    const inst = project.modules.find((m) => m.id === drag.id);
+    const rawX = w.x - drag.grabOffsetX;
+    const rawY = w.y - drag.grabOffsetY;
+    const resolved = resolveFreeDropTarget(project, c, rawX, rawY, {
       excludeModuleId: drag.id,
       movingDim: { w: origRect.w, h: origRect.h },
+      movingTypeId: inst?.typeId,
+      movingParams: inst?.params,
+      movingRotation: inst?.rotation,
       snap: session.snap,
+      gridMm: e.shiftKey ? 1 : session.gridMm,
     });
-    const evaluation = evaluateMove(project, drag.id, resolved.target, c);
+    const evaluation = evaluateMoveFree(project, drag.id, resolved.target, c);
 
     setDrag({ ...drag, dx, dy, moved: true, resolved, evaluation });
     if (session.snap) {
@@ -400,8 +407,8 @@ export function Canvas(): JSX.Element {
     setDrag(null);
     setGuides([]);
     if (!moved || !resolved) return;
-    // EIN atomarer Undo-Schritt mit strenger Prüfung!
-    relocate(id, resolved.target);
+    // EIN atomarer Undo-Schritt mit strenger 2D-Prüfung!
+    moveFree(id, resolved.target);
   };
 
   // Größen-Griffe (Live-Vorschau ohne Undo-Flut, 1 atomarer Commit bei Loslassen!)
@@ -465,7 +472,8 @@ export function Canvas(): JSX.Element {
 
   // Aktive Live-Evaluation (entweder Modul-Drag oder Bibliothek-Drag)
   const activeEval: PlacementEvaluation | null = drag?.moved ? drag.evaluation : (libDrag?.evaluation ?? null);
-  const activeResolved: ResolvedDropTarget | null = drag?.moved ? drag.resolved : (libDrag?.resolved ?? null);
+  const activeResolved: ResolvedFreeDropTarget | null = drag?.moved ? drag.resolved : (libDrag?.resolved ?? null);
+  const activeGuides: readonly SnapGuide[] = activeResolved?.guides ?? [];
 
   // Reflow-Offset-Map für Nachbarmodule während Drag/Resize
   const reflowOffsets = useMemo(() => {
@@ -541,11 +549,12 @@ export function Canvas(): JSX.Element {
       const sx = session.panX + (r.x + r.w / 2) * session.zoom;
       const sy = session.panY + r.y * session.zoom - 16;
       const sideLabel = activeResolved.target.side === 'right' ? t('side.right') : t('side.left');
+      const coordLabel = `X ${Math.round(activeResolved.target.xMm)} · Y ${Math.round(activeResolved.target.yMm)} mm`;
       return {
         x: clamp(sx, 130, size.w - 130),
         y: clamp(sy, 48, size.h - 76),
         verdict: activeEval.verdict,
-        headline: `${sideLabel} · ${activeResolved.rowName}`,
+        headline: `${sideLabel} · ${coordLabel}`,
         sub: t(activeEval.reasonKey, activeEval.reasonValues),
         scoreDelta: activeEval.scoreDelta,
       };
@@ -569,6 +578,22 @@ export function Canvas(): JSX.Element {
           {unit === 'cm' ? `${fmtMm(flapW, 'cm')} × ${fmtMm(flapH, 'cm')}` : `${flapW} × ${flapH} mm`}
         </span>
       </div>
+      {!session.folded ? (
+        <div className="canvas-legend-pill" aria-hidden="true">
+          <span className="legend-item">
+            <span className="legend-swatch net" />
+            {t('canvas.legend.net')}
+          </span>
+          <span className="legend-item">
+            <span className="legend-swatch seam" />
+            {t('canvas.legend.seam')}
+          </span>
+          <span className="legend-item">
+            <span className="legend-swatch reinf" />
+            {t('canvas.legend.reinf')}
+          </span>
+        </div>
+      ) : null}
       <div className="canvas-top-hud">
         <QualityBadge evaluation={c.evaluation} onClick={() => setWarnOpen(!session.warnOpen)} />
       </div>
@@ -770,10 +795,9 @@ export function Canvas(): JSX.Element {
             </>
           ) : null}
 
-          {/* Zeilen-Trennlinien + Kapazitäts-Balken im erweiterten Modus oder beim Ziehen */}
-          {(expert || activeEval !== null) &&
+          {/* Zeilen-Trennlinien + Kapazitäts-Balken im erweiterten Modus */}
+          {expert &&
             c.rows.map((r) => {
-              const isTargetRow = activeResolved?.target.rowId === r.id;
               const barY = r.rect.y + 1.5;
               const leftBarW = Math.min(usableW, (r.fillLeftPct / 100) * usableW);
               const rightBarW = Math.min(usableW, (r.fillRightPct / 100) * usableW);
@@ -784,7 +808,7 @@ export function Canvas(): JSX.Element {
                     y={r.rect.y}
                     width={usableW}
                     height={Math.max(r.rect.h, 18)}
-                    className={`row-band${isTargetRow && activeResolved?.target.side === 'left' ? ' target' : ''}`}
+                    className="row-band"
                     vectorEffect="non-scaling-stroke"
                   />
                   <rect
@@ -792,10 +816,9 @@ export function Canvas(): JSX.Element {
                     y={r.rect.y}
                     width={usableW}
                     height={Math.max(r.rect.h, 18)}
-                    className={`row-band${isTargetRow && activeResolved?.target.side === 'right' ? ' target' : ''}`}
+                    className="row-band"
                     vectorEffect="non-scaling-stroke"
                   />
-                  {/* Feine Auslastungsbalken je Seite */}
                   {r.fillLeftPct > 0 ? (
                     <rect
                       x={seamMargin}
@@ -821,9 +844,20 @@ export function Canvas(): JSX.Element {
               );
             })}
 
-          {/* Ziel-Geist & Einfüge-Linie aus der echten Platzierungs-Engine */}
+          {/* Ziel-Geist (Fertigmaß + äußere gestrichelte Nahtzugabe) aus der echten 2D-Platzierungs-Engine */}
           {activeEval && activeResolved ? (
             <g className="drop-preview" pointerEvents="none">
+              {activeEval.projectedSeamRect ? (
+                <rect
+                  x={activeEval.projectedSeamRect.x}
+                  y={activeEval.projectedSeamRect.y}
+                  width={activeEval.projectedSeamRect.w}
+                  height={activeEval.projectedSeamRect.h}
+                  rx={3.5}
+                  className={`ghost-seam ${activeEval.verdict}`}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : null}
               {activeEval.projectedRect ? (
                 <g>
                   <rect
@@ -847,18 +881,10 @@ export function Canvas(): JSX.Element {
                   ) : null}
                 </g>
               ) : null}
-              <line
-                x1={activeResolved.insertionLine.x}
-                y1={activeResolved.insertionLine.y}
-                x2={activeResolved.insertionLine.x}
-                y2={activeResolved.insertionLine.y + activeResolved.insertionLine.h}
-                className={`drop-bar ${activeEval.verdict}`}
-                vectorEffect="non-scaling-stroke"
-              />
             </g>
           ) : null}
 
-          {/* Module — mit Live-Reflow-Vorschau für Nachbarmodule */}
+          {/* Module — mit äußerer modulspezifischer Nahtzugabe & ISO-Verstärkungszeichen */}
           {c.modules.map((m) => {
             const sel = session.selection.includes(m.instanceId);
             const hov = session.hovered === m.instanceId;
@@ -866,6 +892,7 @@ export function Canvas(): JSX.Element {
             const isResizing = resize?.id === m.instanceId;
             const reflow = !isDragging ? reflowOffsets.get(m.instanceId) : undefined;
             const def = moduleDef(m.typeId);
+            const spec = industrialSpec(m.typeId);
             const activeRect = isResizing && resize.evaluation.projectedRect ? resize.evaluation.projectedRect : m.rect;
             const tx = isDragging ? m.rect.x + drag.dx : activeRect.x + (reflow?.dx ?? 0);
             const ty = isDragging ? m.rect.y + drag.dy : activeRect.y + (reflow?.dy ?? 0);
@@ -884,17 +911,24 @@ export function Canvas(): JSX.Element {
             const summaryTxt = instObj ? def.summary(instObj.params) : '';
             const label = t(def.nameKey);
             const labelFits = sw >= 42 && sh >= 20;
+            const sideLeftEdge = m.side === 'right' ? rightOrigin + seamMargin : seamMargin;
             const sideRightEdge = m.side === 'right' ? rightOrigin + flapW - seamMargin : flapW - seamMargin;
-            const overflows = activeRect.x + sw > sideRightEdge + 0.5 || activeRect.y + sh > flapH - seamMargin + 0.5;
+            const overflows =
+              activeRect.x < sideLeftEdge - 0.5 ||
+              activeRect.x + sw > sideRightEdge + 0.5 ||
+              activeRect.y < seamMargin - 0.5 ||
+              activeRect.y + sh > flapH - seamMargin + 0.5;
             const sev = moduleSeverity.get(m.instanceId);
+            const ea = m.edgeAllowances;
+            const reinfMarks = spec.reinforcements(m.params, innerW, innerH);
 
             return (
               <g
                 key={m.instanceId}
-                className={`mod${sel ? ' sel' : ''}${hov ? ' hov' : ''}${overflows || sev === 'error' ? ' mod-overflow' : ''}${reflow ? ' reflow-mod' : ''}${m.locked ? ' locked' : ''}`}
+                className={`mod${sel ? ' sel' : ''}${hov ? ' hov' : ''}${overflows || sev === 'error' ? ' mod-overflow' : ''}${sev === 'warn' ? ' mod-seam-warn' : ''}${reflow ? ' reflow-mod' : ''}${m.locked ? ' locked' : ''}`}
                 data-module-id={m.instanceId}
                 transform={`translate(${tx}, ${ty})`}
-                opacity={isDragging ? 0.42 : 1}
+                opacity={isDragging ? 0.35 : 1}
                 style={{ cursor: m.locked ? 'default' : isDragging ? 'grabbing' : 'grab' }}
                 onPointerDown={(e) => startModDrag(e, m.instanceId, m.rect)}
                 onPointerMove={(e) => moveModDrag(e, m.rect)}
@@ -912,6 +946,18 @@ export function Canvas(): JSX.Element {
                 }}
                 aria-label={`${label}${summaryTxt ? ` ${summaryTxt}` : ''}, ${Math.round(sw)} × ${Math.round(sh)} mm`}
               >
+                {/* Äußere, kanten-spezifische Nahtzugabe (gestrichelte Schnittlinie um das Fertigmaß) */}
+                <rect
+                  x={-ea.left}
+                  y={-ea.top}
+                  width={sw + ea.left + ea.right}
+                  height={sh + ea.top + ea.bottom}
+                  rx={3.5}
+                  className={`mod-seam${sel ? ' sel' : ''}${sev === 'warn' ? ' warn' : ''}`}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+                {/* Fertigmaß / Nähfläche (solide innere Kontur) */}
                 <rect
                   x={0}
                   y={0}
@@ -927,6 +973,7 @@ export function Canvas(): JSX.Element {
                 ) : null}
                 <g transform={`rotate(${rot} ${sw / 2} ${sh / 2}) translate(${innerTx} ${innerTy})`}>
                   <Prims prims={m.prims} />
+                  <ReinforcementMarks marks={reinfMarks} />
                 </g>
 
                 {/* Status-Indikator bei aktivem Fehler/Hinweis direkt am Modul */}
@@ -997,8 +1044,8 @@ export function Canvas(): JSX.Element {
                         onPointerUp={endResize}
                       />
                     ) : null}
-                    {/* Auswahl-Maß direkt am Modul */}
-                    <text x={sw / 2} y={-5 / session.zoom} textAnchor="middle" className="dim-text" style={{ fontSize: 10 / session.zoom }}>
+                    {/* Auswahl-Maß + NZ-Hinweis direkt am Modul */}
+                    <text x={sw / 2} y={-(ea.top + 4 / session.zoom)} textAnchor="middle" className="dim-text" style={{ fontSize: 10 / session.zoom }}>
                       {fmtMm(sw, project.settings.unit)} × {fmtMm(sh, project.settings.unit)}
                     </text>
                   </>
@@ -1007,12 +1054,12 @@ export function Canvas(): JSX.Element {
             );
           })}
 
-          {/* Magnetische Hilfslinien */}
-          {session.guides.map((g, i) =>
+          {/* Magnetische Hilfslinien (mit Art-Kodierung für Kante, Mitte, NZ-Puffer, Falz) */}
+          {(activeGuides.length > 0 ? activeGuides : session.guides.map((g) => ({ axis: g.axis, pos: g.at, kind: 'module' as const }))).map((g, i) =>
             g.axis === 'x' ? (
-              <line key={i} x1={g.at} y1={-36} x2={g.at} y2={bookH + 36} className="guide-snap" vectorEffect="non-scaling-stroke" />
+              <line key={i} x1={g.pos} y1={-36} x2={g.pos} y2={bookH + 36} className={`guide-snap ${g.kind}`} vectorEffect="non-scaling-stroke" />
             ) : (
-              <line key={i} x1={-36} y1={g.at} x2={bookW + 36} y2={g.at} className="guide-snap" vectorEffect="non-scaling-stroke" />
+              <line key={i} x1={-36} y1={g.pos} x2={bookW + 36} y2={g.pos} className={`guide-snap ${g.kind}`} vectorEffect="non-scaling-stroke" />
             ),
           )}
 
@@ -1080,22 +1127,45 @@ export function Canvas(): JSX.Element {
                 >
                   {modInst.side === 'left' ? t('side.moveToRight') : t('side.moveToLeft')}
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={modInst.locked || slotIdx <= 0}
-                  onClick={() => { void reorderInRow(modInst.id, -1); closeMenu(); }}
-                >
-                  {t('props.moveEarlier')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={modInst.locked || slotIdx < 0 || slotIdx >= sameSlot.length - 1}
-                  onClick={() => { void reorderInRow(modInst.id, 1); closeMenu(); }}
-                >
-                  {t('props.moveLater')}
-                </button>
+                {isFreePositioned(modInst) ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={modInst.locked}
+                      onClick={() => { alignSelected('center-x', [modInst.id]); closeMenu(); }}
+                    >
+                      {t('props.align')}: {t('props.align.centerX')}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={modInst.locked}
+                      onClick={() => { alignSelected('center-y', [modInst.id]); closeMenu(); }}
+                    >
+                      {t('props.align')}: {t('props.align.centerY')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={modInst.locked || slotIdx <= 0}
+                      onClick={() => { void reorderInRow(modInst.id, -1); closeMenu(); }}
+                    >
+                      {t('props.moveEarlier')}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={modInst.locked || slotIdx < 0 || slotIdx >= sameSlot.length - 1}
+                      onClick={() => { void reorderInRow(modInst.id, 1); closeMenu(); }}
+                    >
+                      {t('props.moveLater')}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1429,6 +1499,35 @@ function Prims({ prims }: { readonly prims: readonly Prim[] }): JSX.Element {
         }
       })}
     </>
+  );
+}
+
+/** Industrielle Verstärkungszeichen (ISO 304 Riegel & Box-X-Ankernähte). */
+function ReinforcementMarks({ marks }: { readonly marks: readonly ReinforcementMark[] }): JSX.Element | null {
+  if (marks.length === 0) return null;
+  return (
+    <g className="reinf-marks" pointerEvents="none">
+      {marks.map((mk, i) =>
+        mk.kind === 'box-x' ? (
+          <g key={i} className="reinf-boxx">
+            <rect x={mk.x} y={mk.y} width={mk.w} height={mk.h} vectorEffect="non-scaling-stroke" />
+            <line x1={mk.x} y1={mk.y} x2={mk.x + mk.w} y2={mk.y + mk.h} vectorEffect="non-scaling-stroke" />
+            <line x1={mk.x + mk.w} y1={mk.y} x2={mk.x} y2={mk.y + mk.h} vectorEffect="non-scaling-stroke" />
+          </g>
+        ) : (
+          <rect
+            key={i}
+            x={mk.x}
+            y={mk.y}
+            width={mk.w}
+            height={mk.h}
+            rx={0.6}
+            className="reinf-bartack"
+            vectorEffect="non-scaling-stroke"
+          />
+        ),
+      )}
+    </g>
   );
 }
 

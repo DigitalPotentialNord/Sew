@@ -3,22 +3,30 @@
  * `construct()` ist memoisiert über den Projekt-Hash.
  */
 import { create } from 'zustand';
-import { construct, type Construction, type Project, type Side } from '../core/construction';
+import { construct, isFreePositioned, type Construction, type Project, type Side } from '../core/construction';
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, findingKey } from '../core/fixes';
 import { clamp, mm } from '../core/geometry';
 import {
+  alignModulesFree,
   evaluateAdd,
+  evaluateAddFree,
   evaluateMove,
+  evaluateMoveFree,
+  findBestFreePlacement,
   findBestPlacement,
   insertModuleAt,
+  insertModuleFree,
+  moveModuleFree,
   optimizeLayout,
   relocateModule,
   suggestRepairMove,
+  type AlignKind,
+  type FreePlacementTarget,
   type PlacementEvaluation,
   type PlacementTarget,
 } from '../core/placement';
-import { LIMITS } from '../core/practice';
+import { LIMITS, PRACTICE } from '../core/practice';
 import { fmtMm, t } from '../i18n/de';
 import {
   addRow,
@@ -156,7 +164,11 @@ interface StoreState {
   setPar: (updater: (p: Project) => Project, opts?: { undoable?: boolean }) => void;
   addModule: (typeId: ModuleTypeId, rowId?: string, side?: Side) => string;
   addModuleAt: (typeId: ModuleTypeId, target: PlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
+  addModuleFree: (typeId: ModuleTypeId, target: FreePlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
   relocate: (id: string, target: PlacementTarget) => PlacementEvaluation;
+  moveFree: (id: string, target: FreePlacementTarget) => PlacementEvaluation;
+  alignSelected: (kind: AlignKind, ids?: readonly string[]) => void;
+  nudgeFree: (ids: readonly string[], dxMm: number, dyMm: number) => void;
   relocateToBest: (id: string) => boolean;
   reorderInRow: (id: string, delta: -1 | 1) => boolean;
   swapSides: () => void;
@@ -319,6 +331,18 @@ export const useStore = create<StoreState>((set, get) => {
     addModule: (typeId, rowId, side) => {
       const p = get().project;
       if (rowId === undefined && side === undefined) {
+        if (p.modules.some(isFreePositioned)) {
+          const bestFree = findBestFreePlacement(p, typeId, 'left', undefined, get().construction);
+          const inst = {
+            ...makeInstance(typeId, p.rows[0]!.id),
+            side: bestFree.target.side,
+            xMm: bestFree.target.xMm,
+            yMm: bestFree.target.yMm,
+          };
+          get().setPar((prev) => ({ ...insertModuleFree(prev, inst, bestFree.target), updatedAt: nowIso() }));
+          set({ session: { ...get().session, selection: [inst.id], folded: false } });
+          return inst.id;
+        }
         const best = findBestPlacement(p, typeId, 'left', undefined, get().construction);
         const inst = { ...makeInstance(typeId, best.target.rowId), side: best.target.side };
         get().setPar((prev) => ({ ...insertModuleAt(prev, inst, best.target), updatedAt: nowIso() }));
@@ -347,6 +371,25 @@ export const useStore = create<StoreState>((set, get) => {
       return { id: inst.id, evaluation };
     },
 
+    addModuleFree: (typeId, target) => {
+      const p = get().project;
+      const evaluation = evaluateAddFree(p, typeId, target, undefined, get().construction);
+      if (get().session.strictPlacement && !evaluation.allowed) {
+        const reason = t(evaluation.reasonKey, evaluation.reasonValues);
+        get().toast(t('place.rejected', { grund: reason }), 'error');
+        return { id: null, evaluation };
+      }
+      const inst = {
+        ...makeInstance(typeId, p.rows[0]!.id),
+        side: target.side,
+        xMm: Math.round(target.xMm),
+        yMm: Math.round(target.yMm),
+      };
+      get().setPar((prev) => ({ ...insertModuleFree(prev, inst, target), updatedAt: nowIso() }));
+      set({ session: { ...get().session, selection: [inst.id], folded: false } });
+      return { id: inst.id, evaluation };
+    },
+
     relocate: (id, target) => {
       const p = get().project;
       const inst = p.modules.find((m) => m.id === id);
@@ -368,6 +411,77 @@ export const useStore = create<StoreState>((set, get) => {
       return evaluation;
     },
 
+    moveFree: (id, target) => {
+      const p = get().project;
+      const inst = p.modules.find((m) => m.id === id);
+      const curC = get().construction;
+      const evaluation = evaluateMoveFree(p, id, target, curC);
+      if (inst?.locked) {
+        get().toast(t('place.lockedBlocked'), 'info');
+        return evaluation;
+      }
+      if (get().session.strictPlacement && !evaluation.allowed) {
+        const reason = t(evaluation.reasonKey, evaluation.reasonValues);
+        get().toast(t('place.rejected', { grund: reason }), 'error');
+        return evaluation;
+      }
+      if (evaluation.candidateProject === p) return evaluation;
+      get().setPar((prev) => {
+        const moved = moveModuleFree(prev, id, target, prev === p ? curC : undefined);
+        return moved === prev ? prev : { ...moved, updatedAt: nowIso() };
+      });
+      return evaluation;
+    },
+
+    alignSelected: (kind, ids) => {
+      const p = get().project;
+      const curC = get().construction;
+      const targetIds = ids ?? get().session.selection;
+      if (targetIds.length === 0) return;
+      const candidate = alignModulesFree(p, targetIds, kind, curC);
+      if (candidate === p) return;
+      if (get().session.strictPlacement) {
+        const beforeErr = curC.metrics.errorCount;
+        const afterErr = construct(candidate).metrics.errorCount;
+        if (afterErr > beforeErr) {
+          get().toast(t('toast.batchBlocked'), 'error');
+          return;
+        }
+      }
+      get().setPar(() => ({ ...candidate, updatedAt: nowIso() }));
+    },
+
+    nudgeFree: (ids, dxMm, dyMm) => {
+      const p = get().project;
+      const curC = get().construction;
+      if (ids.length === 0 || (dxMm === 0 && dyMm === 0)) return;
+      const flapW = p.base.widthMm;
+      const flapH = p.base.heightMm;
+      const rightOrigin = flapW + p.base.spineWidthMm;
+
+      let candidate = p;
+      let candC = curC;
+      for (const id of ids) {
+        const inst = candidate.modules.find((m) => m.id === id);
+        const pm = candC.modules.find((m) => m.instanceId === id);
+        if (!inst || inst.locked || !pm) continue;
+        const origin = pm.side === 'right' ? rightOrigin : 0;
+        const curX = Math.round(pm.rect.x - origin);
+        const curY = Math.round(pm.rect.y);
+        const nextX = Math.round(clamp(curX + dxMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w)));
+        const nextY = Math.round(clamp(curY + dyMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h)));
+        if (nextX === curX && nextY === curY) continue;
+        candidate = moveModuleFree(candidate, id, { side: pm.side, xMm: nextX, yMm: nextY }, candC);
+        candC = construct(candidate);
+      }
+      if (candidate === p) return;
+      if (get().session.strictPlacement && candC.metrics.errorCount > curC.metrics.errorCount) {
+        get().toast(t('toast.batchBlocked'), 'error');
+        return;
+      }
+      get().setPar(() => ({ ...candidate, updatedAt: nowIso() }));
+    },
+
     relocateToBest: (id) => {
       const p = get().project;
       const inst = p.modules.find((m) => m.id === id);
@@ -376,7 +490,23 @@ export const useStore = create<StoreState>((set, get) => {
         get().toast(t('place.lockedBlocked'), 'info');
         return false;
       }
-      const best = suggestRepairMove(p, id, get().construction);
+      const curC = get().construction;
+      if (isFreePositioned(inst) || p.modules.some(isFreePositioned)) {
+        const without = { ...p, modules: p.modules.filter((m) => m.id !== id) };
+        const freeSpot = findBestFreePlacement(without, inst.typeId, inst.side, inst.params, undefined, inst.rotation);
+        const ev = evaluateMoveFree(p, id, freeSpot.target, curC);
+        const improves =
+          ev.errorsAfter < ev.errorsBefore ||
+          (ev.errorsAfter === ev.errorsBefore && ev.score > curC.evaluation.score) ||
+          (ev.errorsAfter === ev.errorsBefore &&
+            ev.candidateConstruction.metrics.warnCount < curC.metrics.warnCount);
+        if (improves && ev.candidateProject !== p) {
+          get().setPar(() => ({ ...ev.candidateProject, updatedAt: nowIso() }));
+          get().toast(t('place.movedToBest'), 'ok');
+          return true;
+        }
+      }
+      const best = suggestRepairMove(p, id, curC);
       if (!best) {
         get().toast(t('place.noBetterSlot'), 'info');
         return false;
@@ -474,7 +604,7 @@ export const useStore = create<StoreState>((set, get) => {
       const p = get().project;
       const setIds = new Set(ids);
       if (!p.rows.some((r) => r.id === rowId)) return;
-      const movable = p.modules.filter((m) => setIds.has(m.id) && !m.locked && m.rowId !== rowId);
+      const movable = p.modules.filter((m) => setIds.has(m.id) && !m.locked && (m.rowId !== rowId || isFreePositioned(m)));
       if (movable.length === 0) {
         if (p.modules.some((m) => setIds.has(m.id) && m.locked)) get().toast(t('place.lockedBlocked'), 'info');
         return;
@@ -482,7 +612,13 @@ export const useStore = create<StoreState>((set, get) => {
       const candidate: Project = {
         ...p,
         updatedAt: nowIso(),
-        modules: p.modules.map((m) => (setIds.has(m.id) && !m.locked ? { ...m, rowId } : m)),
+        modules: p.modules.map((m) => {
+          if (!setIds.has(m.id) || m.locked) return m;
+          const { xMm: _x, yMm: _y, ...rest } = m;
+          void _x;
+          void _y;
+          return { ...rest, rowId };
+        }),
       };
       if (get().session.strictPlacement) {
         const beforeErr = get().construction.metrics.errorCount;
@@ -510,10 +646,27 @@ export const useStore = create<StoreState>((set, get) => {
       get().setPar((cur) => {
         let next = cur;
         for (const id of ids) {
-          const before = new Set(next.modules.map((m) => m.id));
-          next = duplicateInstance(next, id);
-          const added = next.modules.find((m) => !before.has(m.id));
-          if (added) created.push(added.id);
+          const src = next.modules.find((m) => m.id === id);
+          if (!src) continue;
+          if (isFreePositioned(src)) {
+            const bestFree = findBestFreePlacement(next, src.typeId, src.side, src.params, undefined, src.rotation);
+            const clone = {
+              ...src,
+              id: newId('m'),
+              locked: false,
+              side: bestFree.target.side,
+              xMm: bestFree.target.xMm,
+              yMm: bestFree.target.yMm,
+              params: { ...src.params },
+            };
+            next = { ...insertModuleFree(next, clone, bestFree.target), updatedAt: nowIso() };
+            created.push(clone.id);
+          } else {
+            const before = new Set(next.modules.map((m) => m.id));
+            next = duplicateInstance(next, id);
+            const added = next.modules.find((m) => !before.has(m.id));
+            if (added) created.push(added.id);
+          }
         }
         return next;
       });
@@ -551,6 +704,32 @@ export const useStore = create<StoreState>((set, get) => {
         get().toast(t('place.lockedBlocked'), 'info');
         return;
       }
+      if (isFreePositioned(inst)) {
+        const curC = get().construction;
+        let evaluation = evaluateMoveFree(p, id, { side, xMm: inst.xMm, yMm: inst.yMm }, curC);
+        let chosenTarget: FreePlacementTarget = { side, xMm: inst.xMm, yMm: inst.yMm };
+        if (!evaluation.allowed) {
+          const freeSpot = findBestFreePlacement(
+            { ...p, modules: p.modules.filter((m) => m.id !== id) },
+            inst.typeId,
+            side,
+            inst.params,
+            undefined,
+            inst.rotation,
+          );
+          if (freeSpot.target.side === side) {
+            chosenTarget = freeSpot.target;
+            evaluation = evaluateMoveFree(p, id, chosenTarget, curC);
+          }
+        }
+        if (get().session.strictPlacement && !evaluation.allowed) {
+          const reason = t(evaluation.reasonKey, evaluation.reasonValues);
+          get().toast(t('place.rejected', { grund: reason }), 'error');
+          return;
+        }
+        get().setPar((cur) => ({ ...moveModuleFree(cur, id, chosenTarget, cur === p ? curC : undefined), updatedAt: nowIso() }));
+        return;
+      }
       const cnt = p.modules.filter((m) => m.rowId === inst.rowId && m.side === side && m.id !== id).length;
       const evaluation = evaluateMove(p, id, { side, rowId: inst.rowId, index: cnt }, get().construction);
       if (get().session.strictPlacement && !evaluation.allowed) {
@@ -565,6 +744,22 @@ export const useStore = create<StoreState>((set, get) => {
       const p = get().project;
       const src = p.modules.find((m) => m.id === id);
       if (!src) return;
+      if (isFreePositioned(src)) {
+        const bestFree = findBestFreePlacement(p, src.typeId, src.side, src.params, get().construction, src.rotation);
+        const clone = {
+          ...src,
+          id: newId('m'),
+          locked: false,
+          side: bestFree.target.side,
+          xMm: bestFree.target.xMm,
+          yMm: bestFree.target.yMm,
+          params: { ...src.params },
+        };
+        get().setPar((prev) => ({ ...insertModuleFree(prev, clone, bestFree.target), updatedAt: nowIso() }));
+        set({ session: { ...get().session, selection: [clone.id] } });
+        get().toast(t('toast.duplicated'), 'ok');
+        return;
+      }
       const beforeIds = new Set(p.modules.map((m) => m.id));
       get().setPar((prev) => duplicateInstance(prev, id));
       const added = get().project.modules.find((m) => !beforeIds.has(m.id));

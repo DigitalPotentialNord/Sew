@@ -10,9 +10,10 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
 import { mm } from '../core/geometry';
+import { industrialSpec } from '../core/industrial';
 import { moduleDef, channelHeight, channelWidth } from '../core/modules';
-import { suggestRepairMove } from '../core/placement';
-import { LIMITS } from '../core/practice';
+import { suggestRepairMove, type AlignKind } from '../core/placement';
+import { LIMITS, PRACTICE } from '../core/practice';
 import type { Finding, ModuleTypeId, ParamValue } from '../core/types';
 import type { Side } from '../core/construction';
 import { useStore, type FabricThemeId } from '../state/store';
@@ -43,6 +44,15 @@ const BASE_PRESETS: readonly { readonly id: string; readonly labelKey: string; r
   { id: 'long', labelKey: 'props.preset.long', w: 240, h: 330 },
 ];
 
+const ALIGN_LABELS: Record<AlignKind, string> = {
+  left: 'props.align.left',
+  'center-x': 'props.align.centerX',
+  right: 'props.align.right',
+  top: 'props.align.top',
+  'center-y': 'props.align.centerY',
+  bottom: 'props.align.bottom',
+};
+
 /** Felder, die selten gebraucht werden — landen unter „Weitere Einstellungen".
  *  Größe, Anzahl, Nadel- und Gegenstandsmaße bleiben primär (oben sichtbar),
  *  ebenso die ABGELEITETEN Werte: sie sind Lesetext, den man sehen will. */
@@ -59,6 +69,8 @@ export function Properties(): JSX.Element {
   const setParam = useStore((s) => s.setParam);
   const setPar = useStore((s) => s.setPar);
   const relocate = useStore((s) => s.relocate);
+  const moveFree = useStore((s) => s.moveFree);
+  const alignSelected = useStore((s) => s.alignSelected);
   const relocateToBest = useStore((s) => s.relocateToBest);
   const reorderInRow = useStore((s) => s.reorderInRow);
   const batchMoveToSide = useStore((s) => s.batchMoveToSide);
@@ -112,6 +124,14 @@ export function Properties(): JSX.Element {
             {project.rows.map((r) => (
               <button key={r.id} type="button" onClick={() => batchMoveToRow(sel, r.id)}>
                 {r.name}
+              </button>
+            ))}
+          </div>
+          <div className="props-group-label">{t('props.align')}</div>
+          <div className="align-grid" role="group" aria-label={t('props.align')}>
+            {(['left', 'center-x', 'right', 'top', 'center-y', 'bottom'] as const).map((k) => (
+              <button key={k} type="button" className="align-btn" disabled={!anyUnlocked} onClick={() => alignSelected(k, sel)}>
+                {t(ALIGN_LABELS[k])}
               </button>
             ))}
           </div>
@@ -251,7 +271,7 @@ export function Properties(): JSX.Element {
           </div>
         ))}
 
-        {/* Position: Innenfläche + Zeile — über die strenge Platzierungs-Engine */}
+        {/* Position: Innenfläche + freie 2D-Koordinaten (X/Y) + Ausrichten + Zeile */}
         <div className="props-group-label">{t('props.position2')}</div>
         <div className="field">
           <span className="field-label">{t('side.label')}</span>
@@ -261,8 +281,13 @@ export function Properties(): JSX.Element {
               aria-pressed={inst.side === 'left'}
               disabled={inst.locked}
               onClick={() => {
-                const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'left' && m.id !== id).length;
-                relocate(id, { side: 'left' as Side, rowId: inst.rowId, index: cnt });
+                const origin = inst.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+                const localX = Math.round(placed.rect.x - origin);
+                if (placed.freePositioned) moveFree(id, { side: 'left', xMm: localX, yMm: Math.round(placed.rect.y) });
+                else {
+                  const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'left' && m.id !== id).length;
+                  relocate(id, { side: 'left' as Side, rowId: inst.rowId, index: cnt });
+                }
               }}
             >
               {t('side.left')}
@@ -272,14 +297,72 @@ export function Properties(): JSX.Element {
               aria-pressed={inst.side === 'right'}
               disabled={inst.locked}
               onClick={() => {
-                const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'right' && m.id !== id).length;
-                relocate(id, { side: 'right' as Side, rowId: inst.rowId, index: cnt });
+                const origin = inst.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+                const localX = Math.round(placed.rect.x - origin);
+                if (placed.freePositioned) moveFree(id, { side: 'right', xMm: localX, yMm: Math.round(placed.rect.y) });
+                else {
+                  const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'right' && m.id !== id).length;
+                  relocate(id, { side: 'right' as Side, rowId: inst.rowId, index: cnt });
+                }
               }}
             >
               {t('side.right')}
             </button>
           </div>
           <p className="hint">{t('side.hint')}</p>
+        </div>
+
+        {/* Freie 2D-Koordinaten (X, Y) innerhalb der gewählten Innenfläche */}
+        {(() => {
+          const origin = placed.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+          const localX = Math.round(placed.rect.x - origin);
+          const localY = Math.round(placed.rect.y);
+          const maxX = Math.max(PRACTICE.edgeMarginMm, Math.round(project.base.widthMm - PRACTICE.edgeMarginMm - placed.rect.w));
+          const maxY = Math.max(PRACTICE.edgeMarginMm, Math.round(project.base.heightMm - PRACTICE.edgeMarginMm - placed.rect.h));
+          return (
+            <div className="pos-xy-row">
+              <NumberField
+                label={t('props.posX')}
+                value={localX}
+                min={0}
+                max={maxX}
+                step={1}
+                unit="mm"
+                displayUnit={unit}
+                disabled={inst.locked}
+                onChange={(nx) => moveFree(id, { side: placed.side, xMm: nx, yMm: localY })}
+              />
+              <NumberField
+                label={t('props.posY')}
+                value={localY}
+                min={0}
+                max={maxY}
+                step={1}
+                unit="mm"
+                displayUnit={unit}
+                disabled={inst.locked}
+                onChange={(ny) => moveFree(id, { side: placed.side, xMm: localX, yMm: ny })}
+              />
+            </div>
+          );
+        })()}
+
+        {/* 6 Ausrichtungs-Schaltflächen auf der Innenfläche */}
+        <div className="field">
+          <span className="field-label">{t('props.align')}</span>
+          <div className="align-grid" role="group" aria-label={t('props.align')}>
+            {(['left', 'center-x', 'right', 'top', 'center-y', 'bottom'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                className="align-btn"
+                disabled={inst.locked}
+                onClick={() => alignSelected(k, [id])}
+              >
+                {t(ALIGN_LABELS[k])}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="field">
           <span className="field-label">{t('canvas.row')}</span>
@@ -347,6 +430,43 @@ export function Properties(): JSX.Element {
         {/* Material: was dieses Modul an Schnittteilen bringt (Lesetext). */}
         <div className="props-group-label">{t('props.material')}</div>
         <PiecesForModule moduleId={id} />
+
+        {/* Industriestandard-Nähdaten (DIN ISO 4915 / ISO 4916) */}
+        {(() => {
+          const spec = industrialSpec(inst.typeId as ModuleTypeId);
+          const ea = placed.edgeAllowances;
+          const stitchRange = `${spec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–${spec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm`;
+          return (
+            <div style={{ marginTop: 'var(--s2)' }}>
+              <Collapsible title={t('ind.sectionTitle')} defaultOpen={true}>
+                <div className="ind-card">
+                  <div className="ind-badges">
+                    <span className="ind-badge">{spec.isoStitch}</span>
+                    <span className="ind-badge">{spec.isoSeam}</span>
+                  </div>
+                  <div className="kv ind-kv">
+                    <dt>{t('props.allowances')}</dt>
+                    <dd>{`${ea.top} / ${ea.right} / ${ea.bottom} / ${ea.left} mm`}</dd>
+                    <dt>{t('ind.stitchLen')}</dt>
+                    <dd>{stitchRange}</dd>
+                    <dt>{t('ind.topstitch')}</dt>
+                    <dd>{`${spec.topstitchMm} mm`}</dd>
+                    <dt>{t('ind.reinforcement')}</dt>
+                    <dd>{t(spec.reinforcementKey)}</dd>
+                    <dt>{t('ind.thread')}</dt>
+                    <dd>{t(spec.threadKey)}</dd>
+                    <dt>{t('ind.needleFoot')}</dt>
+                    <dd>{t(spec.needleFootKey)}</dd>
+                    <dt>{t('ind.edgeFinish')}</dt>
+                    <dd>{t(spec.edgeFinishKey)}</dd>
+                  </div>
+                  <p className="ind-method"><strong>{t('ind.method')}:</strong> {t(spec.methodKey)}</p>
+                  <p className="ind-qc"><strong>{t('ind.qc')}:</strong> {t(spec.qcKey)}</p>
+                </div>
+              </Collapsible>
+            </div>
+          );
+        })()}
 
         {/* Aktionen: immer erreichbar für alle 16 Module */}
         <div className="props-group-label">{t('props.actions')}</div>
@@ -428,6 +548,8 @@ export function fixLabel(finding: Finding): string {
       return t('fix.setRotation', { rotation: fix.rotation });
     case 'relocateModule':
       return t('fix.relocateModule');
+    case 'moveModuleFree':
+      return t('fix.moveModuleFree', { xMm: Math.round(fix.xMm), yMm: Math.round(fix.yMm) });
     case 'setParam':
       return t('fix.setParam', { key: t(paramLabelKey(fix.key)), value: String(fix.value) });
     case 'removeModule':

@@ -117,7 +117,47 @@ export type FixKind =
   | { readonly kind: 'setCornerRadius'; readonly toMm: number }
   | { readonly kind: 'setSpineWidth'; readonly toMm: number }
   | { readonly kind: 'setRotation'; readonly moduleId: string; readonly rotation: 0 | 90 | 180 | 270 }
-  | { readonly kind: 'relocateModule'; readonly moduleId: string; readonly side: Side; readonly rowId: string; readonly index: number };
+  | { readonly kind: 'relocateModule'; readonly moduleId: string; readonly side: Side; readonly rowId: string; readonly index: number }
+  | { readonly kind: 'moveModuleFree'; readonly moduleId: string; readonly side: Side; readonly xMm: number; readonly yMm: number };
+
+/** Kanten-Nahtzugaben eines Moduls (mm) — ungedreht oder nach Rotation im Weltkoordinatensystem. */
+export interface EdgeAllowances {
+  readonly top: Mm;
+  readonly right: Mm;
+  readonly bottom: Mm;
+  readonly left: Mm;
+}
+
+/** Sichtbare Industriestandard-Verstärkungsmarkierung in lokalen (ungedrehten) Modulkoordinaten (mm). */
+export interface ReinforcementMark {
+  readonly kind: 'bartack' | 'box-x';
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** Industriestandard-Nähdaten je Modul (DIN ISO 4915 Sticharten · ISO 4916 Nahtklassen). */
+export interface IndustrialSewingSpec {
+  /** Stichart(en) nach DIN ISO 4915 / DIN 61400 (z. B. '301 + 304'). */
+  readonly isoStitch: string;
+  /** Nahtklasse(n) nach ISO 4916 (z. B. '2.04 · 6.03'). */
+  readonly isoSeam: string;
+  /** Empfohlene Stichlänge [min, max] in mm. */
+  readonly stitchLengthMm: readonly [number, number];
+  /** Kanten-/Absteppabstand in mm (z. B. 2 mm knappkantig). */
+  readonly topstitchMm: number;
+  readonly reinforcementKey: LocalizedKey;
+  readonly threadKey: LocalizedKey;
+  readonly needleFootKey: LocalizedKey;
+  readonly edgeFinishKey: LocalizedKey;
+  readonly methodKey: LocalizedKey;
+  readonly qcKey: LocalizedKey;
+  /** Modulspezifische Kanten-Nahtzugaben (mm) im ungedrehten Zustand. */
+  edgeAllowances(p: Params, baseSeamMm: number): EdgeAllowances;
+  /** Riegel- (ISO 304) & Box-X-Verstärkungsmarker im ungedrehten Modul (0..w, 0..h). */
+  reinforcements(p: Params, w: number, h: number): readonly ReinforcementMark[];
+}
 
 export interface Finding {
   readonly ruleId: string;

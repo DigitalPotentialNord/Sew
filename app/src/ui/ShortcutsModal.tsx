@@ -11,6 +11,7 @@ const SHORTCUT_LIST: readonly { readonly keys: string; readonly labelKey: string
   { keys: 'Strg + S', labelKey: 'shortcuts.save' },
   { keys: 'Strg + A', labelKey: 'shortcuts.selectAll' },
   { keys: 'R', labelKey: 'shortcuts.rotate' },
+  { keys: 'Alt + ↑ ↓ ← →', labelKey: 'shortcuts.nudge' },
   { keys: 'Strg + D', labelKey: 'shortcuts.duplicate' },
   { keys: 'Entf / ⌫', labelKey: 'shortcuts.delete' },
   { keys: 'Esc', labelKey: 'shortcuts.escape' },
