@@ -4,18 +4,18 @@
  */
 
 export const PRACTICE = {
-  version: '1.2.0',
+  version: '1.3.0',
   /** Standard-Nahtzugabe beim Anlegen eines Projekts (danach: ProjectSettings). */
   seamAllowanceMm: 10,
   /** Randabstand des Kanals zur Panelkante (Kanalnutzung). */
   edgeMarginMm: 10,
-  /** Nahtluft je Nadel und Seite (M03). [H] — Testnähung. */
+  /** Nahtluft je Nadel und Seite (M06). [H] — Testnähung. */
   needleClearanceMm: 2,
-  /** Randnaht je Seite eines Nadelkanals (M03). [H] — Testnähung. */
+  /** Randnaht je Seite eines Nadelkanals (M06). [H] — Testnähung. */
   channelEdgeSeamMm: 5,
   /** Straffheit der Elastikschlaufen (M04). [H] — Testnähung. */
   elasticGripMm: 6,
-  /** Mindest-Teilbreite eines Fachs (M01). */
+  /** Mindest-Teilbreite eines Fachs (M02). */
   minSectionMm: 15,
   /** Mindestbreite, ab der ein Teil wendbar ist. */
   minTurnMm: 15,
@@ -27,8 +27,46 @@ export const PRACTICE = {
   elasticTailMm: 10,
   /** Typische Breite von Einlage (H250) und Vlies — Meterware vs. Zuschnitte. [H] */
   interfacingWidthMm: 900,
+  /** Typische Rollenbreite von Klarsicht-Vinylfolie / Netzstoff (M17). [H] */
+  vinylWidthMm: 1370,
   /** Mindestlänge einer Reißverschlussöffnung. */
   minZipMm: 80,
+  /** Nutzbare Mindest-Eingriffsöffnung nach Abzug von Endblenden + Schieberparkplatz. */
+  minZipOpeningMm: 50,
+  /** Endblende / Stoppzone pro Seite eines Reißverschlusses (mm). */
+  zipEndTabMm: 12,
+  /** Schieberparkplatz am Reißverschlussende (mm). */
+  zipSliderParkingMm: 14,
+  /** Maximale konstruktive Elastikband-Dehnung in % ohne Verzug des Trägerpanels. [H] */
+  maxElasticStretchPct: 38,
+  /** Mindest-Stegabstand (Riegelbreite) zwischen benachbarten Elastikschlaufen (mm). */
+  minElasticBarTackMm: 4,
+  /** Rand-/Befestigungszone je Seite beim Ringband mit Druckknopf (M09, KAM-Snap 12 mm + Naht). */
+  ringSnapEndZoneMm: 16,
+  /** Rand-/Befestigungszone je Seite beim Ringband mit Bindeband (M09, Ankerlasche). */
+  ringTieEndZoneMm: 14,
+  /** Funktionale Obergrenze der Ringband-Höhe (mm) inkl. gepolsterter Aufnahme. */
+  ringMaxFunctionalHeightMm: 48,
+  /** Funktionale Obergrenze der frei überspannten Ringband-Länge (mm) gegen Durchhängen. */
+  ringMaxFunctionalWidthMm: 220,
+  /** Randzone je Seite beim abknöpfbaren Ohrringstreifen mit Druckknöpfen (M10). */
+  earringSnapEndZoneMm: 11,
+  /** Randzone je Seite beim fest aufgesteppten Ohrringstreifen (M10). */
+  earringStitchedEndZoneMm: 8,
+  /** Funktionale Obergrenze der Ohrringstreifen-Höhe für Stecker/Creolen (mm). */
+  earringMaxFunctionalHeightMm: 56,
+  /** Funktionale Obergrenze der Ohrringstreifen-Länge (mm) gegen Verzug. */
+  earringMaxFunctionalWidthMm: 220,
+  /** Mindestabstand zwischen benachbarten Ketten gegen Verwickeln (M11, mm). */
+  minChainPitchMm: 18,
+  /** Randzone je Seite beim Kettenhalter (M11, mm). */
+  chainEndZoneMm: 12,
+  /** Ergonomische Mindest-Bogenlänge eines Hand-Tragegriffs (M20, mm). */
+  minCarryHandleArcMm: 150,
+  /** Einnähzugabe je Griffende in der Panelnaht (M20, mm). */
+  handleAnchorTabMm: 20,
+  /** Mindest-Passformspiel rund um einen herausnehmbaren Einsatz (M21, mm). */
+  minInsertClearanceMm: 6,
   /** Toleranz für die Maßhaltigkeit im Druck (± mm bei 50 mm). */
   printToleranceMm: 0.5,
   /** Gefaltete Grunddicke der Panel-Lagen (Außenstoff + Futter + Einlage, doppelt im Falz). [H] */

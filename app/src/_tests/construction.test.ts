@@ -574,7 +574,7 @@ describe('Unabhängigkeit von der Umgebung', () => {
   it('Moduldefinitionen sind registriert und eindeutig', () => {
     const ids = MODULES.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(MODULES.length).toBe(16);
+    expect(MODULES.length).toBe(21);
     for (const m of MODULES) {
       expect(moduleDef(m.id).id).toBe(m.id);
       expect(m.fields.length).toBeGreaterThan(0);

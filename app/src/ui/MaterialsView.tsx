@@ -8,7 +8,7 @@ import { fmtMm, t } from '../i18n/de';
 import type { MaterialLine } from '../core/construction';
 import { Button, Panel } from './parts/primitives';
 
-const ORDER: readonly string[] = ['fabric', 'lining', 'interfacing', 'batting', 'elastic', 'zipper', 'webbing', 'velcro', 'button', 'snap', 'ring', 'thread'];
+const ORDER: readonly string[] = ['fabric', 'lining', 'interfacing', 'batting', 'vinyl', 'elastic', 'zipper', 'webbing', 'velcro', 'button', 'snap', 'ring', 'thread'];
 const FABRIC_WIDTH_PRESETS = [1100, 1400, 1500] as const;
 
 function labelOf(m: MaterialLine): string {

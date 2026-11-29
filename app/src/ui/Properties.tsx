@@ -12,6 +12,7 @@ import { computeSpineBulk } from '../core/evaluation';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { moduleDef, channelHeight, channelWidth } from '../core/modules';
+import { paramRule } from '../core/parametric';
 import { suggestRepairMove, type AlignKind } from '../core/placement';
 import { LIMITS, PRACTICE } from '../core/practice';
 import type { Finding, ModuleTypeId, ParamValue } from '../core/types';
@@ -205,6 +206,8 @@ export function Properties(): JSX.Element {
     }
     const numeric = typeof value === 'number' ? value : 0;
     const isLength = f.kind === 'length';
+    const rule = paramRule(inst.typeId, f.key);
+    const helpText = f.helpKey ? t(f.helpKey) : rule ? `${t(`prole.${rule.role}`)} · ${t(rule.reasonKey)}` : undefined;
     return (
       <NumberField
         key={f.key}
@@ -215,7 +218,7 @@ export function Properties(): JSX.Element {
         step={f.step ?? 1}
         unit={isLength ? 'mm' : undefined}
         displayUnit={isLength ? unit : 'mm'}
-        help={f.helpKey ? t(f.helpKey) : undefined}
+        help={helpText}
         slider={isLength && (f.max ?? 0) - (f.min ?? 0) > 40}
         disabled={inst.locked}
         onChange={(v: number) => setParam(id, f.key, v as ParamValue)}
@@ -262,6 +265,50 @@ export function Properties(): JSX.Element {
             {rotateHint}
           </p>
         ) : null}
+
+        {/* Funktionale Auslegung & Kapazität (Single Source of Truth aus Kern) */}
+        {(() => {
+          const pm = placed.parametric;
+          const cap = pm.capacity;
+          return (
+            <div className={`param-card ${cap.fits ? 'ok' : 'warn'}`} role="region" aria-label={t('param.card.title')}>
+              <div className="param-card-head">
+                <span className="param-card-title">{t('param.card.title')}</span>
+                <span className={`param-pill ${cap.fits ? 'ok' : 'warn'}`}>
+                  {cap.fits ? t('param.card.ok') : t('param.card.limit')}
+                </span>
+              </div>
+              <div className="param-summary">{t(pm.summaryKey, pm.summaryValues)}</div>
+              <dl className="kv param-kv">
+                <dt>{t('param.card.capacity')}</dt>
+                <dd>{`${cap.current} / max. ${cap.maxAtCurrentSize} ${t(cap.unitKey)}`}</dd>
+                <dt>{t('param.card.usable')}</dt>
+                <dd>{`${fmtMm(pm.usableWidthMm, unit)} × ${fmtMm(pm.usableHeightMm, unit)}`}</dd>
+                <dt>{t('param.card.bounds')}</dt>
+                <dd>{`B ${pm.minFunctionalWidthMm}–${pm.maxFunctionalWidthMm} · H ${pm.minFunctionalHeightMm}–${pm.maxFunctionalHeightMm} mm`}</dd>
+                <dt>{t('param.card.material')}</dt>
+                <dd>{`${pm.material.effectiveBulkMm} mm · ${pm.material.layerCount} Lagen · ${t(pm.material.hardwareSummaryKey)}`}</dd>
+                {cap.openingWidthMm !== undefined ? (
+                  <>
+                    <dt>{t('param.card.opening')}</dt>
+                    <dd>{fmtMm(cap.openingWidthMm, unit)}</dd>
+                  </>
+                ) : null}
+                {cap.stretchPct !== undefined ? (
+                  <>
+                    <dt>{t('param.card.stretch')}</dt>
+                    <dd>{`${cap.stretchPct} %`}</dd>
+                  </>
+                ) : null}
+              </dl>
+              {pm.alternativeKey ? (
+                <p className="param-alt" role="note">
+                  {t(pm.alternativeKey, pm.alternativeValues ?? {})}
+                </p>
+              ) : null}
+            </div>
+          );
+        })()}
 
         {/* Primärwerte: Größe / Anzahl */}
         {primaryGroups.map(([gkey, fields]) => (

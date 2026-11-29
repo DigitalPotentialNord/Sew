@@ -344,6 +344,96 @@ const SPECS: Record<ModuleTypeId, IndustrialSewingSpec> = {
       { kind: 'bartack', x: Math.max(2, w / 2 - 5), y: Math.max(4, h - 5), w: Math.min(10, w - 4), h: 2.5 },
     ],
   },
+  M17: {
+    isoStitch: 'ISO 301 (lang)',
+    isoSeam: 'ISO 1.01 + 2.04',
+    stitchLengthMm: [3.2, 3.6],
+    topstitchMm: 3,
+    reinforcementKey: 'ind.reinf.zipEnds',
+    threadKey: 'ind.thread.standard',
+    needleFootKey: 'ind.foot.teflon',
+    edgeFinishKey: 'ind.edge.vinylTrim',
+    methodKey: 'ind.M17.method',
+    qcKey: 'ind.qc.vinylSmooth',
+    edgeAllowances: (_p, nz) => uniform(nz),
+    reinforcements: (_p, w) => [
+      { kind: 'bartack', x: 3, y: 4, w: 6, h: 2.5 },
+      { kind: 'bartack', x: Math.max(3, w - 9), y: 4, w: 6, h: 2.5 },
+    ],
+  },
+  M18: {
+    isoStitch: 'ISO 301 + 304',
+    isoSeam: 'ISO 2.04 · 6.02',
+    stitchLengthMm: [2.6, 3.2],
+    topstitchMm: 2,
+    reinforcementKey: 'ind.reinf.tieredTops',
+    threadKey: 'ind.thread.standard',
+    needleFootKey: 'ind.foot.edgeStitch',
+    edgeFinishKey: 'ind.edge.biasBinding',
+    methodKey: 'ind.M18.method',
+    qcKey: 'ind.qc.tieredSteps',
+    edgeAllowances: (_p, nz) => ({ top: mm(10), right: mm(nz), bottom: mm(nz), left: mm(nz) }),
+    reinforcements: (p, w) => {
+      const stufen = Math.max(2, Math.min(4, Math.round(num(p, 'stufen', 3))));
+      const step = num(p, 'stufenVersatz', 24);
+      const out: ReinforcementMark[] = [];
+      for (let i = 0; i < stufen; i++) {
+        const y = Math.max(2, i * step + 3);
+        out.push({ kind: 'bartack', x: 2, y, w: 5, h: 2 }, { kind: 'bartack', x: Math.max(2, w - 7), y, w: 5, h: 2 });
+      }
+      return out;
+    },
+  },
+  M19: {
+    isoStitch: 'ISO 301 + Box-X',
+    isoSeam: 'ISO 2.02 (Kantenanker)',
+    stitchLengthMm: [2.6, 3.0],
+    topstitchMm: 2,
+    reinforcementKey: 'ind.reinf.boxX',
+    threadKey: 'ind.thread.heavy',
+    needleFootKey: 'ind.foot.edgeStitch',
+    edgeFinishKey: 'ind.edge.sealedEnds',
+    methodKey: 'ind.M19.method',
+    qcKey: 'ind.qc.pullTest',
+    edgeAllowances: (_p, nz) => uniform(nz),
+    reinforcements: (_p, w, h) => [
+      { kind: 'box-x', x: Math.max(2, w / 2 - 5), y: Math.max(2, h / 2 - 5), w: Math.min(10, w - 4), h: Math.min(10, h - 4) },
+    ],
+  },
+  M20: {
+    isoStitch: 'ISO 301 + Box-X',
+    isoSeam: 'ISO 2.02 (Lastanker)',
+    stitchLengthMm: [2.5, 3.0],
+    topstitchMm: 2,
+    reinforcementKey: 'ind.reinf.handleBoxX',
+    threadKey: 'ind.thread.heavy',
+    needleFootKey: 'ind.foot.heavy',
+    edgeFinishKey: 'ind.edge.foldedStrap',
+    methodKey: 'ind.M20.method',
+    qcKey: 'ind.qc.pullTest',
+    edgeAllowances: (_p, nz) => uniform(nz),
+    reinforcements: (_p, w, h) => [
+      { kind: 'box-x', x: 3, y: Math.max(2, h / 2 - 5), w: Math.min(12, w * 0.25), h: Math.min(10, h - 4) },
+      { kind: 'box-x', x: Math.max(3, w - Math.min(12, w * 0.25) - 3), y: Math.max(2, h / 2 - 5), w: Math.min(12, w * 0.25), h: Math.min(10, h - 4) },
+    ],
+  },
+  M21: {
+    isoStitch: 'ISO 301 + 304',
+    isoSeam: 'ISO 1.01 + 2.04 (gewendet)',
+    stitchLengthMm: [2.8, 3.2],
+    topstitchMm: 2.5,
+    reinforcementKey: 'ind.reinf.insertTabs',
+    threadKey: 'ind.thread.standard',
+    needleFootKey: 'ind.foot.edgeStitch',
+    edgeFinishKey: 'ind.edge.turnTopstitch',
+    methodKey: 'ind.M21.method',
+    qcKey: 'ind.qc.insertFit',
+    edgeAllowances: (_p, nz) => uniform(nz),
+    reinforcements: (_p, _w, h) => [
+      { kind: 'box-x', x: 3, y: Math.max(4, Math.round(h * 0.2) - 4), w: 10, h: 10 },
+      { kind: 'box-x', x: 3, y: Math.max(16, Math.round(h * 0.8) - 6), w: 10, h: 10 },
+    ],
+  },
 };
 
 export function industrialSpec(typeId: ModuleTypeId): IndustrialSewingSpec {

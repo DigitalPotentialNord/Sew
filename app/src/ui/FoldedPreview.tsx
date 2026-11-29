@@ -51,8 +51,8 @@ export default function FoldedPreview(): JSX.Element {
           ? t('folded.fitsTight')
           : t('folded.fitsOk');
   const showAutoFit = !isEmpty && Math.round(spineWidthMm) < needSpine;
-  const hasSnap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M11');
-  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M16');
+  const hasSnap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
+  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M16' || m.typeId === 'M17');
 
   // Front-View SVG proportions (normalize cleanly inside 360 x 260 box)
   const pad = 26;

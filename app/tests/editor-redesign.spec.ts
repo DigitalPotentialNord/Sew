@@ -198,4 +198,30 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await tab(page, 'Anleitung').click();
     await expect(page.locator('.step-ind-meta').first()).toContainText(/ISO 30\d/);
   });
+
+  test('Funktional-parametrische Auslegung & neue Module M17–M21 im Editor', async ({ page }) => {
+    await openSchmuck(page);
+    // Alle 21 Module (M01–M21) sind in der Bibliothek erreichbar
+    await expect(page.locator('.lib-item[data-module-id="M17"]')).toHaveCount(1);
+    await expect(page.locator('.lib-item[data-module-id="M21"]')).toHaveCount(1);
+
+    // M09 Ringhalter hinzufügen → funktionale Auslegungs-Karte sichtbar & gekoppelte Breitenanpassung
+    await page.locator('.lib-item[data-module-id="M09"]').first().click();
+    const paramCard = page.locator('.pane.right .param-card');
+    await expect(paramCard).toBeVisible();
+    await expect(paramCard).toContainText(/Funktionale Auslegung/);
+    await expect(paramCard).toContainText(/Ringe/);
+
+    const widthInput = page.getByRole('spinbutton', { name: 'Breite', exact: true });
+    const ringsInput = page.getByRole('spinbutton', { name: 'Ringe', exact: true });
+    const widthBefore = Number(await widthInput.inputValue());
+    await ringsInput.fill('10');
+    await ringsInput.blur();
+    await expect.poll(async () => Number(await widthInput.inputValue())).toBeGreaterThan(widthBefore);
+
+    // M17 Sicht-RV-Fach hinzufügen → Klarsicht-Vinyl taucht live in der Materialliste auf
+    await page.locator('.lib-item[data-module-id="M17"]').first().click();
+    await tab(page, 'Materialien').click();
+    await expect(page.locator('table').first()).toContainText(/Klarsicht-Vinyl/i);
+  });
 });

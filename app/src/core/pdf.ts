@@ -208,6 +208,18 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
         : `${errors.length} Fehler · ${warns.length} Hinweise — vor dem Zuschnitt prüfen.`,
       { x: p.left, y, size: 9, color: errors.length ? rgb(0.6, 0.1, 0.1) : INK },
     );
+    y -= mm(10);
+    if (c.modules.length > 0) {
+      p.page.drawText(safe('Modul-Auslegung (Außenmaß · Nutzmaß · Kapazität)'), { x: p.left, y, size: 8.5, color: GREY });
+      y -= mm(5);
+      for (const m of c.modules.slice(0, 14)) {
+        if (y < p.bottom + mm(14)) break;
+        const pm = m.parametric;
+        const rowTxt = `${m.typeId} · ${m.summary} · ${pm.outerWidthMm}x${pm.outerHeightMm} mm (Nutz ${pm.usableWidthMm}x${pm.usableHeightMm} mm, Kap. ${pm.capacity.current}/${pm.capacity.maxAtCurrentSize})`;
+        p.page.drawText(safe(rowTxt), { x: p.left, y, size: 7.5, color: INK });
+        y -= mm(4.2);
+      }
+    }
     footer(p, s.footer);
   }
 
