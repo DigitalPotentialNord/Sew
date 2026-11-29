@@ -48,8 +48,8 @@ beforeEach(() => {
 });
 
 describe('Schematreue (FR-70, I5)', () => {
-  it('SCHEMA_VERSION ist 3', () => {
-    expect(SCHEMA_VERSION).toBe(3);
+  it('SCHEMA_VERSION ist 4', () => {
+    expect(SCHEMA_VERSION).toBe(4);
   });
 
   it('jede Vorlage trägt die aktuelle Schemaversion', () => {
@@ -200,6 +200,50 @@ describe('Migration (I5)', () => {
       // eng wird (Nadelkanal 214 mm + Loops), ist eine ehrliche Meldung, kein Fehler der Migration.
       expect(c.rows).toHaveLength(1);
       expect(c.modules.every((m) => m.rowId === 'r1')).toBe(true);
+    }
+  });
+
+  it('v3 → v4 übersetzt den Ringhalter auf genormte Ringgrößen (ISO 8653)', () => {
+    const v3 = {
+      schemaVersion: 3,
+      id: 'p_v3',
+      name: 'Ringband v3',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: { form: 'book', widthMm: 240, heightMm: 200, spineWidthMm: 32, cornerRadiusMm: 16, hasLining: false },
+      rows: [{ id: 'r1', name: 'Zeile 1' }],
+      modules: [
+        // Alter „breiter" Ringtyp mit frei gewählter Breite/Höhe
+        { id: 'm1', typeId: 'M09', rowId: 'r1', side: 'left', rotation: 0, locked: false, params: { ringTyp: 'breit', ringe: 5, polsterung: 4, befestigung: 'bindeband', breite: 110, hoehe: 48 } },
+        { id: 'm2', typeId: 'M09', rowId: 'r1', side: 'left', rotation: 0, locked: false, params: { ringTyp: 'schmal', breite: 120, hoehe: 40 } },
+        { id: 'm3', typeId: 'M09', rowId: 'r1', side: 'left', rotation: 0, locked: false, params: { ringTyp: 'standard', ringe: 7 } },
+        // Nicht-M09-Module bleiben unangetastet
+        { id: 'm4', typeId: 'M01', rowId: 'r1', side: 'left', rotation: 0, locked: false, params: { breite: 70, hoehe: 70 } },
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    };
+    const m = migrate(v3) as Project;
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
+    const byId = (id: string) => m.modules.find((x) => x.id === id)!.params as Record<string, unknown>;
+
+    // Kein erfundener Ringtyp mehr: die kleinste Normgröße, mit der Polsterung
+    // und Verschluss zusammen funktionieren; alte Maße entfallen.
+    expect(byId('m1')).toEqual({ ringGroesse: '44', ringe: 5, polsterung: 4, befestigung: 'bindeband' });
+    expect(byId('m2')).toEqual({ ringGroesse: '54', ringe: 6, polsterung: 6, befestigung: 'druckknopf' });
+    expect(byId('m3')).toEqual({ ringGroesse: '54', ringe: 7, polsterung: 6, befestigung: 'druckknopf' });
+    expect(byId('m4')).toEqual({ breite: 70, hoehe: 70 });
+
+    // Migriertes Projekt validiert
+    const res = validateProject(m);
+    expect(res.ok).toBe(true);
+
+    // Jedes migrierte Modul konstruiert ohne Fehler (einzeln, damit die Zeile
+    // nicht künstlich überläuft) — Maße kommen jetzt aus Ringgröße und Ringzahl.
+    const only = (id: string): Project => ({ ...m, modules: m.modules.filter((x) => x.id === id) });
+    for (const id of ['m1', 'm2', 'm3']) {
+      const c = construct(only(id));
+      expect(c.metrics.errorCount, `${id} konstruiert fehlerhaft`).toBe(0);
+      expect(c.modules[0]!.parametric.outerHeightMm).toBe(id === 'm1' ? 17 : 21);
     }
   });
 

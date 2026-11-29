@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
 import { relocateInModules } from './fixes';
+import { minimumRingSizeFor } from './parametric';
 import { SCHEMA_VERSION, type Instance, type Project, type ProjectBase, type RowSpec } from './construction';
 import type { ModuleTypeId, Params } from './types';
 
@@ -189,6 +190,32 @@ export function migrate(raw: unknown): unknown {
           side: 'left',
           ...m,
         }))
+      : [];
+    p = { ...p, schemaVersion: SCHEMA_VERSION, modules: mods };
+  }
+  if (version < 4) {
+    // v3 → v4: Der Ringhalter (M09) hatte eine frei einstellbare Breite und
+    // einen erfundenen „Ringtyp“. Jetzt bestimmt die genormte Ringgröße
+    // (ISO 8653) Querschnitt und Ringabstand, die Ringzahl die Länge.
+    // Bestand: Ringzahl, Polsterung und Befestigung bleiben erhalten. Der alte
+    // „Ringtyp" bildete kein genormtes Maß ab und wird nicht übernommen; statt
+    // einer willkürlichen Zuordnung wählt die Migration die KLEINSTE Normgröße,
+    // mit der Polsterung und Verschluss physisch zusammenpassen
+    // (`minimumRingSizeFor` — dieselbe Formel wie die Live-Validierung).
+    // Die alte Breite/Höhe entfällt: beide werden jetzt berechnet.
+    const mods = Array.isArray(p.modules)
+      ? (p.modules as Record<string, unknown>[]).map((m) => {
+          if (m.typeId !== 'M09') return m;
+          const old = (m.params ?? {}) as Record<string, unknown>;
+          const ringe = typeof old.ringe === 'number' ? Math.max(1, Math.round(old.ringe)) : 6;
+          const polsterung =
+            typeof old.polsterung === 'number'
+              ? Math.max(0, Math.min(PRACTICE.ringMaxPaddingMm, Math.round(old.polsterung)))
+              : 6;
+          const befestigung = typeof old.befestigung === 'string' ? old.befestigung : 'druckknopf';
+          const ringGroesse = String(minimumRingSizeFor(polsterung, befestigung).size);
+          return { ...m, params: { ringGroesse, ringe, polsterung, befestigung } };
+        })
       : [];
     p = { ...p, schemaVersion: SCHEMA_VERSION, modules: mods };
   }
@@ -466,7 +493,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
       base: base(240, 200, 32, 16),
       rows: rows('Ringe & Ohrringe', 'Ketten', 'RV & Lasche'),
       modules: [
-        mk('M09', 'r1', { breite: 106, hoehe: 46, ringe: 6, polsterung: 6 }),
+        mk('M09', 'r1', { ringGroesse: '54', ringe: 4, polsterung: 6, befestigung: 'druckknopf' }),
         mk('M10', 'r1', { breite: 106, hoehe: 46, paare: 6, lochAbstand: 12 }, 'right'),
         mk('M11', 'r2', { breite: 206, hoehe: 70, haken: 5 }),
         mk('M03', 'r3', { breite: 150, hoehe: 46, ziptype: 'endlos' }),

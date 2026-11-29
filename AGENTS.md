@@ -19,7 +19,7 @@ cd app
 npm install
 npm run dev                 # http://localhost:5173
 npm run check               # typecheck + lint + 370 Unit-Tests  ← Pflicht vor „fertig“
-PW_NO_SERVER=1 npx playwright test   # 45 Abnahmetests (Dev-Server muss laufen)
+PW_NO_SERVER=1 npx playwright test   # 53 Abnahmetests (Dev-Server muss laufen)
 ```
 
 | Fakt | Wert |
@@ -329,7 +329,7 @@ npx tsc --noEmit                     # 0 Fehler
 npx eslint src                       # 0 Fehler
 npx vitest run                       # 370 Tests, 17 Dateien
 npm run dev &                        # Dev-Server für E2E
-PW_NO_SERVER=1 npx playwright test   # 45 Tests
+PW_NO_SERVER=1 npx playwright test   # 53 Tests
 npm run build                        # Build OK
 ```
 
@@ -349,11 +349,11 @@ Behauptung „sieht gut aus“ überprüfbar bleibt.
 | --- | --- |
 | `tsc --noEmit` | 0 Fehler |
 | `eslint src` | 0 Fehler |
-| `vitest run` | 370 Tests / 17 Dateien |
-| `playwright test` | 45 Tests |
-| `npm run build` | OK, Editor-Chunk ≈ 430 kB |
+| `vitest run` | 490 Tests / 25 Dateien |
+| `playwright test` | 53 Tests |
+| `npm run build` | OK, Editor-Chunk ≈ 397 kB |
 | Vorlagen | je 0 Fehler / 0 Warnungen |
-| Hashes (Referenz) | schmuck `e4396906`, makeup `deb5f0a6`, strick `a3bda729` |
+| Hashes (Referenz) | schmuck `8cc11318`, makeup `16b4a049`, strick `02b4ab9d` |
 
 Wenn ein Test rot ist, ist **der Test nicht das Problem**, bis das Gegenteil
 bewiesen ist. Besonders bei Determinismus- und Vorlagen-Tests: erst die Ursache

@@ -212,12 +212,16 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await expect(paramCard).toContainText(/Funktionale Auslegung/);
     await expect(paramCard).toContainText(/Ringe/);
 
-    const widthInput = page.getByRole('spinbutton', { name: 'Breite', exact: true });
+    // Die Bandlänge ist berechnet und nur lesbar; Eingaben sind Ringgröße,
+    // Ringzahl, Polsterung und Befestigung.
+    const lengthInput = page.getByRole('spinbutton', { name: 'Bandlänge (berechnet)' });
     const ringsInput = page.getByRole('spinbutton', { name: 'Ringe', exact: true });
-    const widthBefore = Number(await widthInput.inputValue());
+    await expect(page.getByRole('combobox', { name: /Ringgröße/ })).toBeVisible();
+    const widthBefore = Number(await lengthInput.inputValue());
     await ringsInput.fill('10');
     await ringsInput.blur();
-    await expect.poll(async () => Number(await widthInput.inputValue())).toBeGreaterThan(widthBefore);
+    // Mehr Ringe → längeres Band (auf die Kanalkapazität begrenzt).
+    await expect.poll(async () => Number(await lengthInput.inputValue())).toBeGreaterThan(widthBefore);
 
     // M17 Sicht-RV-Fach hinzufügen → Klarsicht-Vinyl taucht live in der Materialliste auf
     await page.locator('.lib-item[data-module-id="M17"]').first().click();

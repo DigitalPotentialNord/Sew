@@ -119,9 +119,9 @@ ein Beispiel-PDF in `app/docs-shots/schnittmuster-beispiel.pdf`.
 
 | Vorlage | Grundfläche | Module | Teile | Prüfung | Hash |
 | --- | --- | --- | --- | --- | --- |
-| Schmuck-Organizer | 240 × 200 mm, Bund 32 | 5 | 10 Zuschnittteile | 0 Fehler / 0 Warnungen | `e4396906` |
-| Make-up-Organizer | 280 × 240 mm, Bund 30 | 6 | 13 Zuschnittteile | 0 / 0 | `deb5f0a6` |
-| Stricknadel-Organizer | 240 × 330 mm, Bund 36 | 11 | 21 Zuschnittteile | 0 / 0 | `a3bda729` |
+| Schmuck-Organizer | 240 × 200 mm, Bund 32 | 5 | 11 Zuschnittteile | 0 Fehler / 0 Warnungen | `8cc11318` |
+| Make-up-Organizer | 280 × 240 mm, Bund 30 | 6 | 13 Zuschnittteile | 0 / 0 | `16b4a049` |
+| Stricknadel-Organizer | 240 × 330 mm, Bund 36 | 11 | 21 Zuschnittteile | 0 / 0 | `02b4ab9d` |
 
 Die Hashes sind Golden-Werte: sie ändern sich, wenn sich Geometrie, Praxiswerte
 oder Parameterauswertung ändern. Tests halten Determinismus und

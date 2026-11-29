@@ -600,15 +600,19 @@ Fehler und wird als Golden-Test abgesichert.**
   **Datenmodell-Erweiterung** (`params` als Array), die bewusst nicht im MVP steckt.
 - **Parameter:** `faecher: Array<{breite, hoehe}>`.
 
-### M09 — Ringhalter
+### M09 — Ringband
 
-- **Zweck:** Gepolstertes Band mit Rillen für Ringe.
-- **Warum nicht MVP:** Braucht **Polsterung/Volumen** (Vlieslagen, 3D-Form) und damit eine
-  Materialdimension, die das MVP-Modell nicht hat (nur flächige Teile). Zusätzlich:
-  „definierte Aufnahmekapazität" (Briefing) = Ringzahl pro cm, was eine **empirische** Größe ist,
-  die kalibriert werden muss.
-- **Offene Frage:** Polsterung als eigenes Material mit Dicke → `material-calculation.md` §2
-  „layer thickness" fehlt im MVP. **Bewusst offen gelassen, dokumentiert.**
+- **Zweck:** Gepolstertes Band, auf das Ringe **aufgefädelt** werden.
+- **Konstruktive Ableitung (implementiert):** Die genormte Ringgröße (ISO 8653, DE/EU 44–70)
+  liefert den Innendurchmesser. Daraus folgen getrennt: Ringaußen-Ø = `d + 2×1,5 mm`
+  (Ringprofil), Bandquerschnitt = `√((d − 1,5 mm)² − Dicke²)` mit `Dicke = Polsterung + 2×0,5 mm`,
+  Teilung = Ringaußen-Ø + 2 mm, Länge = `2×Endzone + n×Ringaußen-Ø + (n−1)×2 mm`.
+- **Grenzen:** Bandquerschnitt ≥ 10 mm, sonst passt das Band nicht durch den Ring (`V-M09-04`);
+  Druckknopf braucht ≥ 13,5 mm Bandbreite (9,5-mm-Kappe + 2×2 mm Rand), sonst nur Bindeband
+  (`V-M09-06`); Bandlänge ≤ 220 mm gegen Durchhängen (`V-M09-02`); Ringaußen-Ø ≤ Zeilenhöhe
+  (`V-M09-03`).
+- **Keine freie Breite/Höhe:** beide Maße sind berechnet — Ringgröße, Ringzahl, Polsterung und
+  Verschluss sind die einzigen Eingaben. Freie Zwischengrößen (44,5 / 53,7) gibt es bewusst nicht.
 
 ### M10 — Ohrringhalter
 

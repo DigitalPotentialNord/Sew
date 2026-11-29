@@ -24,7 +24,7 @@ Die Überarbeitung von `M01`–`M16` und die 5 neuen Module `M17`–`M21` wurden
 | Referenz-Typ | Konstruktive Merkmale | Abbildung im System |
 | --- | --- | --- |
 | **Stricknadel-Buch** | Tragegriff oben, Druckknopflasche, Bindebänder, klares Vinyl-RV-Fach mit Stoffblenden, 2–3 gestaffelte Stufenfächer, Nadelkanäle mit Vinyl-Größenetiketten | `M06` (+ `buendel`, `etikett`), `M17`, `M18`, `M19`, `M20` |
-| **Schmuck-Rollen (Denim / Canvas)** | Bindeband-Verschluss, eingesetzte & aufgesetzte RV-Fächer, Ketten-Schlaufen + Auffangtasche, Ringband mit Druckknöpfen oder Bindebändern, Ohrringstreifen mit Druckknöpfen, Schutz-/Trennblatt | `M03` (+ `bauart`, `inhaltTiefe`), `M09` (+ `ringTyp`, `befestigung`), `M10` (+ `ohrringTyp`, `befestigung`), `M11` (+ `halterArt`), `M19`, `M21` |
+| **Schmuck-Rollen (Denim / Canvas)** | Bindeband-Verschluss, eingesetzte & aufgesetzte RV-Fächer, Ketten-Schlaufen + Auffangtasche, Ringband mit Druckknöpfen oder Bindebändern, Ohrringstreifen mit Druckknöpfen, Schutz-/Trennblatt | `M03` (+ `bauart`, `inhaltTiefe`), `M09` (+ `ringGroesse`, `befestigung`), `M10` (+ `ohrringTyp`, `befestigung`), `M11` (+ `halterArt`), `M19`, `M21` |
 | **Aquarell- & Pinselrolle** | Umschlag-Schutzklappe mit Druckknopf, schräg geteilte Pinselfächer, Flaschen-/Tubenschlaufen, 3D-Tiefe für Farbkasten | `M01` (+ `inhaltTiefe`), `M05`, `M08`, `M12` (`V-M12-04`), `M13` |
 | **Kabel- & Technik-Case** | Vollbreites Sicht-/Netz-RV-Fach, breite verriegelte Elastik-Kabelschlaufen, kompakte Aufhängeschlaufe | `M04` (`bandbreite` bis 35 mm, `V-M04-06`), `M17`, `M20` (`griffArt: 'aufhaenger'`) |
 | **Bi-Fold-Etui** | Mittelfalz, zweigeteilte Tasche, Eck-Druckknöpfe, Kollisionsschutz bei gegenüberliegenden Beschlägen | `M02`, `M07`/`M08`/`M19`, `V-G-25` + `M21` |
@@ -43,7 +43,7 @@ Die Überarbeitung von `M01`–`M16` und die 5 neuen Module `M17`–`M21` wurden
 | `M06` | Nadelkanal | `channel` | `buendel` (`paar` / `nadelspiel` / `einzel`) bestimmt Kanalbreite; optional `etikett` erzeugt Vinyl-Streifen | `V-M06-01..03` |
 | `M07` | Klettlasche | `closure` | Reichweite ≥ `spineWidth + 2×Überlappung`; Haftfläche in cm² | `V-M07-01..04` |
 | `M08` | Knopfverschluss | `closure` | Default-`laschenBreite` 26 mm (fehlerfrei zu Ø 18 mm Knopf); max. Breite ≤ `min(60, round(2,6 × Ø))` | `V-M08-05` |
-| `M09` | Ringhalter | `jewelry-ring-bar` | `ringTyp` (`schmal` 9 mm / `standard` 12 mm / `breit` 18 mm Pitch), `befestigung` (`druckknopf` 2×16 mm / `bindeband` 2×14 mm Rand); Höhe strikt 18–48 mm; max. Länge 220 mm | `V-M09-02`, `V-M09-04`, `V-M09-05` |
+| `M09` | Ringband | `jewelry-ring-bar` | genormte Ringgröße (ISO 8653, DE/EU 44–70) bestimmt Innendurchmesser, Ringaußen-Ø (`d + 2×1,5`) und Bandquerschnitt (`√((d − 1,5)² − Dicke²)`, Dicke = Polsterung + 2×0,5); `ringe` 1–16 bestimmt die Länge (`2×Endzone + n×Ringaußen-Ø + (n−1)×2`); `polsterung` 0–12 mm; `befestigung` (`druckknopf` 2×16 mm / `bindeband` 2×14 mm Rand); Breite/Höhe sind **berechnet** | `V-M09-01`, `V-M09-02`, `V-M09-03`, `V-M09-04`, `V-M09-06` |
 | `M10` | Ohrringstreifen | `jewelry-earring-strip` | `ohrringTyp` (`stecker` / `creolen` / `haenger`), `befestigung` (`druckknopf` / `aufgesteppt`); max. Höhe 56 mm (Stecker/Creolen) bzw. 68 mm (Hänger); max. Länge 220 mm | `V-M10-01`, `V-M10-04` |
 | `M11` | Kettenhalter | `jewelry-chain-holder` | `halterArt` (`haken` / `schlaufen`), Randzonen 2×12 mm, Pitch ≥ 18 mm gegen Verwickeln | `V-M11-01` |
 | `M12` | Pinsel-/Stifthalter | `tool-organizer` | Schräge Öffnung erfordert mind. 55 mm Höhe gegen Herauskippen | `V-M12-04` |

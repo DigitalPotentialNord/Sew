@@ -4,7 +4,7 @@
  */
 
 export const PRACTICE = {
-  version: '1.3.0',
+  version: '1.4.0',
   /** Standard-Nahtzugabe beim Anlegen eines Projekts (danach: ProjectSettings). */
   seamAllowanceMm: 10,
   /** Randabstand des Kanals zur Panelkante (Kanalnutzung). */
@@ -41,14 +41,37 @@ export const PRACTICE = {
   maxElasticStretchPct: 38,
   /** Mindest-Stegabstand (Riegelbreite) zwischen benachbarten Elastikschlaufen (mm). */
   minElasticBarTackMm: 4,
-  /** Rand-/Befestigungszone je Seite beim Ringband mit Druckknopf (M09, KAM-Snap 12 mm + Naht). */
+  /** Rand-/Befestigungszone je Seite beim Ringband mit Druckknopf (M09, Snap + Naht). */
   ringSnapEndZoneMm: 16,
   /** Rand-/Befestigungszone je Seite beim Ringband mit Bindeband (M09, Ankerlasche). */
   ringTieEndZoneMm: 14,
-  /** Funktionale Obergrenze der Ringband-Höhe (mm) inkl. gepolsterter Aufnahme. */
-  ringMaxFunctionalHeightMm: 48,
   /** Funktionale Obergrenze der frei überspannten Ringband-Länge (mm) gegen Durchhängen. */
   ringMaxFunctionalWidthMm: 220,
+  /**
+   * Bewegungsfreiheit + Fertigungstoleranz zwischen Bandquerschnitt und
+   * Ringöffnung (M09). Ein Ring muss über das gepolsterte Band gleiten können;
+   * ohne diese Reserve klemmen Ringe mit runden Innenseiten.
+   */
+  ringSlidingClearanceMm: 1.5,
+  /**
+   * Zuschlag je Seite für das reale Ringprofil über dem Innendurchmesser:
+   * Ringschienen sind 1–2,5 mm stark, der Außendurchmesser ist nicht genormt
+   * (ISO 8653 normt nur den Innenumfang). 1,5 mm ist der vorsichtige Mittelwert
+   * für Platzbedarf und Ringabstand — eine Konstruktionsannahme, keine Normgröße.
+   */
+  ringProfileAllowanceMm: 1.5,
+  /** Luft zwischen zwei aufgefädelten Ringen, damit sie sich nicht scheuern. */
+  ringSlotGapMm: 2,
+  /** Mindestbreite des gepolsterten Bands, damit Nähte tragen und das Band flach liegt. */
+  ringMinBandWidthMm: 10,
+  /** Maximal sinnvolle Polsterdicke im Ringband (Volumenvlies). */
+  ringMaxPaddingMm: 12,
+  /** Dicke einer Stofflage (Außenstoff/Futter) für Querschnittsrechnungen. */
+  fabricLayerMm: 0.5,
+  /** Mindestabstand zwischen Druckknopfrand und Bandkante (Ausreißschutz). */
+  snapEdgeMarginMm: 2,
+  /** Real erhältliche Druckknopf-Kappen (KAM-Snaps, Außendurchmesser in mm). */
+  snapCapMm: [9.5, 12] as const,
   /** Randzone je Seite beim abknöpfbaren Ohrringstreifen mit Druckknöpfen (M10). */
   earringSnapEndZoneMm: 11,
   /** Randzone je Seite beim fest aufgesteppten Ohrringstreifen (M10). */

@@ -257,6 +257,44 @@ export function Segmented<T extends string>({
   );
 }
 
+/** Auswahlfeld für lange, normierte Wertelisten (z. B. Ringgrößen 44–70). */
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  help,
+}: {
+  label: string;
+  value: string;
+  options: readonly { readonly value: string; readonly label: string }[];
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  help?: string;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span>{label}</span>
+        {help ? (
+          <span title={help} style={{ display: 'inline-flex', color: 'var(--ink-3)' }}>
+            <Icon name="info" size={11} />
+          </span>
+        ) : null}
+      </label>
+      <select id={id} className="select" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function Switch({
   label,
   checked,

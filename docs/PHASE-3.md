@@ -119,6 +119,32 @@ nur die Hash-Eingabe — die Projektdaten bleiben unverändert interpretierbar.
   gezeichnet, wenn sie in die Modulbreite passen — sonst bleibt nur das
   `aria-label`. Schriftgröße der Einzelteile 7 → 4,5 → 3,6, damit nichts kollidiert.
 
+### 2.6 Ringband-Korrektur M09 (Schema v4, 2026-11-29)
+
+Der Ringhalter hatte zwei erfundene Freiheitsgrade: einen „Ringtyp" (schmal/standard/breit)
+ohne reale Entsprechung und eine frei einstellbare Breite/Höhe, aus der die Bandbreite
+beliebig folgte. Beides ist ersetzt:
+
+- **Ringgröße** ist eine Auswahl aus **ISO 8653 / EN 28653** (DE/EU 44–70, Innenumfang in mm,
+  Innendurchmesser = U/π). 27 ganze Größen, keine Zwischenwerte.
+- **Bandquerschnitt** wird berechnet: Breite = `⌊√((d − 1,5)² − Dicke²)⌋`, Dicke = Polsterung
+  + 2 × 0,5 mm Stofflage. Die Bandbreite ist damit **nicht** die Modulbreite.
+- **Modulfläche** = Bandlänge × Ringaußendurchmesser (`d + 2 × 1,5`); Ringe stehen über das
+  Band hinaus. Beide Maße sind nur lesbar (`derived`).
+- **Zuschnitt** des Schlauchs enthält den vollen Umfang: `2 × (Bandbreite + Dicke) + 2 × NZ`.
+- Neue Regeln: V-M09-01 (Band länger als Kanal), V-M09-02 (Ringzahl > Kapazität),
+  V-M09-03 (Ring-Ø > Zeilenhöhe), V-M09-04 (Polsterung passt nicht durch die Öffnung),
+  V-M09-06 (Band zu schmal für Druckknopf). V-M09-05 ist entfallen.
+
+**Hashes:** `e4396906` / `deb5f0a6` / `a3bda729` → **`8cc11318` / `16b4a049` / `02b4ab9d`**. Grund: `PRACTICE.version` (1.3.0 → 1.4.0) fließt in den
+Hash ein, und die Schmuck-Vorlage hat eine andere Ringband-Geometrie (4 Ringe, Größe 54).
+Make-up und Strick ändern sich nur über die Praxis-Version, ihre Geometrie bleibt gleich.
+
+**Schema v4:** Migration v3→v4 übersetzt vorhandene M09-Module: Ringzahl, Polsterung und
+Befestigung bleiben, die alte Breite/Höhe entfällt, und die Ringgröße wird als **kleinste
+Normgröße** bestimmt, mit der Polsterung und Verschluss physisch zusammenpassen
+(`minimumRingSizeFor`) — eine willkürliche Typ→Größe-Tabelle wäre wieder eine Erfindung.
+
 ---
 
 ## 3. Abweichungen Spezifikation → Implementierung
@@ -163,8 +189,8 @@ app/src/core/     geometry · construction · modules · practice · fixes · ex
 app/src/state/    store.ts (Zustand, Undo 60, Hash-Guard)
 app/src/ui/       App · Canvas · Properties · Warnings · Library · 5 Ansichten · styles.css
 app/src/i18n/     de.ts (alle sichtbaren Strings)
-app/src/_tests/   17 Dateien, 370 Tests
-app/tests/        acceptance.spec.ts, 30 Tests
+app/src/_tests/   25 Dateien, 490 Tests
+app/tests/        acceptance.spec.ts + editor-redesign.spec.ts, 53 Tests
 app/docs-shots/   13 Screenshots des laufenden Editors
 ```
 
