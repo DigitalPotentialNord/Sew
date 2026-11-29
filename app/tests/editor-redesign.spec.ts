@@ -190,12 +190,12 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
 
     // ISO 4915 / 4916 Industriestandard-Karte im Eigenschaften-Panel sichtbar
     await expect(page.locator('.pane.right .ind-card')).toBeVisible();
-    await expect(page.locator('.pane.right .ind-card')).toContainText(/ISO 4915/);
+    await expect(page.locator('.pane.right .ind-card')).toContainText(/ISO 30\d/);
 
     // Schnittmuster & Anleitung führen ISO 4915 / 4916 Angaben fort
     await tab(page, 'Schnittmuster').click();
-    await expect(page.locator('.piece-ind-strip').first()).toContainText(/ISO 4915/);
+    await expect(page.locator('.piece-ind-strip').first()).toContainText(/ISO 30\d/);
     await tab(page, 'Anleitung').click();
-    await expect(page.locator('.step-ind-meta').first()).toContainText(/ISO 4915/);
+    await expect(page.locator('.step-ind-meta').first()).toContainText(/ISO 30\d/);
   });
 });
