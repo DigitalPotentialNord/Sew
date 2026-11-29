@@ -245,8 +245,9 @@ test.describe('4 — Regelwerk und Warnungen', () => {
 
     // Der Fix verändert das Projekt wirklich: die Etui-Breite ist jetzt der Zielwert
     await expect.poll(async () => Number(await flapWidth())).toBe(target);
-    // und das reparierte Finding ist verschwunden
-    await expect(pane.locator('.finding.error').first()).not.toContainText(fixText);
+    // und die reparierten Fehler-Findings sind verschwunden
+    await expect(pane).not.toContainText(fixText);
+    await expect(pane.locator('.finding.error')).toHaveCount(0);
   });
 });
 

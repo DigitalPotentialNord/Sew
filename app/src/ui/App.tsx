@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, createElement, lazy, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 /** Reaktiv: ist die Ansicht aktuell ≤ 1000 px (Tablet/Smartphone)? */
 function useIsMobile(): boolean {
@@ -21,17 +21,34 @@ import { Properties } from './Properties';
 import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
 import { findingKey } from '../core/fixes';
+import { StartScreen } from './StartScreen';
 import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
 
-// Sekundäre Tabs, Starter-Assistent & Hilfe-Dialog werden bei Bedarf geladen — hält den Editor-Start leichtgewichtig.
-const StartScreen = lazy(() => import('./StartScreen').then((m) => ({ default: m.StartScreen })));
+/** Code-gesplitteter Tab mit sofortigem Hintergrund-Preload: hält das Haupt-Bundle schlank, rendert aber ohne Suspense-Flackern synchron. */
+function preloaded<P extends object>(loader: () => Promise<{ default: (props: P) => JSX.Element }>): (props: P) => JSX.Element {
+  let Resolved: ((props: P) => JSX.Element) | null = null;
+  const promise = loader().then((m) => {
+    Resolved = m.default;
+    return m;
+  });
+  const Lazy = lazy(() => promise);
+  return function Preloaded(props: P): JSX.Element {
+    const Comp = (Resolved ?? Lazy) as ComponentType<P>;
+    return createElement(Comp, props);
+  };
+}
+
 const ShortcutsModal = lazy(() => import('./ShortcutsModal'));
-const MaterialsView = lazy(() => import('./MaterialsView').then((m) => ({ default: m.MaterialsView })));
-const PatternView = lazy(() => import('./PatternView').then((m) => ({ default: m.PatternView })));
-const InstructionsView = lazy(() => import('./InstructionsView').then((m) => ({ default: m.InstructionsView })));
-const ProjectView = lazy(() => import('./ProjectView').then((m) => ({ default: m.ProjectView })));
+const MaterialsView = preloaded<Record<string, never>>(() => import('./MaterialsView').then((m) => ({ default: m.MaterialsView })));
+const PatternView = preloaded<{ onPrint: () => void; onPrintInstructions: () => void }>(() =>
+  import('./PatternView').then((m) => ({ default: m.PatternView })),
+);
+const InstructionsView = preloaded<{ onPrint: () => void }>(() =>
+  import('./InstructionsView').then((m) => ({ default: m.InstructionsView })),
+);
+const ProjectView = preloaded<Record<string, never>>(() => import('./ProjectView').then((m) => ({ default: m.ProjectView })));
 
 type View = 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
 
@@ -129,11 +146,7 @@ export function App(): JSX.Element {
       <div className="app">
         <Topbar errors={errors} warns={warns} saved={saved} />
         <Tabbar view={view} setView={setView} errors={errors} warns={warns} modules={project.modules.length} pieces={c.metrics.cutPieceCount} />
-        {startOpen ? (
-          <Suspense fallback={null}>
-            <StartScreen />
-          </Suspense>
-        ) : null}
+        {startOpen ? <StartScreen /> : null}
         {helpOpen ? (
           <Suspense fallback={null}>
             <ShortcutsModal onClose={() => setHelpOpen(false)} />

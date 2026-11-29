@@ -15,6 +15,7 @@ import {
   evaluateAdd,
   evaluateMove,
   evaluateResize,
+  findBestPlacement,
   previewModuleDim,
   resolveDropTarget,
   suggestRepairMove,
@@ -307,11 +308,27 @@ export function Canvas(): JSX.Element {
     const w = toWorld(e.clientX, e.clientY);
     const dim = previewModuleDim(project, raw);
     const resolved = resolveDropTarget(project, c, w.x, w.y, { movingDim: dim, snap: session.snap });
-    addModuleAt(raw, resolved.target);
+    const res = addModuleAt(raw, resolved.target);
+    // Wenn die exakte Zielzeile voll ist, aber anderswo auf dem Etui ein sauberer
+    // freier Platz existiert (z. B. freie Gegenseite), automatisch dorthin setzen.
+    if (!res.id && session.strictPlacement) {
+      const best = findBestPlacement(project, raw, resolved.target.side, undefined, c);
+      if (best.evaluation.allowed) {
+        const placed = addModuleAt(raw, best.target);
+        if (placed.id) {
+          const rowName = project.rows.find((r) => r.id === best.target.rowId)?.name ?? '';
+          const sideName = best.target.side === 'right' ? t('side.right') : t('side.left');
+          toast(t('place.autoFallback', { seite: sideName, zeile: rowName }), 'info');
+        }
+      }
+    }
   };
 
   // Canvas-Hintergrund: Klick hebt Auswahl auf, Leertaste/mittlere Maustaste pannt
   const onBgDown = (e: PointerEvent): void => {
+    if (document.activeElement instanceof HTMLElement && isInteractiveTarget(document.activeElement)) {
+      document.activeElement.blur();
+    }
     if (e.button === 1 || spaceDown) {
       e.currentTarget.setPointerCapture(e.pointerId);
       setPanning({ startX: e.clientX, startY: e.clientY, panX: session.panX, panY: session.panY });
@@ -330,6 +347,9 @@ export function Canvas(): JSX.Element {
   // Modul-Drag (live Placement-Engine + Reflow + strenges Gate)
   const startModDrag = (e: PointerEvent, id: string, origRect: Rect): void => {
     e.stopPropagation();
+    if (document.activeElement instanceof HTMLElement && isInteractiveTarget(document.activeElement)) {
+      document.activeElement.blur();
+    }
     if (spaceDown || e.button !== 0) return;
     if (e.shiftKey) {
       toggleSelect(id);
@@ -888,6 +908,13 @@ export function Canvas(): JSX.Element {
                 onPointerLeave={() => setHovered(null)}
                 onContextMenu={(e) => openCtxMenu(e, m.instanceId)}
                 role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    select([m.instanceId]);
+                  }
+                }}
                 aria-label={`${label}${summaryTxt ? ` ${summaryTxt}` : ''}, ${Math.round(sw)} × ${Math.round(sh)} mm`}
               >
                 <rect

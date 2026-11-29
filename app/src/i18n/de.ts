@@ -912,6 +912,7 @@ export const de = {
   'toast.rowRemoved': 'Zeile entfernt.',
   'toast.selectedAll': '{n} Module ausgewählt.',
   'toast.batchBlocked': 'Verschiebung blockiert: würde neue Konstruktionsfehler erzeugen (strenge Platzierung aktiv).',
+  'place.autoFallback': 'Zielbereich voll — automatisch auf freien Platz ({seite}, {zeile}) gesetzt.',
 } as const;
 
 export type StringKey = keyof typeof de;
