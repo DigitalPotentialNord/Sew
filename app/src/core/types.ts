@@ -352,6 +352,13 @@ export interface ModuleDef {
   readonly derivedHeight?: boolean;
   /** Optional: Breite folgt aus Parameter. */
   readonly derivedWidth?: boolean;
+  /**
+   * Skalierung Griff-mm → Parameter-mm für die Höhenachse (z. B. M07:
+   * Höhe = min(90, laenge/2) → heightScale 2, damit der Griff 1:1 greift).
+   */
+  readonly heightScale?: number;
+  /** Analoge Skalierung für die Breitenachse. */
+  readonly widthScale?: number;
   /** true = Fadenlaufkritisch (Drehung 90°/270° verstößt gegen V-G-11). */
   readonly grainSensitive?: boolean;
   /** Geschätzte gefaltete Auftragsdicke in mm (für Bund-Kapazitätsprüfung V-G-16). */

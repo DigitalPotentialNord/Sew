@@ -51,8 +51,14 @@ export default function FoldedPreview(): JSX.Element {
           ? t('folded.fitsTight')
           : t('folded.fitsOk');
   const showAutoFit = !isEmpty && Math.round(spineWidthMm) < needSpine;
-  const hasSnap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
-  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M16' || m.typeId === 'M17');
+  // Echte Verschlüsse des Projekts — nicht verwandte Modultypen:
+  // M07 = Klettband-Lasche, M19 = Bindeband-Verschluss, M08 = Knopfverschluss,
+  // M03/M17 = Reißverschlussfach/Sicht-RV-Fach, M13 = Abdeckklappe (Oberkante).
+  // M11 (Kettenhalter) und M16 (Scherenhalter) sind KEINE Verschlüsse und zeichnen hier nichts.
+  const hasStrap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M19');
+  const hasSnap = project.modules.some((m) => m.typeId === 'M08');
+  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M17');
+  const hasFlap = project.modules.some((m) => m.typeId === 'M13');
 
   // Front-View SVG proportions (normalize cleanly inside 360 x 260 box)
   const pad = 26;
@@ -129,13 +135,8 @@ export default function FoldedPreview(): JSX.Element {
               />
               {/* Falzlinie */}
               <line x1={x0} y1={y0 + 2} x2={x0} y2={y0 + drawH - 2} stroke="#6a6050" strokeOpacity="0.35" strokeWidth={1} />
-              {/* Optionales Verschluss-Detail */}
-              {hasSnap ? (
-                <g>
-                  <rect x={x0 + drawW - 22} y={y0 + drawH / 2 - 11} width={26} height={22} rx={10} fill={theme.inner} stroke="#7a7060" strokeWidth={1} />
-                  <circle cx={x0 + drawW - 9} cy={y0 + drawH / 2} r={4.2} fill="#b89860" stroke="#6c5730" strokeWidth={0.9} />
-                </g>
-              ) : hasZip ? (
+              {/* Verschluss-Details — je echtem Verschluss-Modul im Projekt */}
+              {hasZip ? (
                 <line
                   x1={x0 + drawW}
                   y1={y0 + drawR}
@@ -145,6 +146,26 @@ export default function FoldedPreview(): JSX.Element {
                   strokeWidth={2.5}
                   strokeDasharray="2 2"
                 />
+              ) : null}
+              {hasFlap ? (
+                <path
+                  d={`M ${x0 + drawW * 0.28} ${y0} H ${x0 + drawW * 0.72} V ${y0 + 15} Q ${x0 + drawW * 0.72} ${y0 + 21} ${x0 + drawW * 0.72 - 6} ${y0 + 21} H ${x0 + drawW * 0.28 + 6} Q ${x0 + drawW * 0.28} ${y0 + 21} ${x0 + drawW * 0.28} ${y0 + 15} Z`}
+                  fill={theme.inner}
+                  stroke="#7a7060"
+                  strokeWidth={1}
+                />
+              ) : null}
+              {hasStrap ? (
+                <g>
+                  <rect x={x0 + drawW - 30} y={y0 + drawH / 2 - 7} width={34} height={14} rx={4} fill={theme.inner} stroke="#7a7060" strokeWidth={1} strokeDasharray="2.5 2" />
+                  <line x1={x0 + drawW - 24} y1={y0 + drawH / 2} x2={x0 + drawW - 2} y2={y0 + drawH / 2} stroke="#8c8170" strokeWidth={1.4} />
+                </g>
+              ) : null}
+              {hasSnap ? (
+                <g>
+                  <rect x={x0 + drawW - 22} y={y0 + drawH / 2 - 11} width={26} height={22} rx={10} fill={theme.inner} stroke="#7a7060" strokeWidth={1} />
+                  <circle cx={x0 + drawW - 9} cy={y0 + drawH / 2} r={4.2} fill="#b89860" stroke="#6c5730" strokeWidth={0.9} />
+                </g>
               ) : null}
               {/* Projektname dezent als Webetikett */}
               <rect x={x0 + 16} y={y0 + drawH - 30} width={Math.min(drawW - 32, 118)} height={18} rx={3} fill={theme.inner} fillOpacity={0.86} stroke="#8c8170" strokeOpacity={0.45} strokeWidth={0.8} />

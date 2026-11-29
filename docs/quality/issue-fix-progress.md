@@ -105,3 +105,32 @@ Druck-Pfad = `totalPages` ist per Test an den Renderer gekoppelt) waren sauber.
 3. Nach Merge: Issues #12–#22 schließen (dann `Fixes` statt `Refs` verwenden).
 4. Gegebenenfalls #13 (cm-Anzeige, vollständig) und #12-Fachentscheidung (Auto-Zeilenumbruch)
    als neue, eigene Issues schneiden.
+
+## Mappe-Audit-Runde (Branch arena/46ebbb2f-sew, unbe reinigte Arbeitsstände)
+
+Kapitel 1–3 + 5 des Audits umgesetzt, Kapitel 4 (Features) bewusst ausgespart:
+
+- **Kap. 1** FoldedPreview: echte Verschlüsse (M03/M07/M08/M13) statt M11/M16.
+- **Kap. 2** Vorlagen belegen beide Innenflächen, Verschlüsse rechts; Doppel-M06 in
+  strick entfernt. 2 Tests verteilungsunabhängig umgeschrieben.
+- **Kap. 3** Hauptteil trägt `spineLines` (Bund-Falz, Cut-Koords) + `placements`
+  (Modul-Aufnähfelder mit Typ-Label); SVG, Druck-Kacheln, PDF und PatternView
+  zeichnen beides; Deckblatt nennt aufgeklapptes Gesamtmaß (`2×Breite+Bund × Höhe`)
+  UND Innenfläche (i18n `print.sizeOpen`/`print.sizeFlap`).
+- **Kap. 5** Canvas: rechter `.atelier-edge`; Resize-Griffe für M07/M08 über
+  `widthFieldKey`/`heightFieldKey` in core/modules.ts (M07 `heightScale: 2`,
+  Feld-`step` statt hartkodiert); genau ein Drop-Toast (Auto-Fallback ohne
+  Doppel-`place.rejected`); `onPointerCancel` räumt Drag/Resize/Pan auf;
+  MultiContextBar + Store-Batch-Hooks (`batchMoveToSide`/`batchSetLocked`/
+  `batchDuplicate`) + Gruppen-Drag; Auswahl-Overlay (`.sel-overlay`) über allen
+  Modulen; Modul-ClipPath; Vorhängeschloss-Icon; Kontextleiste mit Sperrzonen
+  (Dim-Label, Top-HUD, Tools) via `chooseContextBarPlacement(..., obstacles)`;
+  V-G-14 prüft gegen den Zeilenraum (`rowRoom`) statt Panelhöhe.
+- **Favicon-404**: `public/favicon.svg` + `<link rel="icon">` in index.html.
+- **PDF-Robustheit**: `safe(s.subtitle.toUpperCase())` crashte bei `undefined` —
+  jetzt `safe(String(s.subtitle ?? '')).toUpperCase()` (ebenso `step.phase`).
+- Regressionstests: `app/src/_tests/mappe-audit.test.ts` (20 Tests). Fuzz: 115
+  Projekte (leer/Extrem/Zufall/Vorlagen) crashfrei durch construct+SVG+HTML+
+  Kacheln+PDF. Stand: `npm run check` grün (24 Dateien, 466 Tests), build+size OK.
+  Playwright lokal nicht ausführbar (Browser-Download blockiert), Build-Smoke via
+  `vite preview` OK.

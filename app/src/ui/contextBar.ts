@@ -36,7 +36,10 @@ export function chooseContextBarPlacement(
   anchor: PixelRect,
   others: readonly PixelRect[],
   wrapWidth: number,
+  /** Zusätzliche Sperrzonen (z. B. Maß-Label über dem Modul, Top-HUD, Werkzeugleiste). */
+  obstacles: readonly PixelRect[] = [],
 ): ContextBarPlacement {
+  const blockers = [...others, ...obstacles];
   const center = anchor.x + anchor.w / 2;
   const left = Math.max(CONTEXT_BAR_MIN, Math.min(wrapWidth - CONTEXT_BAR_W - CONTEXT_BAR_MIN, center - CONTEXT_BAR_W / 2));
   const aboveTop = anchor.y - CONTEXT_BAR_GAP - CONTEXT_BAR_H;
@@ -50,10 +53,10 @@ export function chooseContextBarPlacement(
   const aboveFits = aboveTop >= CONTEXT_BAR_MIN;
   const aboveBar: PixelRect = { x: left, y: aboveFits ? aboveTop : CONTEXT_BAR_MIN, w: CONTEXT_BAR_W, h: CONTEXT_BAR_H };
   const aboveOverlap =
-    others.reduce((acc, o) => acc + intersectionArea(aboveBar, o), 0) +
+    blockers.reduce((acc, o) => acc + intersectionArea(aboveBar, o), 0) +
     (aboveFits ? 0 : intersectionArea(aboveBar, anchor));
   const belowBar: PixelRect = { x: left, y: belowTop, w: CONTEXT_BAR_W, h: CONTEXT_BAR_H };
-  const belowOverlap = others.reduce((acc, o) => acc + intersectionArea(belowBar, o), 0);
+  const belowOverlap = blockers.reduce((acc, o) => acc + intersectionArea(belowBar, o), 0);
   const candidates = [
     { side: 'above' as const, top: aboveBar.y, overlap: aboveOverlap },
     { side: 'below' as const, top: belowBar.y, overlap: belowOverlap },

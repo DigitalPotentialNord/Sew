@@ -131,8 +131,18 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
       .filter((f) => f.severity === 'error')
       .map((f) => f.ruleId)
       .sort();
-    expect(errIds).toEqual(['V-G-13', 'V-M03-04', 'V-M07-04', 'V-M09-01', 'V-M11-03']);
-    // Erster Error-Fix behebt alle 5 Fehler (acceptance.spec.ts Kontrakt)
+    expect(errIds).toEqual([
+      'V-G-13',
+      'V-G-14',
+      'V-G-14',
+      'V-G-14',
+      'V-G-14',
+      'V-M03-04',
+      'V-M07-04',
+      'V-M09-01',
+      'V-M11-03',
+    ]);
+    // Erster Error-Fix behebt alle 9 Fehler (acceptance.spec.ts Kontrakt)
     const firstRotFix = rotConstruction.findings.find((f) => f.severity === 'error')?.fix;
     expect(firstRotFix).toBeDefined();
     expect(construct(applyFix(rotatedFirst, firstRotFix!)).findings.filter((f) => f.severity === 'error')).toHaveLength(0);
@@ -413,6 +423,8 @@ describe('Real-World Referenz-Szenarien (Stricknadel-Buch, Schmuck-Rolle, Kabel-
       piece: 'Teil',
       count: 'Teile',
       size: 'Maße',
+      sizeOpen: 'Offen',
+      sizeFlap: 'Seite',
       grain: 'Fadenlauf',
       glue: 'kleben',
       warning: 'Testen',

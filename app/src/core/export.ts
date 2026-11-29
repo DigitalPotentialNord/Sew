@@ -75,6 +75,19 @@ function pieceGroup(piece: ComputedPiece, x: number, y: number): string {
       parts.push(`<path d="M${fx},${y + 2} V${y + piece.h - 2}" class="fold" ${STYLE.fold}/>`);
     }
   }
+  // Bund-/Falzlinien des Hauptteils (in Teil-Koordinaten, hier mitversetzt)
+  for (const sx of piece.spineLines ?? []) {
+    parts.push(`<path d="M${x + sx},${y + 2} V${y + piece.h - 2}" class="fold" ${STYLE.fold}/>`);
+  }
+  // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil
+  for (const pl of piece.placements ?? []) {
+    parts.push(
+      `<rect x="${x + pl.rect.x}" y="${y + pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" class="mark" ${STYLE.mark} stroke-dasharray="2 2"/>`,
+    );
+    parts.push(
+      `<text x="${x + pl.rect.x + pl.rect.w / 2}" y="${y + pl.rect.y + pl.rect.h / 2 + 1.6}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="3.2" fill="#555">${escapeHtml(pl.label)}</text>`,
+    );
+  }
   parts.push(
     `<text x="${x + piece.w / 2}" y="${y + piece.h / 2}" class="label" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">${escapeHtml(piece.id)} · ${piece.count}× · ${piece.w}×${piece.h} mm</text>`,
   );
@@ -182,6 +195,10 @@ export interface PrintStrings {
   readonly piece: string;
   readonly count: string;
   readonly size: string;
+  /** „Aufgeschlagen“ — Gesamtmaß inkl. Bund auf dem Deckblatt. */
+  readonly sizeOpen: string;
+  /** „Innenfläche“ — Maß einer einzelnen aufgeklappten Hälfte. */
+  readonly sizeFlap: string;
   readonly grain: string;
   readonly glue: string;
   readonly warning: string;
@@ -223,7 +240,8 @@ export function buildPrintHtml(
     <div class="kicker">${escapeHtml(s.projectLabel)}</div>
     <h1>${escapeHtml(projectName)}</h1>
     <div class="meta">
-      <div><span>${escapeHtml(s.size)}</span><b>${c.flap.w} × ${c.flap.h} mm</b></div>
+      <div><span>${escapeHtml(s.sizeOpen)}</span><b>${c.book.w} × ${c.book.h} mm</b></div>
+      <div><span>${escapeHtml(s.sizeFlap)}</span><b>${c.flap.w} × ${c.flap.h} mm</b></div>
       <div><span>${escapeHtml(s.count)}</span><b>${cut.length} ${escapeHtml(s.piece)}</b></div>
       <div><span>${escapeHtml(s.seamAllowance)}</span><b>${c.pieces[0] ? Math.round((c.pieces[0].w - c.pieces[0].netW) / 2) : 0} mm</b></div>
     </div>
@@ -316,6 +334,14 @@ export function buildPrintHtml(
                 ${hasSA ? `<path d="${roundedRectPath(piece.netRect, netRadius)}" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>` : ''}
                 ${foldLine}
                 ${grainLine}
+                ${(piece.spineLines ?? []).map((sx) => `<path d="M${sx},2 V${piece.h - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`).join('')}
+                ${(piece.placements ?? [])
+                  .map(
+                    (pl) =>
+                      `<rect x="${pl.rect.x}" y="${pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="2 2"/>` +
+                      `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.6}" text-anchor="middle" font-size="3.2" fill="#555">${escapeHtml(pl.label)}</text>`,
+                  )
+                  .join('')}
               </g>
             </svg>
           </div>

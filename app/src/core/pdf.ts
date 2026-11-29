@@ -181,7 +181,7 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
   {
     const p = newPage(doc);
     let y = p.top - mm(18);
-    p.page.drawText(safe(s.subtitle.toUpperCase()), { x: p.left, y, size: 7, color: GREY });
+    p.page.drawText(safe(String(s.subtitle ?? '')).toUpperCase(), { x: p.left, y, size: 7, color: GREY });
     y -= mm(10);
     p.page.drawText(safe(s.title), { x: p.left, y, size: 22, color: INK });
     y -= mm(16);
@@ -191,9 +191,10 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
     p.page.drawText(safe(s.calibrationHint), { x: p.left + mm(54), y: y - mm(11), size: 7.5, color: GREY, maxWidth: mm(95), lineHeight: 10 });
     y -= mm(60);
 
-    // Kopfzahlen
+    // Kopfzahlen — aufgeschlagenes Gesamtmaß inkl. Bund UND einzelne Innenfläche
     const stats = [
-      `${c.flap.w} × ${c.flap.h} mm`,
+      `${c.book.w} × ${c.book.h} mm aufgeschlagen`,
+      `Innenfläche ${c.flap.w} × ${c.flap.h} mm`,
       `${cut.length} ${s.piece}`,
       `${c.materials.length} Materialzeilen`,
     ];
@@ -256,7 +257,7 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
     const lineHeight = 3.6 * PT * bodySize / 9 * 1.02;
     for (const step of s.instructions) {
       const lines = wrapText(safe(`${step.index}.`), mm(10), bodySize);
-      const body = wrapText(safe(`${step.phase.toUpperCase()}  ${step.text}`), mm(150), bodySize);
+      const body = wrapText(safe(`${String(step.phase ?? '').toUpperCase()}  ${step.text ?? ''}`), mm(150), bodySize);
       const needed = Math.max(lines.length, body.length) * lineHeight + mm(3);
       if (y - needed < page.bottom + mm(12)) {
         footer(page, s.footer);
@@ -414,6 +415,26 @@ function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText
     else if (piece.foldEdge === 'bottom') stroke([2, piece.h], [piece.w - 2, piece.h], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
     else if (piece.foldEdge === 'left') stroke([0, 2], [0, piece.h - 2], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
     else if (piece.foldEdge === 'right') stroke([piece.w, 2], [piece.w, piece.h - 2], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
+  }
+
+  // Bund-/Falzlinien des Hauptteils (werden vom Kachel-Clipper mit zugeschnitten)
+  for (const sx of piece.spineLines ?? []) {
+    stroke([sx, 2], [sx, piece.h - 2], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
+  }
+
+  // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil
+  for (const pl of piece.placements ?? []) {
+    const r = pl.rect;
+    const opts: { color: typeof INK; width: number; dash?: number[] } = { color: INK, width: 0.3, dash: [2, 2] };
+    stroke([r.x, r.y], [r.x + r.w, r.y], opts);
+    stroke([r.x + r.w, r.y], [r.x + r.w, r.y + r.h], opts);
+    stroke([r.x + r.w, r.y + r.h], [r.x, r.y + r.h], opts);
+    stroke([r.x, r.y + r.h], [r.x, r.y], opts);
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    if (cx >= win.x + 4 && cx <= win.x + win.w - 4 && cy >= win.y + 3 && cy <= win.y + win.h - 3) {
+      p.page.drawText(safe(pl.label), { x: X(cx) - mm(2), y: Y(cy) - mm(1), size: 3.2, color: GREY });
+    }
   }
 
   // Fadenlauf-Pfeil (längs oder quer)

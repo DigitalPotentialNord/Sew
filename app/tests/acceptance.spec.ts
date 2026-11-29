@@ -420,14 +420,14 @@ test.describe('9 — PDF-Datei und Drehung', () => {
     const box = await shape.boundingBox();
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await expect(mod).toHaveClass(/sel/);
-    // Die sel-box verwendet m.rect.w direkt. Da occupied() bei 90°-Rotation
-    // w/h tauscht, ändert sich m.rect.w (35 → 45) — ein zuverlässiger
-    // Indikator, dass die Rotation stattgefunden hat.
-    const selBox = mod.locator('rect.sel-box');
+    // Die sel-box verwendet m.rect.w direkt (liegt im Auswahl-Overlay über dem
+    // Modul). Da occupied() bei 90°-Rotation w/h tauscht, ändert sich m.rect.w —
+    // ein zuverlässiger Indikator, dass die Rotation stattgefunden hat.
+    const selBox = page.locator('.canvas-svg .sel-overlay rect.sel-box');
     const wBefore = await selBox.getAttribute('width');
     await page.keyboard.press('r');
     await expect
-      .poll(async () => page.locator('.canvas-svg g.mod').last().locator('rect.sel-box').getAttribute('width'))
+      .poll(async () => page.locator('.canvas-svg .sel-overlay rect.sel-box').getAttribute('width'))
       .not.toBe(wBefore);
     await expect(page.locator('.pane.right .finding.error')).toHaveCount(0);
   });
@@ -437,9 +437,9 @@ test.describe('9 — PDF-Datei und Drehung', () => {
     await page.locator('.canvas-svg g.mod').first().click({ force: true });
     await page.keyboard.press('r');
     await page.getByRole('button', { name: /Warnungen/i }).first().click();
-    // V-G-13 (Gesamtüberlauf) + V-M03-04/V-M07-04/V-M09-01/V-M11-03 (Höhen-/Platzfehler
-    // nach der Drehung inkl. strenger Verschluss-Höhenprüfung V-M07-04) = 5.
-    await expect(page.locator('.pane.right .finding.error')).toHaveCount(5);
+    // V-G-13 (Gesamtüberlauf) + 4× V-G-14 (Zeilenraum-Überlauf nach Kap. 5.6) +
+    // V-M03-04/V-M07-04/V-M09-01/V-M11-03 (Höhen-/Platzfehler nach der Drehung) = 9.
+    await expect(page.locator('.pane.right .finding.error')).toHaveCount(9);
     await page.locator('.pane.right .finding.error button').first().click();
     await expect(page.locator('.pane.right .finding.error')).toHaveCount(0);
   });
