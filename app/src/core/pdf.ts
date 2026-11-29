@@ -10,9 +10,9 @@
  * sind echte PDF-Zeichenbefehle aus derselben Konstruktion (tilePiece).
  */
 import { PDFDocument, PageSizes, rgb } from 'pdf-lib';
-import { tilePiece, PAGE } from './export';
+import { buildFabricPlanVisualModel, tilePiece, PAGE } from './export';
 import type { Tile } from './export';
-import type { ComputedPiece, Construction } from './construction';
+import type { ComputedPiece, Construction, FabricPlan, PlacedFabricPiece } from './construction';
 
 const PT = 72 / 25.4; // Punkte je Millimeter
 const mm = (v: number): number => v * PT;
@@ -127,16 +127,20 @@ function footer(page: ReturnType<typeof newPage>, text: string): void {
   page.page.drawText(safe(text), { x: page.left, y: page.bottom + mm(2.5), size: 6, color: GREY });
 }
 
-/** Eine Liste über beliebig viele Seiten, mit Umbruch und Seitenköpfen. */
+/** Eine Liste über beliebig viele Seiten, mit Umbruch, optionalem Kopfbereich und Seitenköpfen. */
 function listPages(
   doc: PDFDocument,
   title: string,
   rows: readonly { left: string; mid: string; right: string }[],
   footerText: string,
+  renderHeaderOnFirstPage?: (p: ReturnType<typeof newPage>, startY: number) => number,
 ): void {
   let p = newPage(doc);
   p.page.drawText(safe(title), { x: p.left, y: p.top - mm(6), size: 14, color: INK });
   let y = p.top - mm(13);
+  if (renderHeaderOnFirstPage) {
+    y = renderHeaderOnFirstPage(p, y);
+  }
   const lineHeight = mm(5.5);
   for (const row of rows) {
     const leftLines = wrapText(row.left, mm(84), 9);
@@ -162,6 +166,191 @@ function listPages(
     y -= needed;
   }
   footer(p, footerText);
+}
+
+export interface PdfProjectedPiece {
+  readonly instanceKey: string;
+  readonly pieceId: string;
+  readonly rotationDeg: number;
+  readonly sourceRectMm: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly pdfRectPt: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly pdfNetRectPt: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly labelText: string;
+}
+
+export interface PdfProjectedPlan {
+  readonly scale: number;
+  readonly framePt: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly usableLeftPt: number;
+  readonly usableRightPt: number;
+  readonly pieces: readonly PdfProjectedPiece[];
+}
+
+/**
+ * Projiziert das zentrale `FabricPlanVisualModel` maßstabsgetreu (isotrope Skalierung)
+ * in einen PDF-Zeichenbereich. Vorschau und PDF nutzen identische Ausgangsgeometrie.
+ */
+export function projectFabricPlanToPdf(
+  plan: FabricPlan,
+  resolvePieceName: (placed: PlacedFabricPiece) => string,
+  originLeftPt: number,
+  originTopPt: number,
+  maxWidthPt: number,
+  maxHeightPt: number,
+): PdfProjectedPlan {
+  const visual = buildFabricPlanVisualModel(plan, resolvePieceName);
+  const totalWidthMm = Math.max(
+    visual.canvasWidthMm,
+    ...visual.pieces.map((vp) => vp.cutRect.x + vp.cutRect.w),
+  );
+  const rawW = mm(Math.max(1, totalWidthMm));
+  const rawH = mm(Math.max(1, visual.canvasHeightMm));
+  const scale = Math.min(maxWidthPt / rawW, maxHeightPt / rawH);
+
+  const frameW = mm(visual.canvasWidthMm) * scale;
+  const frameH = rawH * scale;
+  const frameBottom = originTopPt - frameH;
+
+  const pieces: PdfProjectedPiece[] = visual.pieces.map((vp) => {
+    const r = vp.cutRect;
+    const px = originLeftPt + mm(r.x) * scale;
+    const py = originTopPt - mm(r.y + r.h) * scale;
+    const pw = mm(r.w) * scale;
+    const ph = mm(r.h) * scale;
+    const net = vp.worldNetRect
+      ? {
+          x: originLeftPt + mm(vp.worldNetRect.x) * scale,
+          y: originTopPt - mm(vp.worldNetRect.y + vp.worldNetRect.h) * scale,
+          width: mm(vp.worldNetRect.w) * scale,
+          height: mm(vp.worldNetRect.h) * scale,
+        }
+      : null;
+    return {
+      instanceKey: vp.placed.instanceKey,
+      pieceId: vp.placed.pieceId,
+      rotationDeg: vp.placed.rotationDeg,
+      sourceRectMm: { x: r.x, y: r.y, w: r.w, h: r.h },
+      pdfRectPt: { x: px, y: py, width: pw, height: ph },
+      pdfNetRectPt: net,
+      labelText: vp.label.primaryText,
+    };
+  });
+
+  return {
+    scale,
+    framePt: { x: originLeftPt, y: frameBottom, width: frameW, height: frameH },
+    usableLeftPt: originLeftPt + mm(plan.xMinMm) * scale,
+    usableRightPt: originLeftPt + mm(plan.xMaxMm) * scale,
+    pieces,
+  };
+}
+
+function drawFabricPlanHeader(
+  p: ReturnType<typeof newPage>,
+  startY: number,
+  plan: FabricPlan,
+  pieces: readonly ComputedPiece[],
+): number {
+  if (plan.pieces.length === 0 || plan.usedHeightMm <= 0) return startY;
+
+  const metaLine = `Stoffbreite ${plan.fabricWidthMm} mm (Nutzbreite ${plan.usableWidthMm} mm) | Mindestabstand ${plan.gapMm} mm | Netto ${plan.usedHeightMm} mm (${plan.rawMeters.toFixed(2).replace('.', ',')} m) + ${plan.wastePct}% Reserve = ${plan.meters.toFixed(2).replace('.', ',')} m`;
+  p.page.drawText(safe(metaLine), { x: p.left, y: startY + mm(1.5), size: 7.2, color: GREY });
+
+  const diagramTop = startY - mm(2);
+  const maxBoxHeight = mm(42);
+  const projected = projectFabricPlanToPdf(
+    plan,
+    (pl) => pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId,
+    p.left,
+    diagramTop,
+    p.width,
+    maxBoxHeight,
+  );
+
+  const { framePt } = projected;
+  const SELVEDGE_BG = rgb(0.94, 0.92, 0.89);
+  const SHEET_BG = rgb(0.99, 0.985, 0.97);
+  const PIECE_BG = rgb(0.95, 0.93, 0.89);
+  const WARN_BG = rgb(0.99, 0.91, 0.91);
+
+  p.page.drawRectangle({
+    x: framePt.x,
+    y: framePt.y,
+    width: framePt.width,
+    height: framePt.height,
+    color: SHEET_BG,
+    borderColor: GREY,
+    borderWidth: 0.5,
+  });
+
+  const leftSelvW = Math.max(0, projected.usableLeftPt - framePt.x);
+  if (leftSelvW > 0.2) {
+    p.page.drawRectangle({ x: framePt.x, y: framePt.y, width: leftSelvW, height: framePt.height, color: SELVEDGE_BG });
+    p.page.drawLine({
+      start: { x: projected.usableLeftPt, y: framePt.y },
+      end: { x: projected.usableLeftPt, y: framePt.y + framePt.height },
+      thickness: 0.35,
+      color: GREY,
+      dashArray: [2, 2],
+    });
+  }
+  const rightSelvW = Math.max(0, framePt.x + framePt.width - projected.usableRightPt);
+  if (rightSelvW > 0.2) {
+    p.page.drawRectangle({
+      x: projected.usableRightPt,
+      y: framePt.y,
+      width: rightSelvW,
+      height: framePt.height,
+      color: SELVEDGE_BG,
+    });
+    p.page.drawLine({
+      start: { x: projected.usableRightPt, y: framePt.y },
+      end: { x: projected.usableRightPt, y: framePt.y + framePt.height },
+      thickness: 0.35,
+      color: GREY,
+      dashArray: [2, 2],
+    });
+  }
+
+  projected.pieces.forEach((pp, idx) => {
+    const placed = plan.pieces[idx];
+    const fits = placed?.fitsWidth ?? true;
+    p.page.drawRectangle({
+      x: pp.pdfRectPt.x,
+      y: pp.pdfRectPt.y,
+      width: pp.pdfRectPt.width,
+      height: pp.pdfRectPt.height,
+      color: fits ? PIECE_BG : WARN_BG,
+      borderColor: fits ? INK : rgb(0.7, 0.14, 0.1),
+      borderWidth: 0.55,
+    });
+    if (pp.pdfNetRectPt && pp.pdfNetRectPt.width > 2 && pp.pdfNetRectPt.height > 2) {
+      p.page.drawRectangle({
+        x: pp.pdfNetRectPt.x,
+        y: pp.pdfNetRectPt.y,
+        width: pp.pdfNetRectPt.width,
+        height: pp.pdfNetRectPt.height,
+        borderColor: GREY,
+        borderWidth: 0.3,
+        borderDashArray: [2, 1.5],
+      });
+    }
+    if (pp.pdfRectPt.width >= 14 && pp.pdfRectPt.height >= 7) {
+      const fontSize = Math.min(6.2, Math.max(4.2, Math.min(pp.pdfRectPt.height * 0.38, pp.pdfRectPt.width * 0.16)));
+      const rawTxt = safe(pp.labelText);
+      const maxChars = Math.max(2, Math.floor((pp.pdfRectPt.width - 3) / (fontSize * 0.54)));
+      const txt = rawTxt.length > maxChars ? rawTxt.slice(0, maxChars) : rawTxt;
+      const tw = textWidth(txt, fontSize);
+      p.page.drawText(txt, {
+        x: pp.pdfRectPt.x + Math.max(1.2, (pp.pdfRectPt.width - tw) / 2),
+        y: pp.pdfRectPt.y + Math.max(1.2, (pp.pdfRectPt.height - fontSize) / 2),
+        size: fontSize,
+        color: INK,
+      });
+    }
+  });
+
+  return framePt.y - mm(6);
 }
 
 export interface BuiltPdf {
@@ -231,12 +420,18 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
     right: safe(m.certainty),
   })), s.footer);
 
-  // ── Zuschnitt mit Seitenzuordnung ─────────────────────────────────────────
-  listPages(doc, 'Zuschnitt', s.cutList.map((item) => ({
-    left: safe(item.label),
-    mid: safe(item.size),
-    right: safe(`${item.count} · ${item.tiles}`),
-  })), s.footer);
+  // ── Zuschnitt mit maßstäblichem 2D-Zuschnittplan & Seitenzuordnung ────────
+  listPages(
+    doc,
+    'Zuschnitt',
+    s.cutList.map((item) => ({
+      left: safe(item.label),
+      mid: safe(item.size),
+      right: safe(`${item.count} · ${item.tiles}`),
+    })),
+    s.footer,
+    c.fabricPlan ? (pg, startY) => drawFabricPlanHeader(pg, startY, c.fabricPlan!, c.pieces) : undefined,
+  );
 
   // ── Gekachelte Teile ──────────────────────────────────────────────────────
   for (const piece of cut) {

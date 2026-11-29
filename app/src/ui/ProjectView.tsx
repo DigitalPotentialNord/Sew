@@ -1,7 +1,7 @@
 /** Projektverwaltung: neu, Vorlagen, speichern, öffnen, duplizieren, import, export. */
 import { useEffect, useRef, useState } from 'react';
 import { TEMPLATES } from '../core/project';
-import { LIMITS } from '../core/practice';
+import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { t } from '../i18n/de';
@@ -218,6 +218,16 @@ export function ProjectView(): JSX.Element {
               displayUnit={project.settings.unit}
               slider
               onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: v } }))}
+            />
+            <NumberField
+              label={t('proj.pieceGap')}
+              value={project.settings.pieceGapMm ?? PRACTICE.pieceGapMm}
+              min={LIMITS.pieceGapMm.min}
+              max={LIMITS.pieceGapMm.max}
+              step={1}
+              unit="mm"
+              displayUnit={project.settings.unit}
+              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: v } }))}
             />
           </Panel>
 

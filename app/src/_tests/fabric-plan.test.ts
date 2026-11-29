@@ -79,9 +79,16 @@ describe('Stoffeinkauf — Einlage/Vlies sind schmaler als Meterware (Issue #15)
 
 describe('packFabric — Reihen zählen (#15-Selbstprüfung)', () => {
   it('übergroßes Teil als letztes erzeugt keine Geisterreihe', () => {
+    // In v1.3 lagen Reihen mit 0 mm Abstand direkt aufeinander (50 + 100 = 150 mm).
+    // Seit v1.4 hält packFabric standardmäßig PRACTICE.pieceGapMm (10 mm) physischen
+    // Sicherheitsabstand zwischen Schnittteilbahnen ein (50 + 10 + 100 = 160 mm).
     const plan = packFabric([piece('a', 1300, 50), piece('big', 1500, 100)], 1400, 'fabric');
     expect(plan.rows).toBe(2); // 1 normale Reihe + 1 übergroße — nicht 3
-    expect(plan.usedHeightMm).toBe(150);
+    expect(plan.usedHeightMm).toBe(150 + PRACTICE.pieceGapMm);
+
+    const zeroGapPlan = packFabric([piece('a', 1300, 50), piece('big', 1500, 100)], 1400, 'fabric', { gapMm: 0 });
+    expect(zeroGapPlan.rows).toBe(2);
+    expect(zeroGapPlan.usedHeightMm).toBe(150);
   });
 
   it('platzierte Teile füllen eine Reihe → rows zählt korrekt', () => {

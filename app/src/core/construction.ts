@@ -10,6 +10,13 @@ import { evaluateModuleParametrics } from './parametric';
 import { LIMITS, PRACTICE } from './practice';
 import { findingKey } from './fixes';
 import { computeSpineBulk, evaluateConstruction, type ConstructionEvaluation } from './evaluation';
+import {
+  nestPieces,
+  type FabricPlan,
+  type NestingOptions,
+  type NestingPieceInput,
+  type PlacedFabricPiece,
+} from './nesting';
 import type {
   EdgeAllowances,
   ExtraMaterial,
@@ -67,6 +74,11 @@ export interface ProjectSettings {
   readonly seamAllowanceMm: number;
   readonly fabricWidthMm: number;
   readonly unit: 'mm' | 'cm';
+  /**
+   * Optionaler physischer Mindestabstand zwischen Schnittteilkonturen auf dem Stoff (mm).
+   * Nicht gesetzt -> `PRACTICE.pieceGapMm` (10 mm). Gilt zusätzlich zur Nahtzugabe.
+   */
+  readonly pieceGapMm?: number;
 }
 
 export interface Project {
@@ -158,13 +170,7 @@ export interface MaterialLine {
   readonly sources: readonly string[];
 }
 
-export interface FabricPlan {
-  readonly pieces: readonly { readonly pieceId: string; readonly rect: Rect; readonly count: number }[];
-  readonly rows: number;
-  readonly usedHeightMm: number;
-  readonly meters: number;
-  readonly wastePct: number;
-}
+export type { FabricPlan, PlacedFabricPiece };
 
 export interface Construction {
   readonly projectHash: string;
@@ -177,7 +183,10 @@ export interface Construction {
   readonly modules: readonly PlacedModule[];
   readonly pieces: readonly ComputedPiece[];
   readonly materials: readonly MaterialLine[];
+  /** Zentraler 2D-Zuschnittplan des Hauptstoffs (Single Source of Truth für Vorschau & Export). */
   readonly fabricPlan: FabricPlan | null;
+  /** Zentrale 2D-Zuschnittpläne aller Flächenmaterialien (`fabric`, `lining`, `interfacing`, `batting`, `vinyl`). */
+  readonly fabricPlans: Readonly<Partial<Record<MaterialKind, FabricPlan>>>;
   readonly operations: readonly SewingOperation[];
   readonly findings: readonly Finding[];
   readonly evaluation: ConstructionEvaluation;
@@ -1113,69 +1122,53 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
   return pieces.sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id));
 }
 
-// ─── Materialplanung: Shelf-Packing mit Fadenlauf-Sperre ─────────────────────
+// ─── Materialplanung: Deterministische 2D-Nesting-Engine ─────────────────────
+export function effectivePieceGap(p: Pick<Project, 'settings'>): Mm {
+  const raw = p.settings.pieceGapMm ?? PRACTICE.pieceGapMm;
+  return mm(clamp(raw, LIMITS.pieceGapMm.min, LIMITS.pieceGapMm.max));
+}
+
 export function packFabric(
   pieces: readonly ComputedPiece[],
   fabricWidthMm: number,
   material: MaterialKind,
+  options?: Omit<NestingOptions, 'fabricWidthMm' | 'material'>,
 ): FabricPlan {
-  const items: { pieceId: string; rect: Rect; count: number }[] = [];
-  const relevant = pieces.filter((p) => p.material === material && p.kind === 'cut');
+  const inputs: NestingPieceInput[] = [];
+  pieces.forEach((p, pieceIdx) => {
+    if (p.material !== material || p.kind !== 'cut') return;
+    if (!Number.isFinite(p.w) || !Number.isFinite(p.h) || p.w <= 0 || p.h <= 0 || p.count <= 0) return;
+    inputs.push({
+      id: p.id,
+      nameKey: p.nameKey as NestingPieceInput['nameKey'],
+      w: p.w,
+      h: p.h,
+      netRect: p.netRect,
+      radius: p.radius,
+      count: p.count,
+      material: p.material,
+      grain: p.grain,
+      foldEdge: p.foldEdge,
+      role: p.role,
+      sourceModuleId: p.sourceModuleId,
+      sourcePieceIndex: pieceIdx,
+      spineLines: p.spineLines,
+      placements: p.placements,
+    });
+  });
 
-  // absteigend nach Höhe (deterministisch: Höhe, dann Breite, dann ID)
-  const expanded: { id: string; w: number; h: number }[] = [];
-  for (const p of relevant) {
-    for (let i = 0; i < p.count; i++) expanded.push({ id: p.id, w: p.w, h: p.h });
-  }
-  expanded.sort((a, b) => b.h - a.h || b.w - a.w || a.id.localeCompare(b.id));
-
-  const wastePct = 22;
-  if (expanded.length === 0) {
-    return { pieces: [], rows: 0, usedHeightMm: mm(0), meters: 0, wastePct };
-  }
-  const usableWidth = fabricWidthMm * 0.98;
-  interface Shelf {
-    readonly y: number;
-    readonly h: number;
-    usedW: number;
-  }
-  const shelves: Shelf[] = [];
-  let cursorY = 0;
-
-  for (const e of expanded) {
-    if (e.w > fabricWidthMm) {
-      // Passt nicht in die Stoffbreite → eigene Reihe (V-G-12 meldet), garantiert ohne Überlappung.
-      items.push({ pieceId: e.id, rect: rect(0, cursorY, e.w, e.h), count: 1 });
-      shelves.push({ y: cursorY, h: e.h, usedW: e.w });
-      cursorY += e.h;
-      continue;
-    }
-    // Best-Fit-Decreasing über alle offenen Reihen (Fadenlauf-Sperre: keine Drehung).
-    let bestShelf: Shelf | null = null;
-    let bestRem = Number.POSITIVE_INFINITY;
-    for (const sh of shelves) {
-      if (e.h <= sh.h && sh.usedW + e.w <= usableWidth) {
-        const rem = usableWidth - (sh.usedW + e.w);
-        if (rem < bestRem) {
-          bestRem = rem;
-          bestShelf = sh;
-        }
-      }
-    }
-    if (bestShelf) {
-      items.push({ pieceId: e.id, rect: rect(bestShelf.usedW, bestShelf.y, e.w, e.h), count: 1 });
-      bestShelf.usedW += e.w;
-    } else {
-      const sh: Shelf = { y: cursorY, h: e.h, usedW: e.w };
-      shelves.push(sh);
-      items.push({ pieceId: e.id, rect: rect(0, cursorY, e.w, e.h), count: 1 });
-      cursorY += e.h;
-    }
-  }
-
-  const usedHeight = mm(cursorY);
-  const meters = Math.ceil(((usedHeight * (1 + wastePct / 100)) / 1000) * 100) / 100;
-  return { pieces: items, rows: shelves.length, usedHeightMm: usedHeight, meters, wastePct };
+  return nestPieces(inputs, {
+    material,
+    fabricWidthMm,
+    gapMm: options?.gapMm ?? PRACTICE.pieceGapMm,
+    wastePct: options?.wastePct ?? PRACTICE.fabricWastePct,
+    usableWidthMm: options?.usableWidthMm,
+    selvedgeMarginMm: options?.selvedgeMarginMm,
+    usableRatio: options?.usableRatio,
+    directionalFabric: options?.directionalFabric,
+    overflowPolicy: options?.overflowPolicy ?? 'isolate-row',
+    maxEvaluations: options?.maxEvaluations,
+  });
 }
 
 
@@ -1212,9 +1205,18 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   thread: 'mat.thread',
 };
 
-function buildMaterials(p: Project, pieces: readonly ComputedPiece[]): { materials: MaterialLine[]; fabricPlan: FabricPlan | null } {
+function buildMaterials(
+  p: Project,
+  pieces: readonly ComputedPiece[],
+): {
+  materials: MaterialLine[];
+  fabricPlan: FabricPlan | null;
+  fabricPlans: Partial<Record<MaterialKind, FabricPlan>>;
+} {
   const lines: MaterialLine[] = [];
   const fabricWidth = p.settings.fabricWidthMm;
+  const gapMm = effectivePieceGap(p);
+  const fabricPlans: Partial<Record<MaterialKind, FabricPlan>> = {};
 
   for (const kind of ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const) {
     const relevant = pieces.filter((pc) => pc.material === kind && pc.kind === 'cut');
@@ -1227,7 +1229,8 @@ function buildMaterials(p: Project, pieces: readonly ComputedPiece[]): { materia
         : kind === 'vinyl'
           ? PRACTICE.vinylWidthMm
           : PRACTICE.interfacingWidthMm;
-    const plan = packFabric(pieces, planWidth, kind);
+    const plan = packFabric(pieces, planWidth, kind, { gapMm });
+    fabricPlans[kind] = plan;
     const areaMm2 = relevant.reduce((acc, pc) => acc + pc.w * pc.h * pc.count, 0);
     const spec =
       kind === 'fabric'
@@ -1370,7 +1373,7 @@ function buildMaterials(p: Project, pieces: readonly ComputedPiece[]): { materia
     });
   }
 
-  const fabricPlan = packFabric(pieces, fabricWidth, 'fabric');
+  const fabricPlan = fabricPlans.fabric ?? packFabric(pieces, fabricWidth, 'fabric', { gapMm });
   // Mengen von 0 sind keine Materialzeile, sondern Rauschen: eine Zeile ohne
   // Verbrauch würde im Zuschnitt eine Kaufentscheidung vortäuschen.
   const used = lines.filter((l) => l.amount > 0);
@@ -1390,7 +1393,11 @@ function buildMaterials(p: Project, pieces: readonly ComputedPiece[]): { materia
     }
     return { ...l, display: formatAmount(l.amount, l.unit) };
   });
-  return { materials: withDisplay.sort((a, b) => a.kind.localeCompare(b.kind) || a.spec.localeCompare(b.spec)), fabricPlan };
+  return {
+    materials: withDisplay.sort((a, b) => a.kind.localeCompare(b.kind) || a.spec.localeCompare(b.spec)),
+    fabricPlan,
+    fabricPlans,
+  };
 }
 
 // ─── Nähoperationen: DAG + deterministische topologische Sortierung ──────────
@@ -1526,7 +1533,7 @@ function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOp
 export function construct(p: Project): Construction {
   const { rows, modules, findings: layoutFindings } = layout(p);
   const pieces = buildPieces(p, modules);
-  const { materials, fabricPlan } = buildMaterials(p, pieces);
+  const { materials, fabricPlan, fabricPlans } = buildMaterials(p, pieces);
   const operations = buildOperations(p, pieces);
 
   const findings: Finding[] = [...layoutFindings];
@@ -1534,16 +1541,21 @@ export function construct(p: Project): Construction {
   // Stoff-, Futter- und Einlagenbreite + Wendbarkeit gegen Schnittteile prüfen
   for (const pc of pieces) {
     if (pc.kind !== 'cut') continue;
-    // V-G-12: Außenstoff- oder Futterteil breiter als eingestellte Stoffbreite
-    if ((pc.material === 'fabric' || pc.material === 'lining') && pc.w > p.settings.fabricWidthMm) {
-      findings.push({
-        ruleId: 'V-G-12',
-        severity: 'warn',
-        subject: { kind: 'project' },
-        values: { teil: pc.nameKey, breite: Math.round(pc.w), stoff: p.settings.fabricWidthMm },
-        fix: { kind: 'setFabricWidth', toMm: Math.round(pc.w + 40) },
-        dismissible: true,
-      });
+    // V-G-12: Außenstoff- oder Futterteil passt nicht in die nutzbare Stoffbreite
+    if (pc.material === 'fabric' || pc.material === 'lining') {
+      const matPlan = fabricPlans[pc.material];
+      const exceedsUsable = matPlan ? matPlan.oversizedPieceIds.includes(pc.id) : pc.w > p.settings.fabricWidthMm;
+      if (exceedsUsable) {
+        const minFabricWidth = Math.ceil(pc.w / PRACTICE.usableFabricRatio) + 20;
+        findings.push({
+          ruleId: 'V-G-12',
+          severity: 'warn',
+          subject: { kind: 'project' },
+          values: { teil: pc.nameKey, breite: Math.round(pc.w), stoff: p.settings.fabricWidthMm },
+          fix: { kind: 'setFabricWidth', toMm: Math.max(Math.round(pc.w + 40), minFabricWidth) },
+          dismissible: true,
+        });
+      }
     }
     // V-G-20: Einlage oder Vlies breiter als typische Rollenbreite (900 mm)
     if ((pc.material === 'interfacing' || pc.material === 'batting') && pc.w > PRACTICE.interfacingWidthMm) {
@@ -1687,6 +1699,7 @@ export function construct(p: Project): Construction {
     pieces,
     materials,
     fabricPlan,
+    fabricPlans,
     operations,
     findings: sorted,
     evaluation,

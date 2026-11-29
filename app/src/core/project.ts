@@ -55,6 +55,7 @@ export const projectSchema = z.object({
     seamAllowanceMm: z.number().int().min(4).max(20),
     fabricWidthMm: z.number().int().min(LIMITS.fabricWidthMm.min).max(LIMITS.fabricWidthMm.max),
     unit: z.union([z.literal('mm'), z.literal('cm')]),
+    pieceGapMm: z.number().int().min(LIMITS.pieceGapMm.min).max(LIMITS.pieceGapMm.max).optional(),
   }),
 });
 

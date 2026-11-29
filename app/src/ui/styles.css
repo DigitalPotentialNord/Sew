@@ -2219,6 +2219,175 @@ table.data tbody tr:hover { background: var(--surface-2); }
   line-height: 1.35;
 }
 
+/* ── 2D-Zuschnittplan (Single Source of Truth Vorschau) ────────────────────── */
+.fabric-plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+}
+.fabric-plan-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  max-width: 100%;
+}
+.fabric-plan-toolbar .seg {
+  width: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.fabric-plan-toolbar .seg button {
+  flex: 0 0 auto;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 10px;
+}
+.fabric-plan-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.fabric-plan-kpis strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.fabric-plan-alert {
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+.fabric-plan-svg-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  padding: 8px;
+}
+.fabric-plan {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 460px;
+  height: auto;
+}
+.fabric-plan__sheet {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+.fabric-plan__selvedge {
+  fill: var(--surface-3, rgba(0, 0, 0, 0.05));
+}
+.fabric-plan__usable-bound {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+.fabric-plan__dim-line {
+  stroke: var(--ink-3);
+  stroke-width: 0.9;
+}
+.fabric-plan__dim-text {
+  fill: var(--ink-2);
+  font-family: inherit;
+}
+.fabric-plan__piece {
+  fill: #f6f1e7;
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+.fabric-plan__piece-group--panel .fabric-plan__piece {
+  fill: #ebe2d2;
+}
+.fabric-plan__piece-group--oversize .fabric-plan__piece {
+  fill: var(--error-soft, #fde8e8);
+  stroke: var(--error);
+}
+.fabric-plan__sew {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 0.85;
+  stroke-dasharray: 5 3;
+}
+.fabric-plan__fold {
+  stroke: var(--accent-deep, #2d6e5f);
+  stroke-width: 1.2;
+  stroke-dasharray: 7 3 2 3;
+}
+.fabric-plan__grain line,
+.fabric-plan__grain polyline {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 0.95;
+}
+.fabric-plan__label-primary {
+  fill: var(--ink);
+  font-weight: 600;
+  pointer-events: none;
+}
+.fabric-plan__label-secondary {
+  fill: var(--ink-2);
+  pointer-events: none;
+}
+.fabric-plan-legend-wrap {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.fabric-plan-legend-wrap summary {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+  color: var(--ink);
+  padding: 2px 0;
+}
+.fabric-plan-legend {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 4px 14px;
+}
+.fabric-plan-legend__item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.fabric-plan-legend__num {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+}
+.fabric-plan-legend__name {
+  flex: 1;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fabric-plan-legend__meta {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+
 
 
 

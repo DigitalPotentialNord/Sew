@@ -7,6 +7,7 @@ import type { ComputedPiece } from '../core/construction';
 import { useStore } from '../state/store';
 import { fmtMm, t } from '../i18n/de';
 import { Icon } from './icons';
+import { FabricPlanDiagram } from './FabricPlanDiagram';
 import { QualityBadge } from './QualityCard';
 import { Button, Panel, Switch } from './parts/primitives';
 
@@ -479,6 +480,20 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
             </div>
           );
         })() : null}
+
+        {c.fabricPlan && c.fabricPlan.pieces.length > 0 ? (
+          <Panel title={t('mat.tab.plan')}>
+            <FabricPlanDiagram
+              plan={c.fabricPlan}
+              allPlans={c.fabricPlans}
+              pieces={c.pieces}
+              unit={unit}
+              seamAllowanceMm={project.settings.seamAllowanceMm}
+              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }))}
+              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }))}
+            />
+          </Panel>
+        ) : null}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
           <Button variant="outline" icon="printer" onClick={onPrintInstructions}>
