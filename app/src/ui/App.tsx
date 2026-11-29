@@ -586,6 +586,8 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     piece: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
     count: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
     size: 'Maße',
+    sizeOpen: t('print.sizeOpen'),
+    sizeFlap: t('print.sizeFlap'),
     grain: 'Fadenlauf',
     glue: 'kleben',
     warning: 'Vor dem Zuschnitt: erst maßhaltig drucken, dann testen.',
@@ -593,7 +595,7 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     materialExact: t('mat.tab.exact'),
     materialEstimated: t('mat.tab.estimated'),
     footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash} · ${new Date().toLocaleDateString('de-DE')}`,
-    legend: 'Schnittlinie durchgezogen · Nählinie gestrichelt · Fadenlauf mit Pfeil · Knipse kurz.',
+    legend: 'Schnittlinie durchgezogen · Nählinie gestrichelt · Bund/Falz strichpunktiert · Modul-Aufnähfelder punktiert · Fadenlauf mit Pfeil.',
   };
 
   const materialLines = c.materials.map((m) => ({

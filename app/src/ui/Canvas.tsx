@@ -12,7 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useStore } from '../state/store';
 import { isFreePositioned } from '../core/construction';
 import { industrialSpec } from '../core/industrial';
-import { moduleDef } from '../core/modules';
+import { heightFieldKey, moduleDef, widthFieldKey } from '../core/modules';
 import {
   evaluateAddFree,
   evaluateMoveFree,
@@ -47,6 +47,8 @@ interface CtxMenuState {
 
 const HANDLE = 8;
 
+// widthFieldKey/heightFieldKey kommen aus core/modules.ts (dort getestet).
+
 interface ActiveDrag {
   readonly id: string;
   readonly startX: number;
@@ -74,6 +76,10 @@ interface ActiveResize {
   readonly key: string;
   readonly min: number;
   readonly max: number;
+  /** Schrittweite des Feldes (z. B. 5 mm bei M07.laenge) — nie hartkodiert. */
+  readonly step: number;
+  /** Skalierung Maus-mm → Parameter-mm (M07-Höhe = laenge/2 → scale 2). */
+  readonly scale: number;
   readonly startClient: number;
   readonly startVal: number;
   readonly currentVal: number;
@@ -267,6 +273,29 @@ export function Canvas(): JSX.Element {
       allowSwap: false,
     });
     const evaluation = evaluateAddFree(project, typeId, resolved.target, undefined, c);
+    // Streng blockiertes Ziel: die Ghost-Vorschau zeigt direkt das Fallback-Ziel,
+    // das beim Drop tatsächlich greift — nicht ein „blocked“-Rechteck an der Maus.
+    if (session.strictPlacement && !evaluation.allowed) {
+      const best = findBestFreePlacement(project, typeId, resolved.target.side, undefined, c);
+      if (best.evaluation.allowed) {
+        const origin = best.target.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+        setLibDrag({
+          typeId,
+          resolved: {
+            target: best.target,
+            worldX: origin + best.target.xMm,
+            worldY: best.target.yMm,
+            spineZone: false,
+            guides: [],
+            snappedX: true,
+            snappedY: true,
+          },
+          evaluation: best.evaluation,
+        });
+        setGuides([]);
+        return;
+      }
+    }
     setLibDrag({ typeId, resolved, evaluation });
     if (session.snap) {
       setGuides(resolved.guides.map((g) => ({ axis: g.axis, at: g.pos })));
@@ -301,8 +330,9 @@ export function Canvas(): JSX.Element {
       allowSwap: false,
     });
     const ev = evaluateAddFree(project, raw, resolved.target, undefined, c);
-    // Wenn die genaue Zielposition blockiert ist (z. B. Überlappung), ohne vorherigen Fehler-Toast automatisch nächsten freien 2D-Platz wählen.
     if (session.strictPlacement && !ev.allowed) {
+      // Blockiertes Ziel: automatisch nächsten freien 2D-Platz wählen — mit
+      // GENAU EINEM Info-Toast (kein zusätzlicher place.rejected mehr).
       const best = findBestFreePlacement(project, raw, resolved.target.side, undefined, c);
       if (best.evaluation.allowed) {
         const placed = addModuleFree(raw, best.target);
@@ -312,6 +342,10 @@ export function Canvas(): JSX.Element {
           return;
         }
       }
+      // Kein gültiger Fallback möglich: einmalig und ehrlich blockiert melden.
+      const reason = t(ev.reasonKey, ev.reasonValues);
+      toast(t('place.rejected', { grund: reason }), 'error');
+      return;
     }
     addModuleFree(raw, resolved.target);
   };
@@ -407,6 +441,22 @@ export function Canvas(): JSX.Element {
     setDrag(null);
     setGuides([]);
     if (!moved || !resolved) return;
+    // Mehrfachauswahl: alle selektierten Module um denselben Versatz mitbewegen
+    // (gleiche Seite wie das gezogene Modul → Delta; Seitenwechsel → nur das eine).
+    const sel = session.selection;
+    if (sel.length > 1 && sel.includes(id)) {
+      const inst = project.modules.find((m) => m.id === id);
+      const cur = c.modules.find((m) => m.instanceId === id);
+      if (inst && cur && resolved.target.side === inst.side) {
+        const origin = inst.side === 'right' ? rightOrigin : 0;
+        const dx = resolved.target.xMm - Math.round(cur.rect.x - origin);
+        const dy = resolved.target.yMm - Math.round(cur.rect.y);
+        if (dx !== 0 || dy !== 0) {
+          nudgeFree(sel, dx, dy);
+          return;
+        }
+      }
+    }
     // EIN atomarer Undo-Schritt mit strenger 2D-Prüfung!
     moveFree(id, resolved.target);
   };
@@ -423,7 +473,7 @@ export function Canvas(): JSX.Element {
     const def = moduleDef(inst.typeId);
     const swapped = inst.rotation % 180 === 90;
     const wantW = swapped ? axis === 'h' : axis === 'w';
-    const key = wantW ? 'breite' : def.fields.find((f) => f.key === 'hoehe' || f.key === 'laenge')?.key;
+    const key = wantW ? widthFieldKey(def) : heightFieldKey(def);
     if (!key) return;
     const field = def.fields.find((f) => f.key === key);
     if (!field || field.derived || field.min === undefined || field.max === undefined) return;
@@ -437,6 +487,9 @@ export function Canvas(): JSX.Element {
       key,
       min: field.min,
       max: field.max,
+      step: Math.max(1, field.step ?? 1),
+      // M07: Höhe = min(90, laenge/2) — der Höhen-Griff muss laenge 2:1 ändern
+      scale: (wantW ? (def.widthScale ?? 1) : (def.heightScale ?? 1)),
       startClient: axis === 'w' ? e.clientX : e.clientY,
       startVal,
       currentVal: startVal,
@@ -448,8 +501,9 @@ export function Canvas(): JSX.Element {
   const moveResize = (e: PointerEvent): void => {
     if (!resize) return;
     const delta = ((resize.axis === 'w' ? e.clientX : e.clientY) - resize.startClient) / session.zoom;
-    const raw = resize.startVal + delta;
-    const stepped = session.snap ? Math.round(raw / 2) * 2 : Math.round(raw);
+    const raw = resize.startVal + delta * resize.scale;
+    // Schrittweite kommt aus dem Feld (z. B. step 5 bei M07.laenge), nie hartkodiert
+    const stepped = Math.round(raw / resize.step) * resize.step;
     const clampedVal = clamp(stepped, resize.min, resize.max);
     if (clampedVal === resize.currentVal) return;
     const nextParams: Params = { ...resize.params, [resize.key]: clampedVal };
@@ -469,6 +523,14 @@ export function Canvas(): JSX.Element {
     }
     commitParams(id, params);
   };
+
+  // Pointer-Cancel (Touch-Abbruch, Browser-Geste, LostPointerCapture): sauber
+  // aufräumen OHNE zu committen — sonst landet ein halb gezogener Stand im Undo.
+  const cancelModDrag = (): void => {
+    setDrag(null);
+    setGuides([]);
+  };
+  const cancelResize = (): void => setResize(null);
 
   // Aktive Live-Evaluation (entweder Modul-Drag oder Bibliothek-Drag)
   const activeEval: PlacementEvaluation | null = drag?.moved ? drag.evaluation : (libDrag?.evaluation ?? null);
@@ -610,6 +672,7 @@ export function Canvas(): JSX.Element {
         onPointerDown={onBgDown}
         onPointerMove={onBgMove}
         onPointerUp={onBgUp}
+        onPointerCancel={() => setPanning(null)}
         onContextMenu={(e) => openCtxMenu(e, null)}
         role="img"
         aria-label={`${t('design.openBook')}: ${project.name}, ${flapW} × ${flapH} mm`}
@@ -665,6 +728,15 @@ export function Canvas(): JSX.Element {
           <path d={rightPath} fill="url(#linen-right)" className="flap-surface" />
           <rect
             x={0}
+            y={0}
+            width={flapW}
+            height={flapH}
+            rx={project.base.cornerRadiusMm}
+            className="atelier-edge"
+            pointerEvents="none"
+          />
+          <rect
+            x={rightOrigin}
             y={0}
             width={flapW}
             height={flapH}
@@ -904,9 +976,6 @@ export function Canvas(): JSX.Element {
             const innerH = swapped ? sw : sh;
             const innerTx = (sw - innerW) / 2;
             const innerTy = (sh - innerH) / 2;
-            const canResizeW = !m.locked && (swapped ? !def.derivedHeight : !def.derivedWidth) && def.fields.some((f) => f.key === (swapped ? 'hoehe' : 'breite'));
-            const canResizeH =
-              !m.locked && (swapped ? !def.derivedWidth : !def.derivedHeight) && def.fields.some((f) => f.key === (swapped ? 'breite' : 'hoehe') || f.key === 'laenge');
             const instObj = project.modules.find((x) => x.id === m.instanceId);
             const summaryTxt = instObj ? def.summary(instObj.params) : '';
             const label = t(def.nameKey);
@@ -933,6 +1002,7 @@ export function Canvas(): JSX.Element {
                 onPointerDown={(e) => startModDrag(e, m.instanceId, m.rect)}
                 onPointerMove={(e) => moveModDrag(e, m.rect)}
                 onPointerUp={endModDrag}
+                onPointerCancel={cancelModDrag}
                 onPointerEnter={() => setHovered(m.instanceId)}
                 onPointerLeave={() => setHovered(null)}
                 onContextMenu={(e) => openCtxMenu(e, m.instanceId)}
@@ -971,9 +1041,18 @@ export function Canvas(): JSX.Element {
                 {overflows ? (
                   <rect x={0} y={0} width={sw} height={sh} rx={2.5} fill="url(#hazard-stripe)" pointerEvents="none" />
                 ) : null}
-                <g transform={`rotate(${rot} ${sw / 2} ${sh / 2}) translate(${innerTx} ${innerTy})`}>
-                  <Prims prims={m.prims} />
-                  <ReinforcementMarks marks={reinfMarks} />
+                {/* Modul-Inhalte werden auf die Modulbox geclippt — interne Texte
+                    laufen nie über die Nahtkante hinaus */}
+                <defs>
+                  <clipPath id={`modclip-${m.instanceId}`}>
+                    <rect x={0} y={0} width={sw} height={sh} rx={2.5} />
+                  </clipPath>
+                </defs>
+                <g clipPath={`url(#modclip-${m.instanceId})`}>
+                  <g transform={`rotate(${rot} ${sw / 2} ${sh / 2}) translate(${innerTx} ${innerTy})`}>
+                    <Prims prims={m.prims} />
+                    <ReinforcementMarks marks={reinfMarks} />
+                  </g>
                 </g>
 
                 {/* Status-Indikator bei aktivem Fehler/Hinweis direkt am Modul */}
@@ -987,16 +1066,12 @@ export function Canvas(): JSX.Element {
                   />
                 ) : null}
 
-                {/* Schloss-Markierung bei gesperrten Modulen */}
+                {/* Schloss-Markierung bei gesperrten Modulen — echtes Vorhängeschloss statt Punkt */}
                 {m.locked ? (
-                  <text
-                    x={4}
-                    y={9 / Math.min(1.5, Math.max(0.7, session.zoom))}
-                    className="mod-lock-tag"
-                    style={{ fontSize: 7.5 / Math.min(1.5, Math.max(0.7, session.zoom)) }}
-                  >
-                    ●
-                  </text>
+                  <g className="mod-lock-tag" transform={`translate(3.5, 3.5) scale(${1 / Math.min(1.5, Math.max(0.7, session.zoom))})`}>
+                    <rect x={0} y={3.2} width={6.5} height={5} rx={1} />
+                    <path d="M1.6,3.2 V2.1 a1.65,1.65 0 0 1 3.3,0 V3.2" fill="none" stroke="var(--ink-3)" strokeWidth={0.9} />
+                  </g>
                 ) : null}
 
                 {/* Ruhiges Modul-Label — nur bei Auswahl/Hover und wenn genug Platz */}
@@ -1012,47 +1087,78 @@ export function Canvas(): JSX.Element {
                   </text>
                 ) : null}
 
-                {/* Auswahlrahmen + Größen-Griffe */}
-                {sel && !isDragging ? (
-                  <>
-                    <rect x={-1 / session.zoom} y={-1 / session.zoom} width={sw + 2 / session.zoom} height={sh + 2 / session.zoom} rx={3} className="sel-box" vectorEffect="non-scaling-stroke" />
-                    {canResizeW ? (
-                      <rect
-                        x={sw - HANDLE / 2 / session.zoom}
-                        y={sh / 2 - HANDLE / 2 / session.zoom}
-                        width={HANDLE / session.zoom}
-                        height={HANDLE / session.zoom}
-                        rx={2 / session.zoom}
-                        className="scale-handle"
-                        vectorEffect="non-scaling-stroke"
-                        onPointerDown={(e) => startResize(e, m.instanceId, 'w')}
-                        onPointerMove={moveResize}
-                        onPointerUp={endResize}
-                      />
-                    ) : null}
-                    {canResizeH ? (
-                      <rect
-                        x={sw / 2 - HANDLE / 2 / session.zoom}
-                        y={sh - HANDLE / 2 / session.zoom}
-                        width={HANDLE / session.zoom}
-                        height={HANDLE / session.zoom}
-                        rx={2 / session.zoom}
-                        className="scale-handle scale-handle-h"
-                        vectorEffect="non-scaling-stroke"
-                        onPointerDown={(e) => startResize(e, m.instanceId, 'h')}
-                        onPointerMove={moveResize}
-                        onPointerUp={endResize}
-                      />
-                    ) : null}
-                    {/* Auswahl-Maß + NZ-Hinweis direkt am Modul */}
-                    <text x={sw / 2} y={-(ea.top + 4 / session.zoom)} textAnchor="middle" className="dim-text" style={{ fontSize: 10 / session.zoom }}>
-                      {fmtMm(sw, project.settings.unit)} × {fmtMm(sh, project.settings.unit)}
-                    </text>
-                  </>
-                ) : null}
               </g>
             );
           })}
+
+          {/* Auswahl-Overlay: rendert ÜBER allen Modulen, damit sel-box, Griffe
+              und Maß-Label nie von später gezeichneten Nachbarn verdeckt werden. */}
+          {c.modules
+            .filter((m) => session.selection.includes(m.instanceId) && !(drag?.id === m.instanceId && drag.moved))
+            .map((m) => {
+              const def = moduleDef(m.typeId);
+              const swapped = m.rotation % 180 === 90;
+              const activeRect = resize?.id === m.instanceId && resize.evaluation.projectedRect ? resize.evaluation.projectedRect : m.rect;
+              const reflow = reflowOffsets.get(m.instanceId);
+              const tx = activeRect.x + (reflow?.dx ?? 0);
+              const ty = activeRect.y + (reflow?.dy ?? 0);
+              const sw = activeRect.w;
+              const sh = activeRect.h;
+              const canResizeW =
+                !m.locked && (swapped ? !def.derivedHeight : !def.derivedWidth) && (swapped ? heightFieldKey(def) : widthFieldKey(def)) !== undefined;
+              const canResizeH =
+                !m.locked && (swapped ? !def.derivedWidth : !def.derivedHeight) && (swapped ? widthFieldKey(def) : heightFieldKey(def)) !== undefined;
+              const ea = m.edgeAllowances;
+              return (
+                <g key={m.instanceId} className="sel-overlay" transform={`translate(${tx}, ${ty})`} pointerEvents="none">
+                  <rect
+                    x={-1 / session.zoom}
+                    y={-1 / session.zoom}
+                    width={sw + 2 / session.zoom}
+                    height={sh + 2 / session.zoom}
+                    rx={3}
+                    className="sel-box"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  {canResizeW ? (
+                    <rect
+                      x={sw - HANDLE / 2 / session.zoom}
+                      y={sh / 2 - HANDLE / 2 / session.zoom}
+                      width={HANDLE / session.zoom}
+                      height={HANDLE / session.zoom}
+                      rx={2 / session.zoom}
+                      className="scale-handle"
+                      vectorEffect="non-scaling-stroke"
+                      pointerEvents="all"
+                      onPointerDown={(e) => startResize(e, m.instanceId, 'w')}
+                      onPointerMove={moveResize}
+                      onPointerUp={endResize}
+                      onPointerCancel={cancelResize}
+                    />
+                  ) : null}
+                  {canResizeH ? (
+                    <rect
+                      x={sw / 2 - HANDLE / 2 / session.zoom}
+                      y={sh - HANDLE / 2 / session.zoom}
+                      width={HANDLE / session.zoom}
+                      height={HANDLE / session.zoom}
+                      rx={2 / session.zoom}
+                      className="scale-handle scale-handle-h"
+                      vectorEffect="non-scaling-stroke"
+                      pointerEvents="all"
+                      onPointerDown={(e) => startResize(e, m.instanceId, 'h')}
+                      onPointerMove={moveResize}
+                      onPointerUp={endResize}
+                      onPointerCancel={cancelResize}
+                    />
+                  ) : null}
+                  {/* Auswahl-Maß + NZ-Hinweis direkt am Modul */}
+                  <text x={sw / 2} y={-(ea.top + 4 / session.zoom)} textAnchor="middle" className="dim-text" style={{ fontSize: 10 / session.zoom }}>
+                    {fmtMm(sw, project.settings.unit)} × {fmtMm(sh, project.settings.unit)}
+                  </text>
+                </g>
+              );
+            })}
 
           {/* Magnetische Hilfslinien (mit Art-Kodierung für Kante, Mitte, NZ-Puffer, Falz) */}
           {(activeGuides.length > 0 ? activeGuides : session.guides.map((g) => ({ axis: g.axis, pos: g.at, kind: 'module' as const }))).map((g, i) =>
@@ -1270,6 +1376,7 @@ export function Canvas(): JSX.Element {
           panX={session.panX}
           panY={session.panY}
           canvasW={size.w}
+          canvasH={size.h}
           onRotate={() => rotate(selectedMod.instanceId)}
           onDuplicate={() => duplicate(selectedMod.instanceId)}
           onSwitchSide={() => moveToSide(selectedMod.instanceId, selectedInst.side === 'left' ? 'right' : 'left')}
@@ -1281,6 +1388,20 @@ export function Canvas(): JSX.Element {
           }
           onRepairMove={() => void relocateToBest(selectedMod.instanceId)}
           onDelete={() => remove([selectedMod.instanceId])}
+        />
+      ) : null}
+
+      {/* Kontextleiste für Mehrfachauswahl (Shift+Klick) an der gemeinsamen Bounding-Box */}
+      {session.selection.length > 1 && !drag && !resize && !session.folded ? (
+        <MultiContextBar
+          ids={session.selection}
+          mods={c.modules.filter((m) => session.selection.includes(m.instanceId))}
+          otherMods={c.modules.filter((m) => !session.selection.includes(m.instanceId))}
+          zoom={session.zoom}
+          panX={session.panX}
+          panY={session.panY}
+          canvasW={size.w}
+          canvasH={size.h}
         />
       ) : null}
 
@@ -1382,6 +1503,7 @@ function ContextBar({
   panX,
   panY,
   canvasW,
+  canvasH,
   onRotate,
   onDuplicate,
   onSwitchSide,
@@ -1398,6 +1520,7 @@ function ContextBar({
   readonly panX: number;
   readonly panY: number;
   readonly canvasW: number;
+  readonly canvasH: number;
   readonly onRotate: () => void;
   readonly onDuplicate: () => void;
   readonly onSwitchSide: () => void;
@@ -1411,7 +1534,17 @@ function ContextBar({
     w: r.w * zoom,
     h: r.h * zoom,
   });
-  const pos = chooseContextBarPlacement(toScreen(mod.rect), otherMods.map((o) => toScreen(o.rect)), canvasW);
+  // Sperrzonen: Maß-Label über dem Modul, Top-HUD (Titel + Qualität) und die
+  // Werkzeugleiste unten — die Leiste darf darüber nicht liegen.
+  const dimZone: PixelRect = {
+    x: panX + mod.rect.x * zoom - 6,
+    y: panY + mod.rect.y * zoom - 22,
+    w: mod.rect.w * zoom + 12,
+    h: 22,
+  };
+  const topHud: PixelRect = { x: 0, y: 0, w: canvasW, h: 44 };
+  const bottomTools: PixelRect = { x: 0, y: canvasH - 48, w: canvasW, h: 48 };
+  const pos = chooseContextBarPlacement(toScreen(mod.rect), otherMods.map((o) => toScreen(o.rect)), canvasW, [dimZone, topHud, bottomTools]);
   return (
     <div
       className="ctx-bar"
@@ -1448,6 +1581,77 @@ function ContextBar({
         />
       ) : null}
       <Button size="sm" variant="danger" icon="trash" onClick={onDelete} disabled={locked} title={t('props.delete')} ariaLabel={t('props.delete')} />
+    </div>
+  );
+}
+
+/** Kontextleiste für Mehrfachauswahl: gemeinsame Bounding-Box als Anker. */
+function MultiContextBar({
+  ids,
+  mods,
+  otherMods,
+  zoom,
+  panX,
+  panY,
+  canvasW,
+  canvasH,
+}: {
+  readonly ids: readonly string[];
+  readonly mods: readonly { readonly rect: Rect }[];
+  readonly otherMods: readonly { readonly rect: Rect }[];
+  readonly zoom: number;
+  readonly panX: number;
+  readonly panY: number;
+  readonly canvasW: number;
+  readonly canvasH: number;
+}): JSX.Element | null {
+  const project = useStore((s) => s.project);
+  const batchMoveToSide = useStore((s) => s.batchMoveToSide);
+  const batchSetLocked = useStore((s) => s.batchSetLocked);
+  const batchDuplicate = useStore((s) => s.batchDuplicate);
+  const remove = useStore((s) => s.remove);
+
+  const toScreen = (r: Rect): PixelRect => ({
+    x: panX + r.x * zoom,
+    y: panY + r.y * zoom,
+    w: r.w * zoom,
+    h: r.h * zoom,
+  });
+  if (mods.length === 0) return null;
+  const boxes = mods.map((m) => toScreen(m.rect));
+  const minX = Math.min(...boxes.map((b) => b.x));
+  const minY = Math.min(...boxes.map((b) => b.y));
+  const maxX = Math.max(...boxes.map((b) => b.x + b.w));
+  const maxY = Math.max(...boxes.map((b) => b.y + b.h));
+  const anchor: PixelRect = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  // Sperrzonen wie bei der Einzel-Leiste: Top-HUD + Werkzeugleiste unten
+  const pos = chooseContextBarPlacement(anchor, otherMods.map((o) => toScreen(o.rect)), canvasW, [
+    { x: 0, y: 0, w: canvasW, h: 44 },
+    { x: 0, y: canvasH - 48, w: canvasW, h: 48 },
+  ]);
+  // Ziel-Seite: die Seite, auf der die Mehrheit NICHT liegt
+  const rightCount = ids.filter((id) => project.modules.find((m) => m.id === id)?.side === 'right').length;
+  const targetSide: Side = rightCount * 2 >= ids.length ? 'left' : 'right';
+  return (
+    <div
+      className="ctx-bar"
+      style={{ left: pos.left, top: pos.top }}
+      role="toolbar"
+      aria-label={t('ctx.multiSel', { n: ids.length })}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <span className="ctx-label">{ids.length}</span>
+      <Button
+        size="sm"
+        icon={targetSide === 'right' ? 'arrowRight' : 'arrowLeft'}
+        onClick={() => batchMoveToSide(ids, targetSide)}
+        title={targetSide === 'right' ? t('side.moveToRight') : t('side.moveToLeft')}
+        ariaLabel={targetSide === 'right' ? t('side.moveToRight') : t('side.moveToLeft')}
+      />
+      <Button size="sm" icon="copy" onClick={() => batchDuplicate(ids)} title={t('props.duplicate')} ariaLabel={t('props.duplicate')} />
+      <Button size="sm" icon="lock" onClick={() => batchSetLocked(ids, true)} title={t('canvas.lock')} ariaLabel={t('canvas.lock')} />
+      <Button size="sm" icon="unlock" onClick={() => batchSetLocked(ids, false)} title={t('canvas.unlock')} ariaLabel={t('canvas.unlock')} />
+      <Button size="sm" variant="danger" icon="trash" onClick={() => remove(ids)} title={t('props.delete')} ariaLabel={t('props.delete')} />
     </div>
   );
 }

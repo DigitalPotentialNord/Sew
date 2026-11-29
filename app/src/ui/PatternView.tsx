@@ -45,10 +45,17 @@ function buildSinglePieceSvg(p: ComputedPiece, name: string): string {
     `  <path d="${outer}" fill="none" stroke="#181715" stroke-width="0.4" />`,
     hasSA ? `  <path d="${net}" fill="none" stroke="#706e68" stroke-width="0.3" stroke-dasharray="3 2" />` : '',
     foldPath ? `  <path d="${foldPath}" fill="none" stroke="#2d6e5f" stroke-width="0.5" stroke-dasharray="4 2" />` : '',
+    ...(p.spineLines ?? []).map((sx) => `  <path d="M${sx},2 V${p.h - 2}" fill="none" stroke="#2d6e5f" stroke-width="0.5" stroke-dasharray="4 2" />`),
+    ...(p.placements ?? []).map(
+      (pl) =>
+        `  <rect x="${pl.rect.x}" y="${pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" fill="none" stroke="#5e5c57" stroke-width="0.3" stroke-dasharray="2 2" />` +
+        `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.2}" text-anchor="middle" font-size="3.2" fill="#5e5c57">${escXml(pl.label)}</text>`,
+    ),
     grainSvg,
     `  <text x="${p.w / 2}" y="${p.h / 2}" text-anchor="middle" font-family="sans-serif" font-size="5" fill="#181715">${safeName} (${p.count}x, ${p.w}x${p.h} mm)</text>`,
     `</svg>`,
   ]
+    .flat()
     .filter(Boolean)
     .join('\n');
 }
@@ -229,6 +236,22 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     ) : p.foldEdge === 'right' ? (
                       <path d={`M${p.w},2 V${p.h - 2}`} stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
                     ) : null}
+                    {(p.spineLines ?? []).map((sx) => (
+                      <path key={`sp${sx}`} d={`M${sx},2 V${p.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    ))}
+                    {(p.placements ?? []).map((pl) => (
+                      <rect
+                        key={`pl-${pl.label}-${Math.round(pl.rect.x)}-${Math.round(pl.rect.y)}`}
+                        x={pl.rect.x}
+                        y={pl.rect.y}
+                        width={pl.rect.w}
+                        height={pl.rect.h}
+                        fill="none"
+                        stroke="var(--ink-2)"
+                        strokeWidth={Math.max(0.3, 0.7 / s)}
+                        strokeDasharray={`${3 / s} ${2 / s}`}
+                      />
+                    ))}
                     {p.grain === 'crosswise' ? (
                       <>
                         <path d={`M${3 / s},${p.h / 2} H${Math.max(6 / s, p.w - 3 / s)}`} stroke="var(--ink-2)" strokeWidth={Math.max(0.3, 0.8 / s)} />
@@ -348,6 +371,32 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                         )}
                       </g>
                     ) : null}
+                    {(inspected.spineLines ?? []).map((sx) => (
+                      <path key={`msp${sx}`} d={`M${sx},2 V${inspected.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    ))}
+                    {(inspected.placements ?? []).map((pl) => (
+                      <g key={`mpl-${pl.label}-${Math.round(pl.rect.x)}-${Math.round(pl.rect.y)}`}>
+                        <rect
+                          x={pl.rect.x}
+                          y={pl.rect.y}
+                          width={pl.rect.w}
+                          height={pl.rect.h}
+                          fill="none"
+                          stroke="var(--ink-2)"
+                          strokeWidth={Math.max(0.3, 0.8 / s)}
+                          strokeDasharray={`${3 / s} ${2 / s}`}
+                        />
+                        <text
+                          x={pl.rect.x + pl.rect.w / 2}
+                          y={pl.rect.y + pl.rect.h / 2 + 3 / s}
+                          textAnchor="middle"
+                          fontSize={9 / s}
+                          fill="var(--ink-2)"
+                        >
+                          {pl.label}
+                        </text>
+                      </g>
+                    ))}
                     {showTiles ? tiles.map((tile) => (
                       <g key={tile.label}>
                         <rect

@@ -117,6 +117,18 @@ export interface ComputedPiece extends PieceSpec {
   readonly cutRect: Rect;
   readonly radius: number;
   readonly sourceModuleId?: string;
+  /**
+   * Falz-/Bundlinien in CUT-Koordinaten des Teils (x-Position vertikaler
+   * Linien). Nur am Hauptteil (panel-aussen/panel-futter) — dort, wo der
+   * Bund auf dem Stoff angezeichnet werden muss.
+   */
+  readonly spineLines?: readonly Mm[];
+  /**
+   * Aufnäh-/Platzierungsfelder der Module in CUT-Koordinaten des Hauptteils
+   * (Buch-Koordinaten + Nahtzugabe-Offset), damit das Schnittmuster nicht
+   * von Hand neu eingemessen werden muss.
+   */
+  readonly placements?: readonly { readonly rect: Rect; readonly label: string }[];
 }
 
 export interface MaterialLine {
@@ -440,8 +452,10 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       });
     }
 
-    // V-G-14: Einzelnes Modul ist höher als die gesamte nutzbare Panelhöhe.
-    if (dim.h > availH) {
+    // V-G-14: Einzelnes Modul ist höher als der Raum, der seiner Zeile bleibt
+    // (Panel-Nutzhöhe abzüglich der übrigen Zeilen). Damit kollidieren mehrere
+    // hohe Zeilen nicht erst über die Summenregel, sondern direkt am Modul.
+    if (dim.h > rowRoom) {
       findings.push({
         ruleId: 'V-G-14',
         severity: 'error',
@@ -450,10 +464,10 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
           typ: inst.typeId,
           hoehe: Math.round(dim.h),
           zeile: rowName,
-          zeilenhoehe: Math.round(availH),
-          ueberhang: Math.round(dim.h - availH),
+          zeilenhoehe: Math.round(rowRoom),
+          ueberhang: Math.round(dim.h - rowRoom),
         },
-        fix: { kind: 'growHeight', toMm: Math.round(flapH + (dim.h - availH)) },
+        fix: { kind: 'growHeight', toMm: Math.round(flapH + (dim.h - rowRoom)) },
         dismissible: false,
       });
     }
@@ -901,9 +915,20 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
     };
   };
 
-  // Grundform: immer vorhanden (T-S-01)
-  pieces.push(
-    mk({
+  // Bund-/Falzlinien + Modul-Platzierungen in CUT-Koordinaten des Hauptteils.
+  // Das Nähfeld (net) liegt um (nz, nz) versetzt im Zuschnitt; die Buch-
+  // Modulkoordinaten starten am linken Rand des aufgeschlagenen Panels.
+  const nzNum = Number(nz);
+  const spineLines: readonly Mm[] =
+    p.base.spineWidthMm > 0 ? [mm(nzNum + p.base.widthMm), mm(nzNum + p.base.widthMm + p.base.spineWidthMm)] : [];
+  const placements = modules.map((m) => ({
+    rect: rect(m.rect.x + nzNum, m.rect.y + nzNum, m.rect.w, m.rect.h),
+    label: m.typeId,
+  }));
+
+  // Grundform: immer vorhanden (T-S-01) — inkl. Bund-Markierung und Aufnähfeldern
+  pieces.push({
+    ...mk({
       id: 'panel-aussen',
       nameKey: 'piece.panel-aussen',
       kind: 'cut',
@@ -919,11 +944,13 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
       foldEdge: 'none',
       noteKey: 'note.panel-aussen',
     }),
-  );
+    spineLines,
+    placements,
+  });
 
   if (p.base.hasLining) {
-    pieces.push(
-      mk({
+    pieces.push({
+      ...mk({
         id: 'panel-futter',
         nameKey: 'piece.panel-futter',
         kind: 'cut',
@@ -939,7 +966,8 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
         foldEdge: 'none',
         noteKey: 'note.panel-futter',
       }),
-    );
+      spineLines,
+    });
   }
 
   for (const m of modules) {
