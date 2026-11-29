@@ -44,6 +44,12 @@ ModuleDefinition  (statisch, deklarativ, testbar)
 
 ### 1.3 Status-Übersicht
 
+> **Historischer Planungsstand (26.11.2026).** Die IDs wurden in der Implementierung
+> teilweise anders belegt als in dieser Liste geplant (Übersetzungstabelle:
+> [`../PHASE-3.md`](../PHASE-3.md) §3). Aktueller Stand: **alle** Module M01–M21 sind
+> implementiert (`app/src/core/modules.ts`); die Tabelle dokumentiert die ursprüngliche
+> MVP-Auswahl, nicht den heutigen Code-Stand.
+
 | # | Modul | Kategorie | Bindung | Status | MVP |
 |---|---|---|---|---|---|
 | **M01** | Einfaches Stofffach | Taschen | channel | **implemented** | **✅** |

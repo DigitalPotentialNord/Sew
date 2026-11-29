@@ -883,7 +883,8 @@ export function evaluateModuleParametrics(
           ringe: g.ringCount,
           max: Math.min(16, g.maxRings),
           groesse: g.ringSize.size,
-          durchmesser: g.ringSize.innerDiameterMm,
+          // Deutsche Schreibweise: 17,2 mm (der Wert steht so auch in den Optionstexten)
+          durchmesser: String(g.ringSize.innerDiameterMm).replace('.', ','),
           band: g.bandWidthMm,
           laenge: g.lengthMm,
         },

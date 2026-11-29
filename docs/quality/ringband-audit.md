@@ -75,6 +75,8 @@ die drei Vorlagen (je 0 Fehler / 0 Warnungen).
 | 7 | D | M09: `breite`/`hoehe` als freie Zahlenfelder editierbar | Direkte Verletzung von „Standard statt Freiheitsgrad" |
 | 8 | C | Vorlage „Schmuck": Ringband 163 mm + Ohrringstreifen 106 mm in einer Zeile | Beim Zuklappen trafen die Druckknöpfe aufeinander (V-G-25) — real ein Kratzrisiko |
 | 9 | – | Schema v3 speicherte `ringTyp`, `breite`, `hoehe` | Alte Projekte wären nach der Korrektur nicht mehr eindeutig lesbar |
+| 10 | D | M09-Feld „Bandbreite" zeigte die **Modulhöhe** (Ringaußen-Ø 21 mm), nicht die Bandbreite (14 mm) | Zwei verschiedene Maße unter einem Namen — genau die Verwechslung, die die Korrektur beheben sollte |
+| 11 | D | Auslegungstext zeigte „Ø 17.2 mm" (Punkt) | Deutsche Schreibweise; alle anderen Stellen schreiben „17,2" |
 
 ## 4. Durchgeführte Korrekturen
 
@@ -100,7 +102,8 @@ die drei Vorlagen (je 0 Fehler / 0 Warnungen).
 - **UI (`Properties.tsx`, `primitives.tsx`, `styles.css`):** `SelectField` für lange
   normierte Listen (27 Ringgrößen), berechnete Felder nur lesbar, kein Label-Tausch bei
   abgeleiteten Maßen, Polsterung von „erweitert" zu primär (sie erklärt die berechnete
-  Bandbreite).
+  Bandbreite); abgeleitetes Höhenfeld heißt **„Modulhöhe"** (mit Hilfetext, der gegen die
+  Bandbreite abgrenzt).
 - **i18n:** Ringgrößen-Optionen mit Durchmesser („Größe 54 · Ø 17,2 mm"), Feld-, Hilfe- und
   Regeltexte, Rollenbegründungen, neue Alternativvorschläge.
 - **Tests:** siehe Punkt 7. **Dokumentation:** `docs/engineering/parametric-modules.md`,
@@ -123,23 +126,24 @@ M01–M08 und M10–M21 bleiben unverändert. Begründung im Einzelnen:
 
 ## 6. Offene technische Fragen
 
-1. **M06 Nadelstärke** ist ein Feld mit 1-mm-Schritt (1–15 mm). Handelsübliche
-   Nadelstärken sind 2,0 / 2,5 / 3,0 / 3,5 / 4,0 mm — die 0,5-mm-Stufen fehlen. Bewusst
-   **nicht** geändert (kein Normbezug im Modell, sondern eine gemessene Größe); Entscheidung
-   nötig: halbe Millimeter freigeben oder Nadelstärken als Auswahl führen.
+1. **M06 Nadelstärke** ist ein Feld mit 1-mm-Schritt (1–15 mm); 2,5/3,5 mm sind damit nicht
+   wählbar. **Bewusst nicht geändert:** das Modell rechnet und zeigt durchgängig ganzzahlige
+   Millimeter (`NumberField`/`mm()` runden intern), halbe Millimeter wären eine Änderung am
+   gesamten Maßmodell — nicht am Ringband-Auftrag. Wenn gewünscht, als eigenes Vorhaben.
 2. **Profilzuschlag 1,5 mm je Seite** für den Ringaußen-Ø ist eine Konstruktionsannahme
    (ISO 8653 normt nur den Innenumfang). Belastbare Herstellerangaben zu Ringschienenstärken
    würden den Wert präzisieren.
 3. **Polsterungs-Obergrenze 12 mm** ist eine Designentscheidung, kein Standard; bei
    Ringgröße 44 sind physisch nur 6 mm möglich (wird gemeldet).
-4. **Playwright** konnte in dieser Umgebung nicht laufen (Browser-Download gesperrt). Die
-   E2E-Specs sind an die neue Bedienung angepasst und typgeprüft, aber nicht ausgeführt —
-   das muss CI nachholen.
-5. **`docs/product/module-library.md` §1.3** führt M06–M21 noch als „planned". Die Tabelle
-   ist ein Planungsstand und wurde nicht mitgezogen (Dokumentationsschuld, kein Code).
-6. Vorlage „Schmuck" hat das Ringband auf **4 Ringe** (119 mm) gesetzt, damit die Zeile mit
-   dem Ohrringstreifen kollisionsfrei bleibt und Platz für freie Module hat. 6–8 Ringe sind
-   möglich, sobald der Ohrringstreifen in eine andere Zeile wandert.
+4. **Echter Browsertest (Playwright)** war hier nicht möglich (Chromium-Download gesperrt).
+   Ersatzweise wurde die Oberfläche mit dem echten Store in einem DOM gerendert und bedient
+   (siehe §7): Rollen/Beschriftungen der E2E-Selektoren und der Klickpfad
+   „Ringe 10 → 8, Bandlänge 119 → 208" stimmen. Der letzte Beweis bleibt der CI-Lauf.
+5. Vorlage „Schmuck": Ringband **4 Ringe** (119 mm). Damit liegt die gefaltete Überdeckung
+   mit dem Ohrringstreifen bei **5 mm** — unter der V-G-25-Schwelle von 6 mm, also bewusst
+   knapp, aber ohne Warnung; ein Ring mehr löst die (dann richtige) Warnung aus.
+6. **`docs/product/module-library.md` §1.3** ist ein Planungsstand; die Tabelle trägt jetzt
+   einen Hinweis, dass die IDs in der Implementierung teilweise anders belegt sind.
 
 ## 7. Tests und Ergebnisse
 
@@ -151,6 +155,7 @@ M01–M08 und M10–M21 bleiben unverändert. Begründung im Einzelnen:
 | `npm run verify:templates` | 75 Tests, grün; Vorlagen je 0 Fehler / 0 Warnungen |
 | `npm run build` | OK, Editor-Chunk 396,77 kB (gzip 102,36 kB) |
 | `PW_NO_SERVER=1 npx playwright test` | **nicht ausführbar** (Chromium-Download blockiert); 53 Tests typgeprüft |
+| DOM-Prüfung der Oberfläche (einmalig, jsdom + echter Store) | Ringgrößen-Auswahl (27 Optionen), Felder „Ringe"/„Polsterung"/„Bandlänge (berechnet)"/„Modulhöhe (berechnet)", Eingabe „10" → Speicherwert 8, Bandlänge 119 → 208 mm, Auslegungstext „Ø 17,2 mm · Band 119 × 14 mm" |
 | Hashes | schmuck `8cc11318` · makeup `16b4a049` · strick `02b4ab9d` |
 
 **Neue/angepasste Tests:**

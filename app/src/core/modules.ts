@@ -1223,7 +1223,7 @@ const M09: ModuleDef = {
     },
     { key: 'polsterung', labelKey: 'f.polsterung', kind: 'length', role: 'material', min: 0, max: PRACTICE.ringMaxPaddingMm, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
     { key: 'breite', labelKey: 'f.ringband-laenge', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
-    { key: 'hoehe', labelKey: 'f.ringband-breite', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
+    { key: 'hoehe', labelKey: 'f.ringband-hoehe', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet', helpKey: 'help.ringband-hoehe' },
   ],
   bulkMm: (p) => Math.max(4, Math.round(ringBandMetrics(p).thicknessMm + 2)),
   width: (p) => mm(ringBandMetrics(p).lengthMm),
