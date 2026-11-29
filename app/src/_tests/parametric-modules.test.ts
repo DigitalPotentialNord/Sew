@@ -165,6 +165,20 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
     useStore.getState().setParam(m09Id, 'ringe', 10);
     const wAfter = Number(useStore.getState().project.modules.find((m) => m.id === m09Id)!.params.breite);
     expect(wAfter).toBeGreaterThan(wBefore);
+
+    // M15 in Schmuck-Vorlage frei auf X=140, Y=16 setzen + 1-mm-Nudge → 141 (editor-redesign.spec.ts Kontrakt)
+    useStore.getState().loadTemplate('schmuck', { force: true });
+    useStore.getState().addModule('M15');
+    const m15Id = useStore.getState().session.selection[0]!;
+    const m15Before = useStore.getState().project.modules.find((m) => m.id === m15Id)!;
+    const m15Placed = useStore.getState().construction.modules.find((m) => m.instanceId === m15Id)!;
+    useStore.getState().moveFree(m15Id, { side: m15Before.side, xMm: 140, yMm: Math.round(m15Placed.rect.y) });
+    useStore.getState().moveFree(m15Id, { side: m15Before.side, xMm: 140, yMm: 16 });
+    const m15After = useStore.getState().project.modules.find((m) => m.id === m15Id)!;
+    expect(m15After.xMm).toBe(140);
+    expect(m15After.yMm).toBe(16);
+    useStore.getState().nudgeFree([m15Id], 1, 0);
+    expect(useStore.getState().project.modules.find((m) => m.id === m15Id)!.xMm).toBe(141);
   });
 });
 

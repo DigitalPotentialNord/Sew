@@ -168,7 +168,7 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     await expect(page.locator('.canvas-svg rect.mod-seam')).toHaveCount(5);
     await expect(page.locator('.canvas-legend-pill')).toBeVisible();
 
-    // Neues Modul (M15) landet frei auf der rechten Seite → X/Y-Position & Ausrichten prüfen
+    // Neues Modul (M15) landet neben M09 auf der linken Seite → freie 2D-Position X/Y & Nudge prüfen
     await page.locator('.lib-item[data-module-id="M15"]').first().click();
     const mod = page.locator('.canvas-svg g.mod.sel');
     await expect(mod).toHaveCount(1);
@@ -177,16 +177,16 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     const posY = page.getByRole('spinbutton', { name: /Y \(Oben\)/i });
     await expect(posX).toBeVisible();
     await expect(posY).toBeVisible();
-    await posX.fill('40');
+    await posX.fill('140');
     await posX.blur();
-    await posY.fill('60');
+    await posY.fill('16');
     await posY.blur();
-    await expect(posX).toHaveValue('40');
-    await expect(posY).toHaveValue('60');
+    await expect(posX).toHaveValue('140');
+    await expect(posY).toHaveValue('16');
 
     // Alt+Arrow verschiebt das Modul um 1 mm
     await page.keyboard.press('Alt+ArrowRight');
-    await expect(posX).toHaveValue('41');
+    await expect(posX).toHaveValue('141');
 
     // ISO 4915 / 4916 Industriestandard-Karte im Eigenschaften-Panel sichtbar
     await expect(page.locator('.pane.right .ind-card')).toBeVisible();
