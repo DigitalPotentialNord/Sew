@@ -59,8 +59,11 @@ const ALIGN_LABELS: Record<AlignKind, string> = {
  *  ebenso die ABGELEITETEN Werte: sie sind Lesetext, den man sehen will. */
 const ADVANCED_KEYS = new Set([
   'steg', 'zugabe', 'verstaerkung', 'schraege', 'mitZug', 'mitKnopf',
-  'saumbreite', 'lochAbstand', 'polsterung', 'ueberlappung',
+  'saumbreite', 'lochAbstand', 'ueberlappung',
 ]);
+// Hinweis: `polsterung` (M09) ist bewusst KEIN Fortgeschrittenen-Wert mehr — sie
+// bestimmt die Dicke des Bandquerschnitts und damit die berechnete Bandbreite;
+// im einfachen Modus muss sichtbar sein, warum das Band so breit ist.
 
 export function Properties(): JSX.Element {
   const project = useStore((s) => s.project);

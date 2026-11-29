@@ -99,7 +99,8 @@ die drei Vorlagen (je 0 Fehler / 0 Warnungen).
   je Befestigung, Methodentext neu.
 - **UI (`Properties.tsx`, `primitives.tsx`, `styles.css`):** `SelectField` für lange
   normierte Listen (27 Ringgrößen), berechnete Felder nur lesbar, kein Label-Tausch bei
-  abgeleiteten Maßen.
+  abgeleiteten Maßen, Polsterung von „erweitert" zu primär (sie erklärt die berechnete
+  Bandbreite).
 - **i18n:** Ringgrößen-Optionen mit Durchmesser („Größe 54 · Ø 17,2 mm"), Feld-, Hilfe- und
   Regeltexte, Rollenbegründungen, neue Alternativvorschläge.
 - **Tests:** siehe Punkt 7. **Dokumentation:** `docs/engineering/parametric-modules.md`,

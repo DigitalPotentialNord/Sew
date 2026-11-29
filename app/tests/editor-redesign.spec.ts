@@ -217,6 +217,8 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
     const lengthInput = page.getByRole('spinbutton', { name: 'Bandlänge (berechnet)' });
     const ringsInput = page.getByRole('spinbutton', { name: 'Ringe', exact: true });
     await expect(page.getByRole('combobox', { name: /Ringgröße/ })).toBeVisible();
+    // Polsterung ist primär (bestimmt die berechnete Bandbreite), nicht „erweitert".
+    await expect(page.getByRole('spinbutton', { name: 'Polsterung', exact: true })).toBeVisible();
     const widthBefore = Number(await lengthInput.inputValue());
     await ringsInput.fill('10');
     await ringsInput.blur();
