@@ -17,6 +17,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: (id: string) => {
+          if (id.endsWith('/src/core/nesting.ts')) return 'nesting';
           if (id.includes('pdf-lib') || id.includes('@pdf-lib') || id.endsWith('/src/core/pdf.ts')) return 'pdf';
           if (
             id.includes('/node_modules/react/') ||

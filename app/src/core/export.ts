@@ -2,8 +2,15 @@
  * Export: aus EINER Konstruktion werden SVG, Druckbögen und PDF.
  * Keine zweite Geometrie — siehe docs/engineering/export-system.md.
  */
-import { roundedRectPath, type Mm, type Rect } from './geometry';
+import { mm, polygonPath, roundedRectPath, type Mm, type Rect } from './geometry';
 import type { ComputedPiece, Construction } from './construction';
+import {
+  buildFabricPlanVisualModel,
+  type FabricPlan,
+  type PlacedFabricPiece,
+} from './nesting';
+
+export { buildFabricPlanVisualModel };
 
 export interface ExportEligibility {
   readonly ok: boolean;
@@ -35,52 +42,94 @@ const STYLE: Record<string, string> = {
 
 const asMm = (n: number): Mm => n as Mm;
 
-function pieceGroup(piece: ComputedPiece, x: number, y: number): string {
-  const r: Rect = { x: asMm(x), y: asMm(y), w: piece.w, h: piece.h };
-  const nx = piece.netRect.x;
-  const ny = piece.netRect.y;
-  const hasSA = piece.netW < piece.w || piece.netH < piece.h;
-  const net: Rect = { x: asMm(x + nx), y: asMm(y + ny), w: piece.netW, h: piece.netH };
-  const netRadius = Math.max(0, piece.radius - Math.min(nx, ny));
+function placedPieceSvgGroup(
+  placed: PlacedFabricPiece,
+  sourcePiece: ComputedPiece | undefined,
+  sheetOffsetX: number,
+  sheetOffsetY: number,
+  usedIds: Set<string>,
+): string {
+  const x = sheetOffsetX + placed.rect.x;
+  const y = sheetOffsetY + placed.rect.y;
+  const w = placed.rect.w;
+  const h = placed.rect.h;
+  const r: Rect = { x: asMm(x), y: asMm(y), w, h };
+  const nx = placed.netRect.x;
+  const ny = placed.netRect.y;
+  const hasSA = placed.netRect.w < w || placed.netRect.h < h;
+  const net: Rect = { x: asMm(x + nx), y: asMm(y + ny), w: placed.netRect.w, h: placed.netRect.h };
+  const netRadius = Math.max(0, placed.radius - Math.min(nx, ny));
   const parts: string[] = [];
-  const label = escapeHtml(piece.id);
-  parts.push(`<g id="piece-${label}" data-piece="${label}" data-count="${piece.count}" data-material="${piece.material}">`);
-  parts.push(`<path d="${roundedRectPath(r, piece.radius)}" class="cut" ${STYLE.cut}/>`);
+
+  const rawId = sourcePiece?.id ?? placed.pieceId;
+  const rawNameKey = sourcePiece?.nameKey ?? placed.nameKey;
+  const label = escapeHtml(rawId);
+  const instanceAttr = escapeHtml(placed.instanceKey);
+  const baseId = `piece-${label}`;
+  let groupId = baseId;
+  if (usedIds.has(groupId)) {
+    let suffix = Math.max(2, placed.copyIndex);
+    while (usedIds.has(`${baseId}-${suffix}`)) suffix += 1;
+    groupId = `${baseId}-${suffix}`;
+  }
+  usedIds.add(groupId);
+
+  const totalCount = sourcePiece?.count ?? placed.totalCopies;
+  parts.push(
+    `<g id="${groupId}" data-piece="${label}" data-instance="${instanceAttr}" data-name-key="${escapeHtml(rawNameKey)}" data-count="${totalCount}" data-copy="${placed.copyIndex}" data-material="${placed.material}" data-rotation="${placed.rotationDeg}">`,
+  );
+
+  if (placed.contour.kind === 'polygon' && placed.worldPolygon) {
+    const shifted = placed.worldPolygon.map((pt) => ({
+      x: mm(pt.x + sheetOffsetX),
+      y: mm(pt.y + sheetOffsetY),
+    }));
+    parts.push(`<path d="${polygonPath(shifted)}" class="cut" ${STYLE.cut}/>`);
+  } else {
+    parts.push(`<path d="${roundedRectPath(r, placed.radius)}" class="cut" ${STYLE.cut}/>`);
+  }
+
   if (hasSA) {
     parts.push(`<path d="${roundedRectPath(net, netRadius)}" class="sew" ${STYLE.sew}/>`);
   }
-  if (piece.grain === 'crosswise') {
-    const gy = y + piece.h / 2;
-    const gx0 = x + Math.min(8, piece.w * 0.15);
-    const gx1 = x + piece.w - Math.min(8, piece.w * 0.15);
+
+  if (placed.grain === 'crosswise') {
+    const gy = y + h / 2;
+    const gx0 = x + Math.min(8, w * 0.15);
+    const gx1 = x + w - Math.min(8, w * 0.15);
     if (gx1 > gx0 + 6) {
       parts.push(`<path d="M${gx0},${gy} H${gx1}" class="grain" ${STYLE.grain}/>`);
       parts.push(`<path d="M${gx1 - 4},${gy - 2.5} L${gx1},${gy} L${gx1 - 4},${gy + 2.5}" ${STYLE.grain}/>`);
     }
-  } else if (piece.grain === 'lengthwise') {
-    const grainX = x + piece.w / 2;
-    const gy0 = y + Math.min(8, piece.h * 0.15);
-    const gy1 = y + piece.h - Math.min(8, piece.h * 0.15);
+  } else if (placed.grain === 'lengthwise') {
+    const grainX = x + w / 2;
+    const gy0 = y + Math.min(8, h * 0.15);
+    const gy1 = y + h - Math.min(8, h * 0.15);
     if (gy1 > gy0 + 6) {
       parts.push(`<path d="M${grainX},${gy0} V${gy1}" class="grain" ${STYLE.grain}/>`);
       parts.push(`<path d="M${grainX - 3},${gy0 + 5} L${grainX},${gy0} L${grainX + 3},${gy0 + 5}" ${STYLE.grain}/>`);
     }
   }
-  if (piece.foldEdge && piece.foldEdge !== 'none') {
-    if (piece.foldEdge === 'top' || piece.foldEdge === 'bottom') {
-      const fy = piece.foldEdge === 'bottom' ? y + piece.h : y;
-      parts.push(`<path d="M${x + 2},${fy} H${x + piece.w - 2}" class="fold" ${STYLE.fold}/>`);
+
+  if (placed.foldEdge && placed.foldEdge !== 'none') {
+    if (placed.foldEdge === 'top' || placed.foldEdge === 'bottom') {
+      const fy = placed.foldEdge === 'bottom' ? y + h : y;
+      parts.push(`<path d="M${x + 2},${fy} H${x + w - 2}" class="fold" ${STYLE.fold}/>`);
     } else {
-      const fx = piece.foldEdge === 'right' ? x + piece.w : x;
-      parts.push(`<path d="M${fx},${y + 2} V${y + piece.h - 2}" class="fold" ${STYLE.fold}/>`);
+      const fx = placed.foldEdge === 'right' ? x + w : x;
+      parts.push(`<path d="M${fx},${y + 2} V${y + h - 2}" class="fold" ${STYLE.fold}/>`);
     }
   }
-  // Bund-/Falzlinien des Hauptteils (in Teil-Koordinaten, hier mitversetzt)
-  for (const sx of piece.spineLines ?? []) {
-    parts.push(`<path d="M${x + sx},${y + 2} V${y + piece.h - 2}" class="fold" ${STYLE.fold}/>`);
+
+  // Bund-/Falzlinien des Hauptteils in Stoff-Koordinaten
+  for (const sx of placed.spineLines ?? []) {
+    parts.push(`<path d="M${x + sx},${y + 2} V${y + h - 2}" class="fold" ${STYLE.fold}/>`);
   }
-  // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil
-  for (const pl of piece.placements ?? []) {
+
+  // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil (inkl. Escaping gegen feindliche Labels)
+  const activePlacements =
+    placed.rotationDeg === 0 && sourcePiece?.placements ? sourcePiece.placements : (placed.placements ?? []);
+  for (const pl of activePlacements) {
     parts.push(
       `<rect x="${x + pl.rect.x}" y="${y + pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" class="mark" ${STYLE.mark} stroke-dasharray="2 2"/>`,
     );
@@ -88,37 +137,64 @@ function pieceGroup(piece: ComputedPiece, x: number, y: number): string {
       `<text x="${x + pl.rect.x + pl.rect.w / 2}" y="${y + pl.rect.y + pl.rect.h / 2 + 1.6}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="3.2" fill="#555">${escapeHtml(pl.label)}</text>`,
     );
   }
+
+  const copyNote = placed.totalCopies > 1 ? ` (${placed.copyIndex}/${placed.totalCopies})` : '';
+  const rotNote = placed.rotationDeg !== 0 ? ` · ${placed.rotationDeg}°` : '';
   parts.push(
-    `<text x="${x + piece.w / 2}" y="${y + piece.h / 2}" class="label" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">${escapeHtml(piece.id)} · ${piece.count}× · ${piece.w}×${piece.h} mm</text>`,
+    `<text x="${x + w / 2}" y="${y + h / 2}" class="label" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">${label}${copyNote} · ${w}×${h} mm${rotNote}</text>`,
   );
   parts.push('</g>');
-  return parts.join('\n    ');
+  return parts.join('\n      ');
 }
 
 export function toSvg(c: Construction): string {
-  const cut = c.pieces.filter((p) => p.kind === 'cut');
-  const gap = 20;
-  const perRow = Math.max(1, Math.min(4, cut.length));
-  let x = gap;
-  let y = gap;
-  let rowH = 0;
-  const placements: { piece: ComputedPiece; x: number; y: number }[] = [];
-  let col = 0;
-  for (const p of cut) {
-    placements.push({ piece: p, x, y });
-    x += p.w + gap;
-    rowH = Math.max(rowH, p.h);
-    col += 1;
-    if (col >= perRow) {
-      col = 0;
-      x = gap;
-      y += rowH + gap;
-      rowH = 0;
+  const sheetMargin = 20;
+  const sheetKinds = ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const;
+  const activePlans: FabricPlan[] = [];
+  for (const kind of sheetKinds) {
+    const plan = c.fabricPlans?.[kind];
+    if (plan && plan.pieces.length > 0) {
+      activePlans.push(plan);
     }
   }
-  const width = Math.ceil(Math.max(...placements.map((p) => p.x + p.piece.w), 100) + gap);
-  const height = Math.ceil(y + rowH + gap);
-  const body = placements.map((pl) => pieceGroup(pl.piece, pl.x, pl.y)).join('\n    ');
+  if (activePlans.length === 0 && c.fabricPlan && c.fabricPlan.pieces.length > 0) {
+    activePlans.push(c.fabricPlan);
+  }
+
+  // Kalibrierquadrat oben links (10..60 mm); Stoffbahnen starten darunter ab y = 75 mm
+  let cursorY = 75;
+  let maxRight = 100;
+  const sheetGroups: string[] = [];
+  const usedIds = new Set<string>();
+
+  for (const plan of activePlans) {
+    const sheetX = sheetMargin;
+    const sheetY = cursorY;
+    const sheetW = Math.max(
+      plan.fabricWidthMm,
+      ...plan.pieces.map((p) => p.rect.x + p.rect.w),
+    );
+    maxRight = Math.max(maxRight, sheetX + sheetW);
+
+    const pieceMarkup = plan.pieces
+      .map((placed) => placedPieceSvgGroup(placed, c.pieces[placed.sourcePieceIndex], sheetX, sheetY, usedIds))
+      .join('\n      ');
+
+    sheetGroups.push(
+      `<g id="sheet-${plan.material}" data-material="${plan.material}" data-fabric-width="${plan.fabricWidthMm}" data-usable-width="${plan.usableWidthMm}" data-used-height="${plan.usedHeightMm}" data-gap="${plan.gapMm}">
+      <rect x="${sheetX}" y="${sheetY}" width="${plan.fabricWidthMm}" height="${plan.usedHeightMm}" fill="none" stroke="#bbb" stroke-width="0.35"/>
+      <line x1="${sheetX + plan.xMinMm}" y1="${sheetY}" x2="${sheetX + plan.xMinMm}" y2="${sheetY + plan.usedHeightMm}" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <line x1="${sheetX + plan.xMaxMm}" y1="${sheetY}" x2="${sheetX + plan.xMaxMm}" y2="${sheetY + plan.usedHeightMm}" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <text x="${sheetX}" y="${sheetY - 3}" font-family="Helvetica,Arial,sans-serif" font-size="4.5" fill="#444">${escapeHtml(plan.material)} · ${plan.fabricWidthMm} mm (Nutzbreite ${plan.usableWidthMm} mm · Abstand ${plan.gapMm} mm · Höhe ${plan.usedHeightMm} mm)</text>
+      ${pieceMarkup}
+    </g>`,
+    );
+    cursorY += plan.usedHeightMm + 28;
+  }
+
+  const width = Math.ceil(maxRight + sheetMargin);
+  const height = Math.ceil(Math.max(cursorY, 80));
+  const body = sheetGroups.join('\n    ');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}">
   <!-- Organizer Studio · Praxiswerte ${c.practiceVersion} · Hash ${c.projectHash} -->
@@ -128,6 +204,82 @@ export function toSvg(c: Construction): string {
     ${body}
   </g>
 </svg>`;
+}
+
+/**
+ * Rendert das zentrale `FabricPlanVisualModel` als eigenständiges, maßstäbliches SVG-Diagramm
+ * für Druckbogen (`buildPrintHtml`) und Export-Verifikation — ohne eigene Packlogik.
+ */
+export function renderFabricPlanSvgMarkup(
+  plan: FabricPlan,
+  resolvePieceName: (placed: PlacedFabricPiece) => string,
+): string {
+  if (plan.pieces.length === 0 || plan.usedHeightMm <= 0) {
+    return '';
+  }
+  const visual = buildFabricPlanVisualModel(plan, resolvePieceName);
+  const padTop = 26;
+  const padLeft = 14;
+  const padRight = 32;
+  const padBottom = 14;
+  const maxPieceRight = Math.max(visual.canvasWidthMm, ...visual.pieces.map((vp) => vp.cutRect.x + vp.cutRect.w));
+  const vbW = padLeft + maxPieceRight + padRight;
+  const vbH = padTop + visual.canvasHeightMm + padBottom;
+
+  const pieceEls = visual.pieces.map((vp) => {
+    const p = vp.placed;
+    const fill = p.fitsWidth ? (p.role === 'panel' ? '#ede4d5' : '#f7f3ec') : '#fde8e8';
+    const stroke = p.fitsWidth ? '#2d2620' : '#b42318';
+    const cutShape =
+      p.contour.kind === 'polygon' && p.worldPolygon
+        ? `<path d="${polygonPath(p.worldPolygon)}" fill="${fill}" stroke="${stroke}" stroke-width="1.3"/>`
+        : `<path d="${roundedRectPath(vp.cutRect, p.radius)}" fill="${fill}" stroke="${stroke}" stroke-width="1.3"/>`;
+    const sewShape = vp.worldNetRect
+      ? `<rect x="${vp.worldNetRect.x}" y="${vp.worldNetRect.y}" width="${vp.worldNetRect.w}" height="${vp.worldNetRect.h}" fill="none" stroke="#6f655b" stroke-width="0.8" stroke-dasharray="5 3"/>`
+      : '';
+    const foldShape = vp.foldLine
+      ? `<line x1="${vp.foldLine.x1}" y1="${vp.foldLine.y1}" x2="${vp.foldLine.x2}" y2="${vp.foldLine.y2}" stroke="#8a5a2b" stroke-width="1.1" stroke-dasharray="7 3 2 3"/>`
+      : '';
+    const grainShape = vp.grainArrow
+      ? `<g class="plan-grain" stroke="#5b5248" stroke-width="0.9" fill="none">
+          <line x1="${vp.grainArrow.x1.toFixed(1)}" y1="${vp.grainArrow.y1.toFixed(1)}" x2="${vp.grainArrow.x2.toFixed(1)}" y2="${vp.grainArrow.y2.toFixed(1)}"/>
+          <polyline points="${vp.grainArrow.headStartA[0].toFixed(1)},${vp.grainArrow.headStartA[1].toFixed(1)} ${vp.grainArrow.x1.toFixed(1)},${vp.grainArrow.y1.toFixed(1)} ${vp.grainArrow.headStartB[0].toFixed(1)},${vp.grainArrow.headStartB[1].toFixed(1)}"/>
+          <polyline points="${vp.grainArrow.headEndA[0].toFixed(1)},${vp.grainArrow.headEndA[1].toFixed(1)} ${vp.grainArrow.x2.toFixed(1)},${vp.grainArrow.y2.toFixed(1)} ${vp.grainArrow.headEndB[0].toFixed(1)},${vp.grainArrow.headEndB[1].toFixed(1)}"/>
+        </g>`
+      : '';
+
+    const lbl = vp.label;
+    const rotTransform =
+      lbl.orientation === 'vertical' ? ` transform="rotate(-90 ${lbl.centerX.toFixed(1)} ${lbl.centerY.toFixed(1)})"` : '';
+    const primaryY = lbl.secondaryText ? lbl.centerY - lbl.secondaryFontSizeMm * 0.55 : lbl.centerY + lbl.fontSizeMm * 0.34;
+    const secondaryEl = lbl.secondaryText
+      ? `<text x="${lbl.centerX.toFixed(1)}" y="${(lbl.centerY + lbl.fontSizeMm * 0.78).toFixed(1)}" text-anchor="middle" font-size="${lbl.secondaryFontSizeMm}" fill="#5b5248">${escapeHtml(lbl.secondaryText)}</text>`
+      : '';
+
+    return `<g data-plan-piece="${escapeHtml(p.instanceKey)}" data-x="${p.rect.x}" data-y="${p.rect.y}" data-w="${p.rect.w}" data-h="${p.rect.h}" data-rot="${p.rotationDeg}">
+      ${cutShape}
+      ${sewShape}
+      ${foldShape}
+      ${grainShape}
+      <g${rotTransform} font-family="Helvetica,Arial,sans-serif">
+        <text x="${lbl.centerX.toFixed(1)}" y="${primaryY.toFixed(1)}" text-anchor="middle" font-size="${lbl.fontSizeMm}" font-weight="600" fill="#1f1a16">${escapeHtml(lbl.primaryText)}</text>
+        ${secondaryEl}
+      </g>
+    </g>`;
+  });
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="fabric-plan-svg" viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="Zuschnittplan ${plan.fabricWidthMm} mm">
+    <g transform="translate(${padLeft}, ${padTop})">
+      <rect x="0" y="0" width="${visual.canvasWidthMm}" height="${visual.canvasHeightMm}" fill="#fcfaf6" stroke="#8d8276" stroke-width="1.4"/>
+      <rect x="0" y="0" width="${visual.leftSelvedgeRect.w}" height="${visual.canvasHeightMm}" fill="#efe9df"/>
+      <rect x="${visual.rightSelvedgeRect.x}" y="0" width="${visual.rightSelvedgeRect.w}" height="${visual.canvasHeightMm}" fill="#efe9df"/>
+      <line x1="${plan.xMinMm}" y1="0" x2="${plan.xMinMm}" y2="${visual.canvasHeightMm}" stroke="#9d9183" stroke-width="0.9" stroke-dasharray="6 4"/>
+      <line x1="${plan.xMaxMm}" y1="0" x2="${plan.xMaxMm}" y2="${visual.canvasHeightMm}" stroke="#9d9183" stroke-width="0.9" stroke-dasharray="6 4"/>
+      <text x="${visual.canvasWidthMm / 2}" y="-9" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#3b332c">Stoffbreite ${plan.fabricWidthMm} mm · Nutzbreite ${plan.usableWidthMm} mm · Mindestabstand ${plan.gapMm} mm</text>
+      <text x="${visual.canvasWidthMm + 8}" y="${visual.canvasHeightMm / 2}" transform="rotate(90 ${visual.canvasWidthMm + 8} ${visual.canvasHeightMm / 2})" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="11" fill="#3b332c">${plan.usedHeightMm} mm</text>
+      ${pieceEls.join('\n      ')}
+    </g>
+  </svg>`;
 }
 
 // ─── A4-Tiling ───────────────────────────────────────────────────────────────
@@ -277,9 +429,22 @@ export function buildPrintHtml(
     </table>
   </section>`);
 
-    // Seite 3 — Zuschnittübersicht
+    // Seite 3 — Zuschnittübersicht (inkl. maßstäblichem 2D-Zuschnittplan aus derselben Quelle)
+    const planMarkup =
+      c.fabricPlan && c.fabricPlan.pieces.length > 0
+        ? `<div class="plan-box">
+            ${renderFabricPlanSvgMarkup(c.fabricPlan, (pl) => c.pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId)}
+            <div class="plan-meta">
+              Netto-Stoffhöhe: <b>${c.fabricPlan.usedHeightMm} mm (${c.fabricPlan.rawMeters.toFixed(2).replace('.', ',')} m)</b> ·
+              Kaufreserve (+${c.fabricPlan.wastePct} %): <b>+${c.fabricPlan.reserveMeters.toFixed(2).replace('.', ',')} m</b> ·
+              Kaufempfehlung: <b>${c.fabricPlan.meters.toFixed(2).replace('.', ',')} m</b> ·
+              Ausnutzung: <b>${c.fabricPlan.utilizationPct.toFixed(1).replace('.', ',')} %</b>
+            </div>
+          </div>`
+        : '';
     pages.push(`<section class="page">
       <h2>${escapeHtml(s.cutLabel)}</h2>
+      ${planMarkup}
       <table class="cutlist">
         <thead><tr><th>${escapeHtml(s.piece)}</th><th>${escapeHtml(s.count)}</th><th>${escapeHtml(s.size)}</th><th>${escapeHtml(s.grain)}</th></tr></thead>
         <tbody>${cut
@@ -392,6 +557,9 @@ export function buildPrintHtml(
   .cert.est { color: #8a6d00; }
   .cert.exact { color: #0a6b3d; }
   .basis { color: #666; font-size: 7.5pt; }
+  .plan-box { border: .2mm solid #ccc; padding: 2.5mm; margin-bottom: 4mm; background: #fff; }
+  .plan-box svg { width: 100%; max-height: 82mm; height: auto; display: block; }
+  .plan-meta { font-size: 7.5pt; color: #333; margin-top: 2mm; border-top: .15mm solid #e5e5e5; padding-top: 1.5mm; }
   .hint { font-size: 8pt; color: #555; margin-top: 6mm; }
   .tilehead { display: flex; justify-content: space-between; font-size: 8pt; margin-bottom: 3mm; }
   .tilebody { border: .2mm dashed #bbb; overflow: hidden; }

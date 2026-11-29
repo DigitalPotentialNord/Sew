@@ -594,3 +594,62 @@ test.describe('11 — Responsive Matrix & Anleitung-Druck', () => {
     expect(html).not.toContain('<table class="material">');
   });
 });
+
+test.describe('12 — 2D-Zuschnittplan & Stoffbreiten-Wechsel (110 / 140 / 150 cm)', () => {
+  test('Stoffbreite (110/140/150 cm) und Mindestabstand aktualisieren Zuschnittplan & Schnittmuster konsistent und überlappungsfrei', async ({ page }) => {
+    await loadSchmuck(page);
+    await tab(page, 'Materialien').click();
+
+    const planSvg = page.locator('svg.fabric-plan').first();
+    await expect(planSvg).toBeVisible();
+    await expect(planSvg).toHaveAttribute('data-fabric-width', '1400');
+    await expect(planSvg).toHaveAttribute('data-usable-width', '1372');
+    await expect(planSvg).toHaveAttribute('data-piece-gap', '10');
+
+    // Wechsel auf 110 cm Stoffbreite
+    await page.getByTestId('fabric-width-1100').click();
+    await expect(planSvg).toHaveAttribute('data-fabric-width', '1100');
+    await expect(planSvg).toHaveAttribute('data-usable-width', '1078');
+    const heightAt110 = Number(await planSvg.getAttribute('data-used-height'));
+
+    // Wechsel auf 150 cm Stoffbreite
+    await page.getByTestId('fabric-width-1500').click();
+    await expect(planSvg).toHaveAttribute('data-fabric-width', '1500');
+    await expect(planSvg).toHaveAttribute('data-usable-width', '1470');
+    const heightAt150 = Number(await planSvg.getAttribute('data-used-height'));
+    expect(heightAt150).toBeLessThanOrEqual(heightAt110);
+
+    // Mindestabstand auf 20 mm erhöhen
+    await page.getByTestId('piece-gap-20').click();
+    await expect(planSvg).toHaveAttribute('data-piece-gap', '20');
+    const heightGap20 = Number(await planSvg.getAttribute('data-used-height'));
+
+    // Alle im Browser gerenderten Schnittteil-Pfade sind streng überlappungsfrei
+    const overlaps = await page.evaluate(() => {
+      const paths = Array.from(document.querySelectorAll('svg.fabric-plan g.fabric-plan__piece-group > path.fabric-plan__piece'));
+      const boxes = paths.map((el) => el.getBoundingClientRect());
+      let hitCount = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) {
+            hitCount++;
+          }
+        }
+      }
+      return { count: boxes.length, hitCount };
+    });
+    expect(overlaps.count).toBeGreaterThan(0);
+    expect(overlaps.hitCount).toBe(0);
+
+    // Wechsel in Schnittmuster-Ansicht zeigt exakt denselben Single-Source-of-Truth-Zuschnittplan
+    await tab(page, 'Schnittmuster').click();
+    const patternPlanSvg = page.locator('svg.fabric-plan').first();
+    await expect(patternPlanSvg).toBeVisible();
+    await expect(patternPlanSvg).toHaveAttribute('data-fabric-width', '1500');
+    await expect(patternPlanSvg).toHaveAttribute('data-piece-gap', '20');
+    await expect(patternPlanSvg).toHaveAttribute('data-used-height', String(heightGap20));
+  });
+});
+

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { construct } from '../core/construction';
+import { mm } from '../core/geometry';
+import { buildFabricPlanVisualModel, nestPieces } from '../core/nesting';
 import { buildTemplate } from '../core/project';
 import { de } from '../i18n/de';
 
@@ -11,6 +13,7 @@ const WARNINGS = read('ui/Warnings.tsx');
 const PROJECTVIEW = read('ui/ProjectView.tsx');
 const APP = read('ui/App.tsx');
 const MATERIALSVIEW = read('ui/MaterialsView.tsx');
+const FABRICPLANDIAGRAM = read('ui/FabricPlanDiagram.tsx');
 const PATTERNVIEW = read('ui/PatternView.tsx');
 
 const dict = de as unknown as Record<string, string>;
@@ -78,9 +81,26 @@ describe('#22.5 Sprache und Formate', () => {
 });
 
 describe('#22.5 SVG-Labels im Zuschnittplan', () => {
-  it('Labels erscheinen nur, wenn die geschätzte Textbreite ins Rechteck passt', () => {
-    expect(MATERIALSVIEW).toContain('p.rect.w >= p.pieceId.length * 4.6 + 10');
-    expect(MATERIALSVIEW).toContain('p.rect.h >= 14');
+  it('Labels erscheinen nur bei ausreichender Mindesthöhe und passen adaptiv in die Teilfläche', () => {
+    // Architektur-Update v1.4: Der Zuschnittplan wird zentral über FabricPlanDiagram.tsx
+    // und buildFabricPlanVisualModel() (Single Source of Truth) gerendert statt über eine
+    // separate Inline-SVG-Berechnung in MaterialsView.tsx.
+    expect(MATERIALSVIEW).toContain('FabricPlanDiagram');
+    expect(FABRICPLANDIAGRAM).toContain('p.rect.w >= 14 && p.rect.h >= 14');
+
+    const plan = nestPieces(
+      [
+        { id: 'sehr-langer-schnittteilname-fuer-schmales-etikett', w: mm(24), h: mm(20), count: 1, material: 'fabric' },
+        { id: 'grosses-aussenpanel', w: mm(420), h: mm(220), count: 1, material: 'fabric' },
+      ],
+      { fabricWidthMm: 1400 },
+    );
+    const visual = buildFabricPlanVisualModel(plan, (pl) => pl.pieceId);
+    const tinyLabel = visual.pieces.find((vp) => vp.placed.pieceId.startsWith('sehr-langer'))!.label;
+    const largeLabel = visual.pieces.find((vp) => vp.placed.pieceId === 'grosses-aussenpanel')!.label;
+    expect(tinyLabel.mode).toBe('badge');
+    expect(tinyLabel.primaryText.length).toBeLessThanOrEqual(3);
+    expect(largeLabel.mode).toBe('full');
   });
 });
 
@@ -88,8 +108,8 @@ describe('#22.5 Komma-Dezimalen in Ansichten', () => {
   it('PatternView: Meter-Anzeige nutzt Komma', () => {
     expect(PATTERNVIEW).toContain(".toFixed(1).replace('.', ',')");
   });
-  it('PatternView/ProjectView haben keine nackten toFixed-Ausgaben ohne replace', () => {
-    const files = [PATTERNVIEW, PROJECTVIEW, MATERIALSVIEW];
+  it('PatternView/ProjectView/MaterialsView/FabricPlanDiagram haben keine nackten toFixed-Ausgaben ohne replace', () => {
+    const files = [PATTERNVIEW, PROJECTVIEW, MATERIALSVIEW, FABRICPLANDIAGRAM];
     for (const src of files) {
       const matches = src.match(/toFixed\([0-9]+\)(?!\.replace)/g) ?? [];
       expect(matches).toEqual([]);

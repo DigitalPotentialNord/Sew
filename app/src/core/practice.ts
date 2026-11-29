@@ -4,9 +4,26 @@
  */
 
 export const PRACTICE = {
-  version: '1.3.0',
+  version: '1.4.0',
   /** Standard-Nahtzugabe beim Anlegen eines Projekts (danach: ProjectSettings). */
   seamAllowanceMm: 10,
+  /**
+   * Physischer Sicherheitsabstand zwischen zwei Schnittteilkonturen auf dem Stoff (mm).
+   * Gilt ZUSÄTZLICH zur bereits im Schnittteil enthaltenen Nahtzugabe (Freiraum für
+   * Schere/Rollschneider und Markierungen). Standardwert 10 mm, im Projekt konfigurierbar.
+   */
+  pieceGapMm: 10,
+  /**
+   * Nutzbreiten-Faktor der Stoffbahn (0.98 = 2 % Webkantenabzug gesamt, je 1 % pro Kante).
+   * Bei 110 / 140 / 150 cm ergeben sich 1078 / 1372 / 1470 mm echte Nutzbreite.
+   */
+  usableFabricRatio: 0.98,
+  /**
+   * Kauf-/Einlauf-/Anschnittreserve in % auf die aus dem 2D-Nesting resultierende
+   * Netto-Stoffhöhe. Wird exakt einmal aufgeschlagen und strikt vom physischen
+   * Sicherheitsabstand (pieceGapMm) sowie vom geometrischen Layout-Restanteil getrennt.
+   */
+  fabricWastePct: 22,
   /** Randabstand des Kanals zur Panelkante (Kanalnutzung). */
   edgeMarginMm: 10,
   /** Nahtluft je Nadel und Seite (M06). [H] — Testnähung. */
@@ -84,6 +101,7 @@ export const LIMITS = {
   cornerRadiusMm: { min: 0, max: 60 },
   fabricWidthMm: { min: 400, max: 2000 },
   seamAllowanceMm: { min: 4, max: 20 },
+  pieceGapMm: { min: 2, max: 50 },
   maxRows: 8,
   maxModulesPerChannel: 24,
   maxClosures: 2,

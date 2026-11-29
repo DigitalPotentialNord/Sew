@@ -6,10 +6,10 @@ import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { fmtMm, t } from '../i18n/de';
 import type { MaterialLine } from '../core/construction';
+import { FabricPlanDiagram } from './FabricPlanDiagram';
 import { Button, Panel } from './parts/primitives';
 
 const ORDER: readonly string[] = ['fabric', 'lining', 'interfacing', 'batting', 'vinyl', 'elastic', 'zipper', 'webbing', 'velcro', 'button', 'snap', 'ring', 'thread'];
-const FABRIC_WIDTH_PRESETS = [1100, 1400, 1500] as const;
 
 function labelOf(m: MaterialLine): string {
   const direct = t(`mat.${m.kind}`);
@@ -188,45 +188,15 @@ export function MaterialsView(): JSX.Element {
 
         {plan && plan.pieces.length > 0 ? (
           <Panel title={t('mat.tab.plan')}>
-            <div className="fabric-preset-bar">
-              <span className="field-label" style={{ margin: 0 }}>{t('mat.fabricQuick')}:</span>
-              <div className="seg" role="group" aria-label={t('mat.fabricQuick')}>
-                {FABRIC_WIDTH_PRESETS.map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    aria-pressed={project.settings.fabricWidthMm === w}
-                    onClick={() => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }))}
-                  >
-                    {w / 10} cm
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 12 }}>
-              <FabricPlanSvg
-                width={project.settings.fabricWidthMm}
-                height={Math.min(plan.usedHeightMm, 2600)}
-                pieces={plan.pieces}
-                maxWidth={420}
-              />
-              <div style={{ flex: 1, minWidth: 180 }}>
-                <p className="hint" style={{ marginTop: 0 }}>
-                  {t('mat.tab.planHint', {
-                    breite: project.settings.fabricWidthMm,
-                    verschnitt: plan.wastePct,
-                  })}
-                </p>
-                <div className="kv" style={{ marginTop: 8 }}>
-                  <dt>{t(plan.rows === 1 ? 'mat.tab.row' : 'mat.tab.rows', { rows: plan.rows, height: Math.round(plan.usedHeightMm) })}</dt>
-                  <dd />
-                  <dt>Stoffhöhe</dt>
-                  <dd>{fmtMm(Math.round(plan.usedHeightMm), unit)}</dd>
-                  <dt>Verbrauch</dt>
-                  <dd>{plan.meters.toFixed(2).replace('.', ',')} m</dd>
-                </div>
-              </div>
-            </div>
+            <FabricPlanDiagram
+              plan={plan}
+              allPlans={c.fabricPlans}
+              pieces={c.pieces}
+              unit={unit}
+              seamAllowanceMm={project.settings.seamAllowanceMm}
+              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }))}
+              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }))}
+            />
           </Panel>
         ) : null}
 
@@ -246,8 +216,8 @@ export function MaterialsView(): JSX.Element {
               <tbody>
                 {c.pieces
                   .filter((p) => p.kind === 'cut')
-                  .map((p) => (
-                    <tr key={p.id}>
+                  .map((p, idx) => (
+                    <tr key={`${p.id}-${p.sourceModuleId ?? idx}`}>
                       <td>{t(p.nameKey)}</td>
                       <td className="num">{p.count}×</td>
                       <td className="num">
@@ -268,49 +238,5 @@ export function MaterialsView(): JSX.Element {
         </Panel>
       </div>
     </div>
-  );
-}
-
-function FabricPlanSvg({
-  width,
-  height,
-  pieces,
-  maxWidth,
-}: {
-  width: number;
-  height: number;
-  pieces: readonly { pieceId: string; rect: { x: number; y: number; w: number; h: number } }[];
-  maxWidth: number;
-}): JSX.Element {
-  const scale = Math.min(maxWidth / width, 1);
-  return (
-    <svg
-      width={width * scale}
-      height={Math.max(60, height * scale)}
-      viewBox={`0 0 ${width} ${Math.max(60, height)}`}
-      style={{ border: '1px solid var(--line)', borderRadius: 6, background: 'var(--surface-2)', maxWidth: '100%', height: 'auto' }}
-      role="img"
-      aria-label={t('mat.tab.plan')}
-    >
-      <rect x={0} y={0} width={width} height={Math.max(60, height)} fill="var(--surface-2)" />
-      {pieces.map((p, i) => (
-        <g key={`${p.pieceId}-${i}`}>
-          <rect
-            x={p.rect.x + 1}
-            y={p.rect.y + 1}
-            width={Math.max(2, p.rect.w - 2)}
-            height={Math.max(2, p.rect.h - 2)}
-            fill="#fff"
-            stroke="var(--ink)"
-            strokeWidth={1}
-          />
-          {p.rect.w >= p.pieceId.length * 4.6 + 10 && p.rect.h >= 14 ? (
-            <text x={p.rect.x + 4} y={p.rect.y + 11} style={{ fontSize: 8, fill: 'var(--ink-2)' }}>
-              {p.pieceId}
-            </text>
-          ) : null}
-        </g>
-      ))}
-    </svg>
   );
 }

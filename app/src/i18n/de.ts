@@ -1414,6 +1414,21 @@ export const de = {
   'ind.M19.method': 'Bindebandenden versiegeln, 15 mm in die Seitennaht einlegen und im Ankerbereich mit Box-X sichern.',
   'ind.M20.method': 'Griffband mit Einlage verstärken, längs falten, 2 mm absteppen und beide Enden mit 20 mm Einnähzugabe und Box-X an der Oberkante sichern.',
   'ind.M21.method': 'Kern auf eine Außenlage fixieren, Haltelaschen einlegen, rechts auf rechts verstürzen, wenden, 2,5 mm absteppen und Druckknöpfe/Klett montieren.',
+
+  // ── 2D-Nesting & Zuschnittplan ─────────────────────────────────────────────
+  'proj.pieceGap': 'Mindestabstand Schnittteile',
+  'mat.gapQuick': 'Mindestabstand',
+  'mat.usableWidth': 'Nutzbreite {usable} (Webkanten je {selvedge})',
+  'mat.netHeight': 'Netto-Stoffhöhe {height} ({raw} m)',
+  'mat.reserveDetail': '+ {pct} % Kaufreserve ({reserve} m) → {total} m Kaufmenge',
+  'mat.utilization': 'Flächenausnutzung {pct} % · {rows} {rowWord}',
+  'mat.rowOne': 'Zuschnittbahn',
+  'mat.rowMany': 'Zuschnittbahnen',
+  'mat.separationNote': 'Nahtzugabe ({sa}) ist bereits in jedem Schnittteil enthalten · Sicherheitsabstand ({gap}) trennt die Teilekonturen · Kaufreserve (+{waste} %) wird einmalig auf die Netto-Stoffhöhe aufgeschlagen.',
+  'mat.selvedgeLabel': 'Webkante',
+  'mat.oversizeWarn': 'Mindestens ein Schnittteil überschreitet die nutzbare Stoffbreite ({usable}). Bitte eine breitere Stoffbahn wählen.',
+  'mat.legendTitle': 'Platzierte Schnittteile ({count})',
+  'mat.rotatedBadge': '{deg}° gedreht',
 } as const;
 
 export type StringKey = keyof typeof de;

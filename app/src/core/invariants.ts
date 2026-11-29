@@ -7,6 +7,7 @@
 import { rectsOverlap } from './geometry';
 import { construct, type Construction, type Project } from './construction';
 import { applyFix } from './fixes';
+import { verifyNestingInvariants, type NestingPieceInput } from './nesting';
 import { PRACTICE } from './practice';
 
 export interface InvariantViolation {
@@ -81,7 +82,7 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     }
   }
 
-  // INV-06 & INV-07: Zuschnittplan überlappungsfrei & vollständig
+  // INV-06 & INV-07: Zuschnittpläne aller Flächenmaterialien überlappungsfrei, abstandstreu & vollständig
   if (c.fabricPlan) {
     const rects = c.fabricPlan.pieces.map((x) => x.rect);
     for (let i = 0; i < rects.length; i++) {
@@ -96,6 +97,32 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
       .reduce((sum, pc) => sum + pc.count, 0);
     if (c.fabricPlan.pieces.length !== expectedFabricCount) {
       fail('INV-07', `fabricPlan hat ${c.fabricPlan.pieces.length} Teile, erwartet ${expectedFabricCount}`);
+    }
+  }
+  for (const kind of ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const) {
+    const matPlan = c.fabricPlans[kind];
+    if (!matPlan) continue;
+    const expectedInputs: NestingPieceInput[] = [];
+    c.pieces.forEach((pc, idx) => {
+      if (pc.kind !== 'cut' || pc.material !== kind) return;
+      expectedInputs.push({
+        id: pc.id,
+        w: pc.w,
+        h: pc.h,
+        netRect: pc.netRect,
+        radius: pc.radius,
+        count: pc.count,
+        material: pc.material,
+        grain: pc.grain,
+        foldEdge: pc.foldEdge,
+        role: pc.role,
+        sourceModuleId: pc.sourceModuleId,
+        sourcePieceIndex: idx,
+      });
+    });
+    const nestingErrors = verifyNestingInvariants(matPlan, expectedInputs);
+    for (const err of nestingErrors) {
+      fail('INV-06', `fabricPlans.${kind}: ${err}`);
     }
   }
 

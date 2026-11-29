@@ -166,6 +166,14 @@ export function roundedRectPath(r: Rect, radius: number): string {
   ].join(' ');
 }
 
+/** Baut den geschlossenen SVG-Pfad für ein einfaches Polygon in Millimeter-Koordinaten. */
+export function polygonPath(points: readonly Point[]): string {
+  if (points.length === 0) return '';
+  const first = points[0]!;
+  const rest = points.slice(1).map((p) => `L${p.x},${p.y}`);
+  return [`M${first.x},${first.y}`, ...rest, 'Z'].join(' ');
+}
+
 /** Rastet einen Wert auf das nächste Vielfache von `step`. */
 export function snapTo(value: number, step: number): Mm {
   if (step <= 0) return mm(value);

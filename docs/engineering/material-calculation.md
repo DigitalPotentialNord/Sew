@@ -193,33 +193,39 @@ Stufe 2  METER  (geschätzt): aus Packing in Bahnen der Stoffbreite     → m
 Modellrechnung. Beide werden angezeigt — aber nur der Meter in der Einkaufsliste, mit
 „ca." und Kennzeichnung.
 
-### 4.3 Das Packing-Verfahren (bewusst einfach, deterministisch)
+### 4.3 Deterministisches 2D-Kontur-Nesting (v1.4.0, `core/nesting.ts`)
 
 ```text
-Eingabe:  Teile (bbox, grainDirection), Stoffbreite w, Verschnittzuschlag v
-Ausgabe:  benötigte Bahnlänge L (mm, aufgerundet auf 10 mm)
+Eingabe:  Teile (Kontur: rect | rounded-rect | polygon, grain, foldEdge),
+          Stoffbreite w, Webkantenfaktor u = 0,98, Mindestabstand g (Default 10 mm),
+          Verschnitt-/Einlaufreserve v = 22 %
+Ausgabe:  FabricPlan als Single Source of Truth für Vorschau, Materialliste, Druck-HTML, SVG & PDF
 
-Verfahren: "First-Fit Decreasing an der Bahn" (Shelf-Packing mit Fadenlauf-Zwang)
-
-1. Teile mit grainDirection = 'lengthwise' → DÜRFEN NICHT gedreht werden
-   (Höhe = Fadenlaufrichtung)
-   Teile mit 'crosswise' → gedreht (Breite = Fadenlaufrichtung)
-   Teile mit 'bias' → wie lengthwise, aber mit Zuschlag
-2. Sortierung (total, stabil): Höhe ↓, Breite ↓, PieceId ↑
-3. Regale bilden: Regalhöhe = max. Teilhöhe des Regals
-4. Regal füllen, solange Σ Breiten ≤ w − 2 × RandMm
-5. L = Σ Regalhöhen + (Regale − 1) × AbstandMm
-6. L_gesamt = ceil((L × (1 + v)) / 10) × 10
+1. Nutzbare Stoffbreite:
+     usableWidthMm = floor(w × u)
+     selvedgeLeftMm = floor((w − usableWidthMm) / 2)
+   Alle Teile liegen streng im Intervall [selvedgeLeftMm, selvedgeLeftMm + usableWidthMm].
+2. Zulässige Rotationen ohne Spiegelung (Kette verläuft vertikal entlang Y):
+   - foldEdge gesetzt               → {0°}
+   - grain = 'along' / 'bias'       → {0°, 180°} (keine 90°-Drehung!)
+   - grain = 'across'               → {0°} (bzw. {0°, 180°} bei Richtungslosigkeit)
+   - grain = 'any' (ohne Nap)       → {0°, 90°, 180°, 270°}
+   Spiegelungen sind ausgeschlossen (positive Orientierung in allen Kandidaten).
+3. Multi-Heuristik-2D-Nesting (Skyline Bottom-Left-Fill, MaxRects BSSF/BLSF, Kontur-NFP-BLF)
+   über mehrere deterministische Sortierreihenfolgen (Fläche ↓, Höhe ↓, Breite ↓, Umfang ↓)
+   mit anschließender Nachverdichtung nach oben/links.
+4. Echte euklidische Konturdistanz (Rechteck, abgerundetes Rechteck, Polygon):
+   Zwischen allen platzierten Teilpaaren gilt minContourDistanceMm(A, B) ≥ g.
+5. Strikte Trennung der drei Verbrauchswerte:
+   - Netto-Stoffhöhe:   rawMeters     = round2(usedHeightMm / 1000)
+   - Kaufempfehlung:    meters        = ceil2(usedHeightMm × (1 + v) / 1000)
+   - Reserveanteil:     reserveMeters = round2(meters − rawMeters)
 ```
 
-**Warum nicht optimales Nesting:** PRD FR-W5. Ein 5 %-Unterschied im Stoffverbrauch ist für eine
-Einkaufsliste irrelevant; ein optimaler Nesting-Algorithmus ist ein eigenes Forschungsfeld und
-würde die Determinismus-Anforderung (D3, D6) deutlich erschweren.
-
-**Der Fadenlauf-Zwang ist die wichtigste Zeile:** Ein Nadelkanal, der quer zugeschnitten wird,
-dehnt sich und lässt die Nadeln fallen (`V-G-11`, `error`). Deshalb ist „darf nicht gedreht
-werden" kein Optimierungshinweis, sondern eine **Konstruktionsregel** — und das Packing muss sie
-respektieren, sonst ist die Materialmenge zu klein.
+**Der Fadenlauf-Zwang bleibt eine harte Konstruktionsregel:** Ein Nadelkanal, der quer
+zugeschnitten wird, dehnt sich und lässt die Nadeln fallen (`V-G-11`, `error`). Deshalb erlaubt
+`allowedRotationsForPiece` bei `grain = 'along'` ausschließlich `{0°, 180°}` (bzw. `{0°}` bei
+Strichrichtung oder Stoffbruchkante) — niemals `90°`.
 
 ### 4.4 Verschnittzuschlag — offengelegt
 
