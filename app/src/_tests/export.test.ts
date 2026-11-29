@@ -9,7 +9,7 @@ const strings: PrintStrings = {
   title: 'Test', projectLabel: 'Projekt', materialLabel: 'Material', cutLabel: 'Zuschnitt',
   pageMapLabel: 'Klebematrix', instructionsLabel: 'Anleitung', calibrationLabel: '50 mm',
   calibrationHint: 'Bitte messen.', seamAllowance: 'Nahtzugabe', piece: 'Teile', count: 'Stück',
-  size: 'Maß', grain: 'Fadenlauf', glue: 'kleben', warning: 'Offene Punkte', step: 'Schritt',
+  size: 'Maß', sizeOpen: 'Aufgeschlagen', sizeFlap: 'Innenfläche', grain: 'Fadenlauf', glue: 'kleben', warning: 'Offene Punkte', step: 'Schritt',
   materialExact: 'genau', materialEstimated: 'geschätzt', footer: 'Fußzeile', legend: 'Legende',
 };
 

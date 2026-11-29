@@ -856,6 +856,8 @@ const M07: ModuleDef = {
   placement: { kind: 'edge', edge: 'right' },
   tags: ['lasche', 'band', 'verschluss', 'closure', 'klett'],
   defaults: { bandbreite: 25, laenge: 220, anzahl: 2, ueberlappung: 40 },
+  // Höhe = min(90, laenge/2): der Höhen-Griff ändert laenge 2:1
+  heightScale: 2,
   fields: [
     { key: 'anzahl', labelKey: 'f.anzahl', kind: 'count', min: 1, max: 2, step: 1, groupKey: 'g.masse' },
     { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', min: 12, max: 60, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
@@ -1776,6 +1778,28 @@ export function moduleDef(id: ModuleTypeId): ModuleDef {
   const def = registry.get(id);
   if (!def) throw new Error(`Unbekannter Modultyp: ${id}`);
   return def;
+}
+
+/**
+ * Feld-Schlüssel für den Breiten-Griff. Nicht jeder Modultyp heißt sein Maß
+ * „breite“ (M07: bandbreite, M08: laschenBreite, M16: breite) — deshalb Muster
+ * statt exakter Gleichheit. Exakter Treffer gewinnt (M04 hat zusätzlich
+ * bandbreite/gegenstandBreite, die NICHT die Modulbreite sind).
+ */
+export function widthFieldKey(def: ModuleDef): string | undefined {
+  return def.fields.find((f) => f.key === 'breite')?.key ?? def.fields.find((f) => /breite$/i.test(f.key))?.key;
+}
+
+/**
+ * Feld-Schlüssel für den Höhen-Griff — analog: „hoehe“, „laenge“ oder ein
+ * Suffix-Match (M08: laschenLaenge).
+ */
+export function heightFieldKey(def: ModuleDef): string | undefined {
+  return (
+    def.fields.find((f) => f.key === 'hoehe')?.key ??
+    def.fields.find((f) => f.key === 'laenge')?.key ??
+    def.fields.find((f) => /hoehe$|laenge$/i.test(f.key))?.key
+  );
 }
 
 export function moduleOrDefaults(id: ModuleTypeId): Params {

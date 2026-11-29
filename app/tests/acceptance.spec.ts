@@ -420,14 +420,14 @@ test.describe('9 — PDF-Datei und Drehung', () => {
     const box = await shape.boundingBox();
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await expect(mod).toHaveClass(/sel/);
-    // Die sel-box verwendet m.rect.w direkt. Da occupied() bei 90°-Rotation
-    // w/h tauscht, ändert sich m.rect.w (35 → 45) — ein zuverlässiger
-    // Indikator, dass die Rotation stattgefunden hat.
-    const selBox = mod.locator('rect.sel-box');
+    // Die sel-box verwendet m.rect.w direkt (liegt im Auswahl-Overlay über dem
+    // Modul). Da occupied() bei 90°-Rotation w/h tauscht, ändert sich m.rect.w —
+    // ein zuverlässiger Indikator, dass die Rotation stattgefunden hat.
+    const selBox = page.locator('.canvas-svg .sel-overlay rect.sel-box');
     const wBefore = await selBox.getAttribute('width');
     await page.keyboard.press('r');
     await expect
-      .poll(async () => page.locator('.canvas-svg g.mod').last().locator('rect.sel-box').getAttribute('width'))
+      .poll(async () => page.locator('.canvas-svg .sel-overlay rect.sel-box').getAttribute('width'))
       .not.toBe(wBefore);
     await expect(page.locator('.pane.right .finding.error')).toHaveCount(0);
   });

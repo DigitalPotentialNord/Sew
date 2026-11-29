@@ -15,7 +15,7 @@ import {
   suggestRepairMove,
 } from '../core/placement';
 import { LIMITS } from '../core/practice';
-import { buildTemplate } from '../core/project';
+import { blankProject, buildTemplate, makeInstance } from '../core/project';
 import { useStore } from '../state/store';
 
 describe('Spatial-Drop-Solver (resolveDropTarget)', () => {
@@ -80,14 +80,16 @@ describe('Live-Evaluierung (evaluateAdd, evaluateMove, evaluateResize)', () => {
   });
 
   it('berechnet Nachbar-Reflow (shiftedModules) exakt beim Umsortieren', () => {
-    const p = buildTemplate('schmuck');
+    // Synthetisches Projekt mit zwei Modulen im selben Slot — unabhängig von
+    // der konkreten Vorlagen-Verteilung auf die Innenflächen.
+    const a = makeInstance('M01', 'r1');
+    const b = makeInstance('M01', 'r1');
+    const p = { ...blankProject('Reflow'), modules: [a, b] };
     const c = construct(p);
-    const r0Left = p.modules.filter((m) => m.rowId === p.rows[0]!.id && m.side === 'left');
-    expect(r0Left.length).toBeGreaterThanOrEqual(2);
-    const secondId = r0Left[1]!.id;
-    const ev = evaluateMove(p, secondId, { side: 'left', rowId: p.rows[0]!.id, index: 0 }, c);
+    const ev = evaluateMove(p, b.id, { side: 'left', rowId: 'r1', index: 0 }, c);
     expect(ev.allowed).toBe(true);
     expect(ev.shiftedModules.length).toBeGreaterThanOrEqual(1);
+    expect(ev.shiftedModules.some((s) => s.id === a.id)).toBe(true);
   });
 
   it('evaluateResize blockiert Breiten, die die Zeile zum Überlaufen bringen', () => {

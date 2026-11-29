@@ -306,25 +306,34 @@ describe('Schema, Hash-Determinismus & Store-Integration (freie 2D-Workflows)', 
     const first = s.project.modules[0]!;
     const beforeHash = s.construction.projectHash;
 
+    // Freien Zielplatz auf der rechten Seite berechnen — die Vorlage belegt
+    // inzwischen beide Innenflächen, daher kein hartkodierter freier Punkt.
+    const withoutFirst: Project = { ...s.project, modules: s.project.modules.filter((m) => m.id !== first.id) };
+    const spot = findBestFreePlacement(withoutFirst, first.typeId, 'right', first.params, undefined, first.rotation);
+    expect(spot.target.side).toBe('right');
+    expect(spot.evaluation.allowed).toBe(true);
+
     // Freie Bewegung auf die rechte Seite → 1 Undo-Schritt
-    const ev = s.moveFree(first.id, { side: 'right', xMm: 25, yMm: 35 });
+    const ev = s.moveFree(first.id, spot.target);
     expect(ev.allowed).toBe(true);
     const movedInst = useStore.getState().project.modules.find((m) => m.id === first.id)!;
     expect(isFreePositioned(movedInst)).toBe(true);
     expect(movedInst.side).toBe('right');
-    expect(movedInst.xMm).toBe(25);
-    expect(movedInst.yMm).toBe(35);
+    expect(movedInst.xMm).toBe(spot.target.xMm);
+    expect(movedInst.yMm).toBe(spot.target.yMm);
 
-    // Nudge +5/+10 mm
+    // Nudge +5/+10 mm (am Panelrand geclampt)
     useStore.getState().nudgeFree([first.id], 5, 10);
     const nudged = useStore.getState().project.modules.find((m) => m.id === first.id)!;
-    expect(nudged.xMm).toBe(30);
-    expect(nudged.yMm).toBe(45);
+    expect(nudged.xMm).toBeGreaterThanOrEqual(movedInst.xMm!);
+    expect(nudged.xMm).toBeLessThanOrEqual(movedInst.xMm! + 5);
+    expect(nudged.yMm).toBeGreaterThanOrEqual(movedInst.yMm!);
+    expect(nudged.yMm).toBeLessThanOrEqual(movedInst.yMm! + 10);
 
     // Ausrichten rechts bündig
     useStore.getState().alignSelected('right', [first.id]);
     const aligned = useStore.getState().project.modules.find((m) => m.id === first.id)!;
-    expect(aligned.xMm).toBeGreaterThan(30);
+    expect(aligned.xMm).toBeGreaterThanOrEqual(nudged.xMm!);
 
     // 3× Undo stellt exakt den Ausgangszustand wieder her
     useStore.getState().undo();
