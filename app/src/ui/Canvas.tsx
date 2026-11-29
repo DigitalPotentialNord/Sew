@@ -182,23 +182,18 @@ export function Canvas(): JSX.Element {
     if (!session.zoomTouched) fit(false);
   }, [fit, project.id, c.book.w, c.book.h, session.zoomTouched]);
 
-  // Tastaturkürzel: Leertaste (Pan), Entf, R (Drehen), Esc, Alt+Pfeile (strenges Verschieben)
+  // Canvas-lokale Tastaturkürzel: Leertaste (Pan) und Alt+Pfeile (strenges Verschieben).
+  // Globale Kürzel (Entf, R/Drehen, Esc, Undo/Redo, Duplizieren) liegen zentral in App.tsx,
+  // damit kein Tastendruck doppelt (z. B. 2×90° = 180°) ausgelöst wird.
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (isInteractiveTarget(e.target) || session.startOpen) return;
+      const state = useStore.getState();
+      if (state.pendingDiscard || state.session.startOpen || state.session.helpOpen || state.session.folded) return;
+      if (isInteractiveTarget(e.target)) return;
       if (e.code === 'Space') {
         e.preventDefault();
         setSpaceDown(true);
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && session.selection.length > 0) {
-        e.preventDefault();
-        remove(session.selection);
-      }
-      if (e.key === 'r' && session.selection.length === 1) {
-        e.preventDefault();
-        rotate(session.selection[0]!);
-      }
-      if (e.key === 'Escape') select([]);
       if (e.altKey && session.selection.length === 1 && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         const modId = session.selection[0]!;
         const inst = project.modules.find((m) => m.id === modId);
@@ -238,7 +233,7 @@ export function Canvas(): JSX.Element {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [session.selection, session.startOpen, project.modules, project.rows, remove, rotate, select, relocate]);
+  }, [session.selection, project.modules, project.rows, relocate]);
 
   const toWorld = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {

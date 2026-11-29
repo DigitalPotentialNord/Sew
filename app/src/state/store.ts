@@ -575,12 +575,14 @@ export const useStore = create<StoreState>((set, get) => {
     remove: (ids) => {
       if (ids.length === 0) return;
       const p = get().project;
-      const removable = ids.filter((id) => !p.modules.find((m) => m.id === id)?.locked);
+      const existing = ids.filter((id) => p.modules.some((m) => m.id === id));
+      if (existing.length === 0) return;
+      const removable = existing.filter((id) => !p.modules.find((m) => m.id === id)?.locked);
       if (removable.length === 0) {
         get().toast(t('place.lockedBlocked'), 'info');
         return;
       }
-      if (removable.length < ids.length) {
+      if (removable.length < existing.length) {
         get().toast(t('place.lockedBlocked'), 'info');
       }
       get().setPar((prev) => removeInstance(prev, removable));
