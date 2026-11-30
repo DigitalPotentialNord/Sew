@@ -2387,8 +2387,101 @@ table.data tbody tr:hover { background: var(--surface-2); }
   white-space: nowrap;
 }
 
+/* ── Grundformen-Auswahl & Snap-on-Außenkanten-Anker ─────────────────────── */
+.form-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.form-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.form-picker-card:hover {
+  border-color: var(--ink-2);
+  background: var(--bg-soft);
+}
+.form-picker-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft, rgba(45, 110, 95, 0.09));
+}
+.form-picker-card strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.form-picker-card span {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
 
+.form-closed-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+}
+.form-closed-label {
+  color: var(--ink-2);
+}
 
+.lib-snap-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #1f5c4d;
+  background: rgba(45, 110, 95, 0.12);
+  border: 1px solid rgba(45, 110, 95, 0.3);
+  vertical-align: middle;
+}
 
+.mod.mod-exterior .mod-shape {
+  fill: #f3ede1;
+  stroke: #5c4b37;
+}
 
-
+.snap-anchor-node .snap-anchor-halo {
+  fill: rgba(45, 110, 95, 0.14);
+  stroke: rgba(45, 110, 95, 0.45);
+  stroke-width: 1px;
+  stroke-dasharray: 2.5 2;
+}
+.snap-anchor-node .snap-anchor-dot {
+  fill: #2d6e5f;
+  stroke: #ffffff;
+  stroke-width: 1.3px;
+}
+.snap-anchor-node.incompat .snap-anchor-halo {
+  fill: rgba(120, 115, 108, 0.08);
+  stroke: rgba(120, 115, 108, 0.3);
+}
+.snap-anchor-node.incompat .snap-anchor-dot {
+  fill: #9b958c;
+}
+.snap-anchor-node.mounted .snap-anchor-dot {
+  fill: #b45309;
+}
+.snap-anchor-node.target .snap-anchor-halo {
+  fill: rgba(45, 110, 95, 0.28);
+  stroke: #1f5c4d;
+  stroke-width: 1.6px;
+}

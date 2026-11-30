@@ -9,13 +9,14 @@
  */
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
+import { FORMS, anchorsFor, designView, formDef, normalizeBase } from '../core/forms';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { derivedDimension, moduleDef } from '../core/modules';
 import { paramRule } from '../core/parametric';
-import { suggestRepairMove, type AlignKind } from '../core/placement';
+import { compatibleAnchorsForModule, suggestRepairMove, type AlignKind } from '../core/placement';
 import { LIMITS, PRACTICE } from '../core/practice';
-import type { Finding, ModuleTypeId, ParamValue } from '../core/types';
+import type { BaseFormId, Finding, ModuleTypeId, ParamValue } from '../core/types';
 import type { Side } from '../core/construction';
 import { useStore, type FabricThemeId } from '../state/store';
 import { fmtMm, t } from '../i18n/de';
@@ -340,8 +341,12 @@ export function Properties(): JSX.Element {
           </div>
         ))}
 
-        {/* Position: Innenfläche + freie 2D-Koordinaten (X/Y) + Ausrichten + Zeile */}
-        <div className="props-group-label">{t('props.position2')}</div>
+        {/* Position: bei Außen-Verschlussmodulen echte Snap-on-Außenkanten-Anker, sonst Innenfläche + 2D-Koordinaten */}
+        <div className="props-group-label">{placed.exterior ? t('anchor.section') : t('props.position2')}</div>
+        {placed.exterior ? (
+          <ExteriorAnchorControls id={id} typeId={inst.typeId as ModuleTypeId} anchorId={placed.anchorId} locked={inst.locked} />
+        ) : (
+        <>
         <div className="field">
           <span className="field-label">{t('side.label')}</span>
           <div className="side-seg" role="group" aria-label={t('side.label')}>
@@ -350,7 +355,8 @@ export function Properties(): JSX.Element {
               aria-pressed={inst.side === 'left'}
               disabled={inst.locked}
               onClick={() => {
-                const origin = inst.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+                const d = designView(normalizeBase(project.base));
+                const origin = inst.side === 'right' ? d.rightOrigin : 0;
                 const localX = Math.round(placed.rect.x - origin);
                 if (placed.freePositioned) moveFree(id, { side: 'left', xMm: localX, yMm: Math.round(placed.rect.y) });
                 else {
@@ -366,7 +372,8 @@ export function Properties(): JSX.Element {
               aria-pressed={inst.side === 'right'}
               disabled={inst.locked}
               onClick={() => {
-                const origin = inst.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+                const d = designView(normalizeBase(project.base));
+                const origin = inst.side === 'right' ? d.rightOrigin : 0;
                 const localX = Math.round(placed.rect.x - origin);
                 if (placed.freePositioned) moveFree(id, { side: 'right', xMm: localX, yMm: Math.round(placed.rect.y) });
                 else {
@@ -383,11 +390,12 @@ export function Properties(): JSX.Element {
 
         {/* Freie 2D-Koordinaten (X, Y) innerhalb der gewählten Innenfläche */}
         {(() => {
-          const origin = placed.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+          const d = designView(normalizeBase(project.base));
+          const origin = placed.side === 'right' ? d.rightOrigin : 0;
           const localX = Math.round(placed.rect.x - origin);
           const localY = Math.round(placed.rect.y);
-          const maxX = Math.max(PRACTICE.edgeMarginMm, Math.round(project.base.widthMm - PRACTICE.edgeMarginMm - placed.rect.w));
-          const maxY = Math.max(PRACTICE.edgeMarginMm, Math.round(project.base.heightMm - PRACTICE.edgeMarginMm - placed.rect.h));
+          const maxX = Math.max(PRACTICE.edgeMarginMm, Math.round(d.faceW - PRACTICE.edgeMarginMm - placed.rect.w));
+          const maxY = Math.max(PRACTICE.edgeMarginMm, Math.round(d.faceH - PRACTICE.edgeMarginMm - placed.rect.h));
           return (
             <div className="pos-xy-row">
               <NumberField
@@ -486,13 +494,25 @@ export function Properties(): JSX.Element {
             </Button>
           </div>
         ) : null}
+        </>
+        )}
         {expert ? (
           <div className="kv" style={{ marginTop: 8 }}>
             <dt>x</dt><dd>{fmtMm(placed.rect.x, unit)}</dd>
             <dt>y</dt><dd>{fmtMm(placed.rect.y, unit)}</dd>
             <dt>{t('f.breite')} × {t('f.hoehe')}</dt><dd>{fmtMm(placed.rect.w, unit)} × {fmtMm(placed.rect.h, unit)}</dd>
-            <dt>{t('canvas.rotate')}</dt><dd>{inst.rotation}°</dd>
-            <dt>Pos</dt><dd>{idx + 1} / {c.modules.filter((m) => m.rowId === placed.rowId).length}</dd>
+            <dt>{t('canvas.rotate')}</dt><dd>{placed.rotation}°</dd>
+            {placed.exterior ? (
+              <>
+                <dt>{t('anchor.section')}</dt>
+                <dd>{placed.anchorId ?? '—'}</dd>
+              </>
+            ) : (
+              <>
+                <dt>Pos</dt>
+                <dd>{idx + 1} / {c.modules.filter((m) => !m.exterior && m.rowId === placed.rowId).length}</dd>
+              </>
+            )}
           </div>
         ) : null}
 
@@ -625,6 +645,12 @@ export function fixLabel(finding: Finding): string {
       return t('fix.removeModule');
     case 'addModule':
       return t('fix.addModule');
+    case 'setAnchor':
+      return t('fix.setAnchor');
+    case 'setBaseDim':
+      return t('fix.setBaseDim', { toMm: Math.round(fix.toMm) });
+    case 'setBaseForm':
+      return t('fix.setBaseForm');
     default:
       return t('fix.repair');
   }
@@ -712,7 +738,7 @@ function RowStructureManager(): JSX.Element {
       <Collapsible title={`${t('props.rows')} (${project.rows.length})`} defaultOpen={true}>
         <div className="row-mgr-list">
           {project.rows.map((row, rowIdx) => {
-            const mods = project.modules.filter((m) => m.rowId === row.id);
+            const mods = project.modules.filter((m) => m.rowId === row.id && !moduleDef(m.typeId as ModuleTypeId).exterior);
             const hasLocked = mods.some((m) => m.locked);
             return (
               <div key={row.id} className="row-mgr-card">
@@ -800,25 +826,96 @@ function RowStructureManager(): JSX.Element {
   );
 }
 
-function BaseProperties(): JSX.Element {
+function ExteriorAnchorControls({
+  id,
+  typeId,
+  anchorId,
+  locked,
+}: {
+  readonly id: string;
+  readonly typeId: ModuleTypeId;
+  readonly anchorId?: string;
+  readonly locked: boolean;
+}): JSX.Element {
   const project = useStore((s) => s.project);
-  const fabricTheme = useStore((s) => s.session.fabricTheme);
-  const setFabricTheme = useStore((s) => s.setFabricTheme);
+  const snapToAnchor = useStore((s) => s.snapToAnchor);
+  const snapToolActive = useStore((s) => s.session.snapToolActive);
+  const toggleSnapTool = useStore((s) => s.toggleSnapTool);
+  const compat = useMemo(() => compatibleAnchorsForModule(project, typeId), [project, typeId]);
+  const allAnchors = useMemo(() => anchorsFor(normalizeBase(project.base)), [project.base]);
+  const list = compat.length > 0 ? compat : allAnchors;
+  const currentId = anchorId ?? list[0]?.id ?? '';
+
+  return (
+    <div className="anchor-panel" data-testid="exterior-anchor-controls">
+      <p className="hint" style={{ marginTop: 0, marginBottom: 8 }}>{t('anchor.hint')}</p>
+      {list.length > 0 ? (
+        <SelectField
+          label={t('anchor.section')}
+          value={currentId}
+          disabled={locked}
+          options={list.map((a) => ({ value: a.id, label: t(a.labelKey) }))}
+          onChange={(nextAid) => {
+            snapToAnchor(id, nextAid);
+          }}
+        />
+      ) : null}
+      <div style={{ marginTop: 6, marginBottom: 8 }}>
+        <Button
+          size="sm"
+          variant="outline"
+          icon="snap"
+          block
+          active={snapToolActive}
+          onClick={() => toggleSnapTool()}
+        >
+          {t('anchor.snapTool')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function BaseFormFields({ showPresets = true }: { readonly showPresets?: boolean }): JSX.Element {
+  const project = useStore((s) => s.project);
   const setPar = useStore((s) => s.setPar);
-  const swapSides = useStore((s) => s.swapSides);
+  const setBaseForm = useStore((s) => s.setBaseForm);
+  const setBaseDim = useStore((s) => s.setBaseDim);
+  const setBaseOption = useStore((s) => s.setBaseOption);
   const autoFitSpine = useStore((s) => s.autoFitSpine);
   const unit = project.settings.unit;
 
+  const norm = useMemo(() => normalizeBase(project.base), [project.base]);
+  const fDef = useMemo(() => formDef(norm.form), [norm.form]);
+  const d = useMemo(() => designView(norm), [norm]);
+  const closed = { w: d.closedW, h: d.closedH, d: d.closedD };
   const bulk = useMemo(
     () => computeSpineBulk(project.modules, project.base.hasLining),
     [project.modules, project.base.hasLining],
   );
-  const needSpine = Math.max(LIMITS.spineWidthMm.min, bulk.requiredSpineMm);
+  const spineSpec = fDef.dims.find((x) => x.key === 'spineWidthMm' && !x.derived);
+  const needSpine = spineSpec ? Math.max(spineSpec.min, Math.min(spineSpec.max, bulk.requiredSpineMm)) : bulk.requiredSpineMm;
 
   return (
-    <div style={{ borderTop: '1px solid var(--line)', marginTop: 'var(--s2)', paddingTop: 'var(--s2)' }}>
-      <Collapsible title={t('props.base')}>
-        <div className="field">
+    <>
+      <SelectField
+        label={t('form.section')}
+        value={norm.form}
+        help={t(fDef.descKey)}
+        options={FORMS.map((f) => ({ value: f.id, label: t(f.nameKey) }))}
+        onChange={(v) => setBaseForm(v as BaseFormId)}
+      />
+      <div className="form-closed-readout" data-testid="closed-size-readout">
+        <span className="form-closed-label">{t('form.closedSize')}</span>
+        <strong>
+          {closed.d > 0
+            ? t('form.closedSizeValue', { w: Math.round(closed.w), h: Math.round(closed.h), d: Math.round(closed.d) })
+            : t('form.closedSizeFlat', { w: Math.round(closed.w), h: Math.round(closed.h) })}
+        </strong>
+      </div>
+
+      {showPresets && norm.form === 'book' ? (
+        <div className="field" style={{ marginTop: 8 }}>
           <span className="field-label">{t('props.presets')}</span>
           <div className="preset-grid">
             {BASE_PRESETS.map((pr) => {
@@ -838,27 +935,101 @@ function BaseProperties(): JSX.Element {
             })}
           </div>
         </div>
+      ) : null}
 
-        <NumberField label={t('proj.width')} value={project.base.widthMm} min={LIMITS.baseWidthMm.min} max={LIMITS.baseWidthMm.max} step={5} unit="mm" displayUnit={unit} slider onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, widthMm: v } }))} />
-        <NumberField label={t('proj.height')} value={project.base.heightMm} min={LIMITS.baseHeightMm.min} max={LIMITS.baseHeightMm.max} step={5} unit="mm" displayUnit={unit} slider onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, heightMm: v } }))} />
-        <NumberField label={t('proj.spine')} value={project.base.spineWidthMm} min={LIMITS.spineWidthMm.min} max={LIMITS.spineWidthMm.max} step={2} unit="mm" displayUnit={unit} onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, spineWidthMm: v } }))} />
-        {project.modules.length > 0 ? (
-          <div style={{ marginTop: -4, marginBottom: 10 }}>
-            <Button
-              size="sm"
-              variant="outline"
-              icon="sparkle"
-              block
-              disabled={Math.round(project.base.spineWidthMm) === needSpine}
-              onClick={autoFitSpine}
-              title={t('props.spineAutoHint', { mm: needSpine })}
-            >
-              {t('props.spineAuto')} ({fmtMm(needSpine, unit)})
-            </Button>
-          </div>
-        ) : null}
-        <NumberField label={t('proj.radius')} value={project.base.cornerRadiusMm} min={LIMITS.cornerRadiusMm.min} max={LIMITS.cornerRadiusMm.max} step={2} unit="mm" displayUnit={unit} onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, cornerRadiusMm: v } }))} />
-        <Switch label={t('proj.lining')} checked={project.base.hasLining} onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, hasLining: v } }))} />
+      {fDef.dims.map((dim) => {
+        const val =
+          dim.key === 'widthMm' && dim.derived
+            ? d.faceW
+            : (norm[dim.key] ?? dim.min);
+        return (
+          <Fragment key={dim.key}>
+            <NumberField
+              label={t(dim.labelKey)}
+              value={Math.round(val)}
+              min={dim.min}
+              max={dim.max}
+              step={dim.step}
+              unit="mm"
+              displayUnit={unit}
+              derived={dim.derived}
+              help={dim.helpKey ? t(dim.helpKey) : undefined}
+              slider={!dim.derived && dim.max - dim.min >= 80}
+              onChange={(v) => setBaseDim(dim.key, v)}
+            />
+            {dim.key === 'spineWidthMm' && !dim.derived && project.modules.length > 0 && norm.form === 'book' ? (
+              <div style={{ marginTop: -4, marginBottom: 10 }}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon="sparkle"
+                  block
+                  disabled={Math.round(project.base.spineWidthMm) === needSpine}
+                  onClick={autoFitSpine}
+                  title={t('props.spineAutoHint', { mm: needSpine })}
+                >
+                  {t('props.spineAuto')} ({fmtMm(needSpine, unit)})
+                </Button>
+              </div>
+            ) : null}
+          </Fragment>
+        );
+      })}
+
+      {fDef.options.map((opt) => {
+        const curVal = norm.options?.[opt.key] ?? opt.default;
+        if (opt.kind === 'bool') {
+          return (
+            <Switch
+              key={opt.key}
+              label={t(opt.labelKey)}
+              checked={curVal === true}
+              onChange={(v) => setBaseOption(opt.key, v)}
+            />
+          );
+        }
+        if (opt.kind === 'enum') {
+          return (
+            <Segmented
+              key={opt.key}
+              label={t(opt.labelKey)}
+              value={String(curVal)}
+              options={(opt.options ?? []).map((ch) => ({ value: ch.value, label: t(ch.labelKey) }))}
+              onChange={(v) => setBaseOption(opt.key, v)}
+            />
+          );
+        }
+        return (
+          <NumberField
+            key={opt.key}
+            label={t(opt.labelKey)}
+            value={typeof curVal === 'number' ? curVal : Number(opt.default)}
+            min={opt.min ?? 0}
+            max={opt.max ?? 10}
+            step={opt.step ?? 1}
+            help={opt.helpKey ? t(opt.helpKey) : undefined}
+            onChange={(v) => setBaseOption(opt.key, v)}
+          />
+        );
+      })}
+
+      <Switch label={t('proj.lining')} checked={project.base.hasLining} onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, hasLining: v } }))} />
+    </>
+  );
+}
+
+function BaseProperties(): JSX.Element {
+  const project = useStore((s) => s.project);
+  const fabricTheme = useStore((s) => s.session.fabricTheme);
+  const setFabricTheme = useStore((s) => s.setFabricTheme);
+  const setPar = useStore((s) => s.setPar);
+  const swapSides = useStore((s) => s.swapSides);
+  const unit = project.settings.unit;
+
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', marginTop: 'var(--s2)', paddingTop: 'var(--s2)' }}>
+      <Collapsible title={t('props.base')}>
+        <BaseFormFields showPresets={true} />
 
         {project.modules.length > 0 ? (
           <div style={{ marginTop: 8 }}>

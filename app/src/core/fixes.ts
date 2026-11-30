@@ -3,6 +3,7 @@
  * `applyFix` ist die EINZIGE Stelle, an der ein Finding das Projekt verändert.
  */
 import { clamp } from './geometry';
+import { defaultDimsFor, dimSpec, normalizeBase } from './forms';
 import { moduleDef } from './modules';
 import { LIMITS } from './practice';
 import type { Finding, FixKind, Side } from './types';
@@ -12,7 +13,7 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Reine, idempotente Atom-Verschiebung eines Moduls auf `(side, rowId, index)`
- * — wobei `index` der 0-basierte Platz INNERHALB von `(rowId, side)` ist.
+ * — wobei `index` der 0-basierter Platz INNERHALB von `(rowId, side)` ist.
  * Die Reihenfolge aller anderen Zeilen und der Gegenseite bleibt unberührt.
  */
 export function relocateInModules(
@@ -59,30 +60,86 @@ export function applyFix(p: Project, fix: FixKind): Project {
   const touch = (next: Omit<Project, 'updatedAt'>): Project => ({ ...next, updatedAt: p.updatedAt });
 
   switch (fix.kind) {
-    case 'widenBase':
+    case 'widenBase': {
+      // Für Formen mit abgeleiteter Flächenbreite (Rund: π·D/2, Dreieck: Schenkel)
+      // wird das ursächliche Nutzermaß (Durchmesser bzw. Dreieckshöhe) vergrößert.
+      if (p.base.form === 'round') {
+        const curD = p.base.depthMm ?? 80;
+        const needD = Math.ceil((2 * fix.toMm) / Math.PI);
+        const spec = dimSpec('round', 'depthMm');
+        const nextD = Math.round(clamp(Math.max(curD + 2, needD), spec?.min ?? 60, spec?.max ?? 140));
+        return touch({ ...p, base: normalizeBase({ ...p.base, depthMm: nextD }) });
+      }
+      if (p.base.form === 'triangle') {
+        const base = p.base.spineWidthMm;
+        const needHt = Math.ceil(Math.sqrt(Math.max(0, fix.toMm ** 2 - (base / 2) ** 2)));
+        const spec = dimSpec('triangle', 'depthMm');
+        const nextHt = Math.round(clamp(Math.max((p.base.depthMm ?? 60) + 2, needHt), spec?.min ?? 30, spec?.max ?? 120));
+        return touch({ ...p, base: normalizeBase({ ...p.base, depthMm: nextHt }) });
+      }
+      const spec = dimSpec(p.base.form, 'widthMm');
+      const min = spec?.min ?? LIMITS.baseWidthMm.min;
+      const max = spec?.max ?? LIMITS.baseWidthMm.max;
       return touch({
         ...p,
-        base: { ...p.base, widthMm: Math.round(clamp(fix.toMm, LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max)) },
+        base: { ...p.base, widthMm: Math.round(clamp(fix.toMm, min, max)) },
       });
-    case 'growHeight':
+    }
+    case 'growHeight': {
+      const spec = dimSpec(p.base.form, 'heightMm');
+      const min = spec?.min ?? LIMITS.baseHeightMm.min;
+      const max = spec?.max ?? LIMITS.baseHeightMm.max;
       return touch({
         ...p,
-        base: { ...p.base, heightMm: Math.round(clamp(fix.toMm, LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max)) },
+        base: { ...p.base, heightMm: Math.round(clamp(fix.toMm, min, max)) },
       });
+    }
     case 'setFabricWidth':
       return touch({
         ...p,
         settings: { ...p.settings, fabricWidthMm: Math.round(clamp(fix.toMm, LIMITS.fabricWidthMm.min, LIMITS.fabricWidthMm.max)) },
       });
-    case 'setCornerRadius':
+    case 'setCornerRadius': {
+      const spec = dimSpec(p.base.form, 'cornerRadiusMm');
+      const min = spec?.min ?? LIMITS.cornerRadiusMm.min;
+      const max = spec?.max ?? LIMITS.cornerRadiusMm.max;
       return touch({
         ...p,
-        base: { ...p.base, cornerRadiusMm: Math.round(clamp(fix.toMm, LIMITS.cornerRadiusMm.min, LIMITS.cornerRadiusMm.max)) },
+        base: { ...p.base, cornerRadiusMm: Math.round(clamp(fix.toMm, min, max)) },
       });
-    case 'setSpineWidth':
+    }
+    case 'setSpineWidth': {
+      const spec = dimSpec(p.base.form, 'spineWidthMm');
+      const min = spec?.min ?? LIMITS.spineWidthMm.min;
+      const max = spec?.max ?? LIMITS.spineWidthMm.max;
       return touch({
         ...p,
-        base: { ...p.base, spineWidthMm: Math.round(clamp(fix.toMm, LIMITS.spineWidthMm.min, LIMITS.spineWidthMm.max)) },
+        base: { ...p.base, spineWidthMm: Math.round(clamp(fix.toMm, min, max)) },
+      });
+    }
+    case 'setBaseDim': {
+      if (!Number.isFinite(fix.toMm)) return p;
+      const spec = dimSpec(p.base.form, fix.key);
+      const min = spec?.min ?? 0;
+      const max = spec?.max ?? LIMITS.baseWidthMm.max;
+      const v = Math.round(clamp(fix.toMm, min, max));
+      const updated = { ...p.base, [fix.key]: v };
+      return touch({
+        ...p,
+        base: p.base.form === 'book' && p.base.options === undefined ? updated : normalizeBase(updated),
+      });
+    }
+    case 'setBaseForm': {
+      const nextDefaults = defaultDimsFor(fix.form);
+      return touch({
+        ...p,
+        base: { ...nextDefaults, hasLining: p.base.hasLining },
+      });
+    }
+    case 'setAnchor':
+      return touch({
+        ...p,
+        modules: p.modules.map((m) => (m.id === fix.moduleId ? { ...m, anchorId: fix.anchorId } : m)),
       });
     case 'setRotation':
       return touch({

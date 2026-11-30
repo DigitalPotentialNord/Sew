@@ -4,9 +4,10 @@
  * Reine, deterministische Selbstprüfung über 18 mathematische und nähtechnische
  * Zusicherungen — eingesetzt in Property-Tests, Regressions-Tests und Audits.
  */
-import { rectsOverlap } from './geometry';
-import { construct, type Construction, type Project } from './construction';
+import { mm, rectsOverlap } from './geometry';
+import { construct, SHEET_MATERIAL_KINDS, type Construction, type Project } from './construction';
 import { applyFix } from './fixes';
+import { designView, normalizeBase } from './forms';
 import { verifyNestingInvariants, type NestingPieceInput } from './nesting';
 import { PRACTICE } from './practice';
 
@@ -36,13 +37,13 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     fail('INV-01', `evaluation nicht deterministisch`);
   }
 
-  // INV-02: Buch- & Flap-Geometrie exakt & ganzzahlig
-  const expectedBookW = 2 * p.base.widthMm + p.base.spineWidthMm;
-  if (c.book.w !== expectedBookW || c.book.h !== p.base.heightMm) {
-    fail('INV-02', `book=${c.book.w}×${c.book.h}, erwartet ${expectedBookW}×${p.base.heightMm}`);
+  // INV-02: Buch- & Flap-Geometrie exakt & ganzzahlig (aus normalisierter Grundform)
+  const d = designView(normalizeBase(p.base));
+  if (c.book.w !== d.bookW || c.book.h !== d.bookH) {
+    fail('INV-02', `book=${c.book.w}×${c.book.h}, erwartet ${d.bookW}×${d.bookH}`);
   }
-  if (c.flap.w !== p.base.widthMm || c.flap.h !== p.base.heightMm) {
-    fail('INV-02', `flap=${c.flap.w}×${c.flap.h}, erwartet ${p.base.widthMm}×${p.base.heightMm}`);
+  if (c.flap.w !== d.faceW || c.flap.h !== d.faceH) {
+    fail('INV-02', `flap=${c.flap.w}×${c.flap.h}, erwartet ${d.faceW}×${d.faceH}`);
   }
 
   // INV-03: Schnittteile gültig, positiv, netRect liegt in cutRect
@@ -84,14 +85,6 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
 
   // INV-06 & INV-07: Zuschnittpläne aller Flächenmaterialien überlappungsfrei, abstandstreu & vollständig
   if (c.fabricPlan) {
-    const rects = c.fabricPlan.pieces.map((x) => x.rect);
-    for (let i = 0; i < rects.length; i++) {
-      for (let j = i + 1; j < rects.length; j++) {
-        if (rectsOverlap(rects[i]!, rects[j]!)) {
-          fail('INV-06', `fabricPlan Überlappung zwischen ${c.fabricPlan.pieces[i]!.pieceId} und ${c.fabricPlan.pieces[j]!.pieceId}`);
-        }
-      }
-    }
     const expectedFabricCount = c.pieces
       .filter((pc) => pc.kind === 'cut' && pc.material === 'fabric')
       .reduce((sum, pc) => sum + pc.count, 0);
@@ -99,7 +92,7 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
       fail('INV-07', `fabricPlan hat ${c.fabricPlan.pieces.length} Teile, erwartet ${expectedFabricCount}`);
     }
   }
-  for (const kind of ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const) {
+  for (const kind of SHEET_MATERIAL_KINDS) {
     const matPlan = c.fabricPlans[kind];
     if (!matPlan) continue;
     const expectedInputs: NestingPieceInput[] = [];
@@ -111,11 +104,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
         h: pc.h,
         netRect: pc.netRect,
         radius: pc.radius,
+        ...(pc.cutPoly && pc.cutPoly.length >= 3 && pc.shape !== 'circle'
+          ? { contour: pc.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })) }
+          : {}),
         count: pc.count,
         material: pc.material,
         grain: pc.grain,
         foldEdge: pc.foldEdge,
-        role: pc.role,
+        role: pc.role === 'construction' ? 'panel' : pc.role,
         sourceModuleId: pc.sourceModuleId,
         sourcePieceIndex: idx,
       });
@@ -194,23 +190,33 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     fail('INV-13', `0 Fehler / 0 Hinweise sollte approved sein, war ${c.evaluation.verdict}`);
   }
 
-  // INV-15: Modulpositionen pro Seite — zeilengepackte Module überlappen nie;
-  // bei 0 Fehlern gibt es weder stillen Rand-/Falz-Übertritt noch stille 2D-Überlappung.
-  const rightOrigin = p.base.widthMm + p.base.spineWidthMm;
+  // INV-15: Modulpositionen pro Seite — zeilengepackte Innen-Module überlappen nie;
+  // Außenkanten-Module ragen nie in den Innenraum hinein.
+  const rightOrigin = d.rightOrigin;
   const bySlot = new Map<string, typeof c.modules[number][]>();
   for (const m of c.modules) {
-    const minX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
-    if (!m.freePositioned && m.rect.x < minX) {
-      fail('INV-15', `Modul ${m.instanceId} beginnt links vom Rand (${m.rect.x} < ${minX})`);
-    }
-    if (m.freePositioned && errCount === 0 && (m.rect.x < minX - 0.5 || m.rect.y < PRACTICE.edgeMarginMm - 0.5)) {
-      fail('INV-15', `Freies Modul ${m.instanceId} überschreitet Rand/Falz ohne Error-Finding!`);
-    }
-    if (!m.freePositioned) {
-      const key = `${m.rowId}|${m.side}`;
-      const arr = bySlot.get(key) ?? [];
-      arr.push(m);
-      bySlot.set(key, arr);
+    if (m.exterior) {
+      // INV-20: Außenkanten-Bauteile (fore/top/bottom/wrap) ragen niemals in den Innenraum hinein!
+      if (m.anchorEdge && m.anchorEdge !== 'surface') {
+        const interiorRect = { x: 0 as typeof m.rect.x, y: 0 as typeof m.rect.y, w: c.book.w, h: c.book.h };
+        if (rectsOverlap(m.rect, interiorRect)) {
+          fail('INV-20', `Außen-Bauteil ${m.instanceId} (${m.typeId}) ragt in den Innenraum hinein!`);
+        }
+      }
+    } else {
+      const minX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
+      if (!m.freePositioned && m.rect.x < minX) {
+        fail('INV-15', `Modul ${m.instanceId} beginnt links vom Rand (${m.rect.x} < ${minX})`);
+      }
+      if (m.freePositioned && errCount === 0 && (m.rect.x < minX - 0.5 || m.rect.y < PRACTICE.edgeMarginMm - 0.5)) {
+        fail('INV-15', `Freies Modul ${m.instanceId} überschreitet Rand/Falz ohne Error-Finding!`);
+      }
+      if (!m.freePositioned) {
+        const key = `${m.rowId}|${m.side}`;
+        const arr = bySlot.get(key) ?? [];
+        arr.push(m);
+        bySlot.set(key, arr);
+      }
     }
     // INV-19: Äußere Nahtzugaben-Kontur (seamRect) umschließt Fertigmaß (rect) strikt
     const ea = m.edgeAllowances;
@@ -236,8 +242,10 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   if (errCount === 0) {
     for (let i = 0; i < c.modules.length; i++) {
       const a = c.modules[i]!;
+      if (a.exterior) continue;
       for (let j = i + 1; j < c.modules.length; j++) {
         const b = c.modules[j]!;
+        if (b.exterior) continue;
         if (a.side === b.side && rectsOverlap(a.rect, b.rect)) {
           fail('INV-15', `Stille 2D-Überlappung ohne Error-Finding: ${a.instanceId} & ${b.instanceId}`);
         }
@@ -245,10 +253,11 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     }
   }
 
-  // INV-16 & INV-17: Kein stiller Überlauf ohne harten Error
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-  const availH = p.base.heightMm - 2 * PRACTICE.edgeMarginMm;
+  // INV-16 & INV-17: Kein stiller Überlauf ohne harten Error (Innen-Module)
+  const availW = d.faceW - 2 * PRACTICE.edgeMarginMm;
+  const availH = d.faceH - 2 * PRACTICE.edgeMarginMm;
   for (const m of c.modules) {
+    if (m.exterior) continue;
     const maxX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm + availW : PRACTICE.edgeMarginMm + availW;
     if (m.rect.x + m.rect.w > maxX + 0.5 && errCount === 0) {
       fail('INV-16', `Stiller Breitenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
@@ -263,7 +272,7 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     if (!Number.isFinite(mat.amount) || mat.amount <= 0) {
       fail('INV-18', `Ungültige Materialmenge bei ${mat.spec}: ${mat.amount}`);
     }
-    if ((mat.kind === 'fabric' || mat.kind === 'lining' || mat.kind === 'thread') && mat.certainty !== 'estimated') {
+    if ((mat.kind === 'fabric' || mat.kind === 'contrast' || mat.kind === 'lining' || mat.kind === 'thread') && mat.certainty !== 'estimated') {
       fail('INV-18', `Material ${mat.kind} muss certainty='estimated' sein`);
     }
   }

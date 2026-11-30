@@ -4,6 +4,7 @@
  */
 import { useMemo } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
+import { designView, normalizeBase } from '../core/forms';
 import { LIMITS } from '../core/practice';
 import { useStore } from '../state/store';
 import { fmtMm, t } from '../i18n/de';
@@ -20,8 +21,12 @@ export default function FoldedPreview(): JSX.Element {
 
   const theme = FABRIC_THEMES.find((x) => x.id === fabricTheme) ?? FABRIC_THEMES[0]!;
   const unit = project.settings.unit;
-  const { widthMm, heightMm, spineWidthMm, cornerRadiusMm, hasLining } = project.base;
-  const flapW = widthMm;
+  const normBase = normalizeBase(project.base);
+  const d = designView(normBase);
+  const { cornerRadiusMm, hasLining } = normBase;
+  const flapW = d.closedW;
+  const heightMm = d.closedH;
+  const spineWidthMm = d.closedD;
   const spineW = spineWidthMm;
   const totalOpenW = c.book.w;
 
@@ -29,12 +34,14 @@ export default function FoldedPreview(): JSX.Element {
     () => computeSpineBulk(project.modules, hasLining),
     [project.modules, hasLining],
   );
-  const isEmpty = project.modules.length === 0;
+  const hasInteriorMods = project.modules.some((m) => !['M07', 'M08', 'M19', 'M20', 'M22', 'M23', 'M24', 'M25', 'M26'].includes(m.typeId));
+  const isEmpty = !hasInteriorMods;
+  const checksBulk = d.bulkAgainst !== 'none';
   const needSpine = Math.max(LIMITS.spineWidthMm.min, bulk.requiredSpineMm);
-  const exceedsMax = !isEmpty && bulk.estimatedBulkMm > LIMITS.spineWidthMm.max;
-  const deficit = isEmpty ? 0 : bulk.requiredSpineMm - spineWidthMm;
-  const hardDeficit = !isEmpty && (exceedsMax || deficit >= 8 || (bulk.leftBulkMm > 0 && bulk.rightBulkMm > 0 && deficit >= 4));
-  const statusTone: 'ok' | 'warn' | 'error' = isEmpty
+  const exceedsMax = checksBulk && !isEmpty && bulk.estimatedBulkMm > LIMITS.spineWidthMm.max;
+  const deficit = !checksBulk || isEmpty ? 0 : bulk.requiredSpineMm - spineWidthMm;
+  const hardDeficit = checksBulk && !isEmpty && (exceedsMax || deficit >= 8 || (bulk.leftBulkMm > 0 && bulk.rightBulkMm > 0 && deficit >= 4));
+  const statusTone: 'ok' | 'warn' | 'error' = !checksBulk || isEmpty
     ? 'ok'
     : hardDeficit
       ? 'error'
@@ -43,22 +50,24 @@ export default function FoldedPreview(): JSX.Element {
         : 'ok';
   const statusText = isEmpty
     ? t('folded.empty', { need: fmtMm(bulk.estimatedBulkMm, unit) })
-    : exceedsMax
-      ? t('folded.exceedsMax', { need: fmtMm(bulk.estimatedBulkMm, unit), max: fmtMm(LIMITS.spineWidthMm.max, unit) })
-      : hardDeficit
-        ? t('folded.fitsBlocked')
-        : deficit > 0
-          ? t('folded.fitsTight')
-          : t('folded.fitsOk');
-  const showAutoFit = !isEmpty && Math.round(spineWidthMm) < needSpine;
+    : !checksBulk
+      ? t('folded.fitsOk')
+      : exceedsMax
+        ? t('folded.exceedsMax', { need: fmtMm(bulk.estimatedBulkMm, unit), max: fmtMm(LIMITS.spineWidthMm.max, unit) })
+        : hardDeficit
+          ? t('folded.fitsBlocked')
+          : deficit > 0
+            ? t('folded.fitsTight')
+            : t('folded.fitsOk');
+  const showAutoFit = checksBulk && !isEmpty && Math.round(spineWidthMm) < needSpine;
   // Echte Verschlüsse des Projekts — nicht verwandte Modultypen:
   // M07 = Klettband-Lasche, M19 = Bindeband-Verschluss, M08 = Knopfverschluss,
   // M03/M17 = Reißverschlussfach/Sicht-RV-Fach, M13 = Abdeckklappe (Oberkante).
   // M11 (Kettenhalter) und M16 (Scherenhalter) sind KEINE Verschlüsse und zeichnen hier nichts.
-  const hasStrap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M19');
-  const hasSnap = project.modules.some((m) => m.typeId === 'M08');
-  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M17');
-  const hasFlap = project.modules.some((m) => m.typeId === 'M13');
+  const hasStrap = project.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M19' || m.typeId === 'M24' || m.typeId === 'M25');
+  const hasSnap = project.modules.some((m) => m.typeId === 'M08' || m.typeId === 'M22' || m.typeId === 'M23');
+  const hasZip = project.modules.some((m) => m.typeId === 'M03' || m.typeId === 'M17' || m.typeId === 'M26') || c.design.zipEdges.length > 0;
+  const hasFlap = project.modules.some((m) => m.typeId === 'M13') || normBase.form === 'flap-snap';
 
   // Front-View SVG proportions (normalize cleanly inside 360 x 260 box)
   const pad = 26;

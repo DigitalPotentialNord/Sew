@@ -7,12 +7,13 @@
  * Drag-Vorschau und Ergebnis.
  */
 import { clamp, mm, rect, type Rect } from './geometry';
-import { construct, isFreePositioned, occupied, type Construction, type Instance, type Project } from './construction';
+import { construct, isExteriorModule, isFreePositioned, occupied, type Construction, type Instance, type Project } from './construction';
+import { anchorsFor, designView, normalizeBase } from './forms';
 import { findingKey, relocateInModules } from './fixes';
 import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
-import type { Finding, ModuleTypeId, Params, Side } from './types';
+import type { Finding, ModuleTypeId, Params, Side, SnapAnchor } from './types';
 
 export interface PlacementTarget {
   readonly side: Side;
@@ -172,8 +173,14 @@ interface RowBand {
  * Berechnet klick- und droppbare Zeilenbänder: leere Zeilen bekommen eine
  * reale Zielhöhe statt 1 mm, sodass sie sauber per Drag & Drop erreichbar sind.
  */
+function faceDims(p: Project): { readonly faceW: number; readonly faceH: number; readonly spineW: number; readonly rightOrigin: number; readonly bookW: number } {
+  const d = designView(normalizeBase(p.base));
+  return { faceW: d.faceW, faceH: d.faceH, spineW: d.spineW, rightOrigin: d.rightOrigin, bookW: d.bookW };
+}
+
 function computeRowBands(p: Project, c: Construction): readonly RowBand[] {
-  const availH = Math.max(24, p.base.heightMm - 2 * PRACTICE.edgeMarginMm);
+  const { faceH } = faceDims(p);
+  const availH = Math.max(24, faceH - 2 * PRACTICE.edgeMarginMm);
   const minEmptyH = 26;
   const bands: RowBand[] = [];
   let cursor = PRACTICE.edgeMarginMm;
@@ -209,10 +216,11 @@ export function resolveDropTarget(
     readonly snap?: boolean;
   } = {},
 ): ResolvedDropTarget {
-  const spineStart = p.base.widthMm;
-  const spineEnd = p.base.widthMm + p.base.spineWidthMm;
+  const { faceW, spineW, rightOrigin, bookW } = faceDims(p);
+  const spineStart = faceW;
+  const spineEnd = rightOrigin;
   const spineMid = (spineStart + spineEnd) / 2;
-  const spineZone = p.base.spineWidthMm > 0 && worldX > spineStart && worldX < spineEnd;
+  const spineZone = spineW > 0 && worldX > spineStart && worldX < spineEnd;
   const side: Side = worldX >= spineMid ? 'right' : 'left';
 
   const bands = computeRowBands(p, c);
@@ -234,7 +242,7 @@ export function resolveDropTarget(
   // Nur Geschwister auf DERSELBEN Seite und Zeile betrachten (behebt den
   // alten Mixed-Side-Index-Bug).
   const siblings = c.modules
-    .filter((m) => m.rowId === rowId && m.side === side && m.instanceId !== options.excludeModuleId)
+    .filter((m) => !m.exterior && m.rowId === rowId && m.side === side && m.instanceId !== options.excludeModuleId)
     .sort((a, b) => a.rect.x - b.rect.x);
 
   let index = 0;
@@ -277,16 +285,16 @@ export function resolveDropTarget(
 
     const xCandidates: readonly { readonly pos: number; readonly kind: SnapGuide['kind'] }[] = [
       { pos: spineMid, kind: 'spine' },
-      ...(p.base.spineWidthMm > 0
+      ...(spineW > 0
         ? [
             { pos: spineStart, kind: 'spine' as const },
             { pos: spineEnd, kind: 'spine' as const },
           ]
         : []),
       { pos: PRACTICE.edgeMarginMm, kind: 'margin' },
-      { pos: p.base.widthMm - PRACTICE.edgeMarginMm, kind: 'margin' },
+      { pos: faceW - PRACTICE.edgeMarginMm, kind: 'margin' },
       { pos: spineEnd + PRACTICE.edgeMarginMm, kind: 'margin' },
-      { pos: 2 * p.base.widthMm + p.base.spineWidthMm - PRACTICE.edgeMarginMm, kind: 'margin' },
+      { pos: bookW - PRACTICE.edgeMarginMm, kind: 'margin' },
     ];
     for (const cand of xCandidates) {
       if (probeXs.some((px) => Math.abs(px - cand.pos) < tol)) addX(cand.pos, cand.kind);
@@ -294,7 +302,7 @@ export function resolveDropTarget(
 
     // Echte vertikale Fluchtlinien zu Modulkanten anderer Zeilen derselben Seite
     for (const other of c.modules) {
-      if (other.instanceId === options.excludeModuleId || other.rowId === rowId || other.side !== side) continue;
+      if (other.exterior || other.instanceId === options.excludeModuleId || other.rowId === rowId || other.side !== side) continue;
       const edges = [other.rect.x, other.rect.x + other.rect.w, other.rect.x + other.rect.w / 2];
       for (const edge of edges) {
         if (probeXs.some((px) => Math.abs(px - edge) < 4)) addX(edge, 'module');
@@ -354,8 +362,9 @@ function buildEvaluation(
     (errorsBefore === 0 && errorsAfter > 0) ||
     (errDiff.added.length > 0 && errorsAfter >= errorsBefore);
 
-  const availW = candidateProject.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-  const availH = candidateProject.base.heightMm - 2 * PRACTICE.edgeMarginMm;
+  const candD = faceDims(candidateProject);
+  const availW = candD.faceW - 2 * PRACTICE.edgeMarginMm;
+  const availH = candD.faceH - 2 * PRACTICE.edgeMarginMm;
   const targetRow = after.rows.find((r) => r.id === targetRowId);
   const usedSide = targetRow ? (targetSide === 'right' ? targetRow.usedRight : targetRow.usedLeft) : 0;
   const targetFillPct = availW > 0 ? Math.round((usedSide / availW) * 100) : 0;
@@ -548,8 +557,9 @@ export function evaluateResize(
 /** Berechnet das erwartete Modulmaß (mm) für Vorschau / Drag aus der Bibliothek. */
 export function previewModuleDim(p: Project, typeId: ModuleTypeId, params?: Params): { readonly w: number; readonly h: number } {
   const def = moduleDef(typeId);
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-  const availH = Math.max(0, p.base.heightMm - 2 * PRACTICE.edgeMarginMm);
+  const { faceW, faceH, spineW } = faceDims(p);
+  const availW = Math.max(0, faceW - 2 * PRACTICE.edgeMarginMm);
+  const availH = Math.max(0, faceH - 2 * PRACTICE.edgeMarginMm);
   const inst: Instance = {
     id: '__dim__',
     typeId,
@@ -561,12 +571,12 @@ export function previewModuleDim(p: Project, typeId: ModuleTypeId, params?: Para
   };
   const dim = occupied(inst, {
     channelFreeMm: mm(availW),
-    panelWidthMm: mm(p.base.widthMm),
-    panelHeightMm: mm(p.base.heightMm),
+    panelWidthMm: mm(faceW),
+    panelHeightMm: mm(faceH),
     rowHeightMm: mm(availH),
     seamAllowanceMm: mm(p.settings.seamAllowanceMm),
     fabricWidthMm: mm(p.settings.fabricWidthMm),
-    spineWidthMm: mm(p.base.spineWidthMm),
+    spineWidthMm: mm(spineW),
   });
   return { w: dim.w, h: dim.h };
 }
@@ -634,7 +644,7 @@ export function suggestRepairMove(
   beforeConstruction?: Construction,
 ): PlacementCandidate | null {
   const inst = p.modules.find((m) => m.id === moduleId);
-  if (!inst || inst.locked) return null;
+  if (!inst || inst.locked || moduleDef(inst.typeId).exterior) return null;
   const before = beforeConstruction ?? construct(p);
   const candidates: PlacementCandidate[] = [];
 
@@ -694,7 +704,7 @@ export function optimizeLayout(p: Project): LayoutOptimizationResult {
     });
 
     for (const m of ordered) {
-      if (m.locked) continue;
+      if (m.locked || moduleDef(m.typeId).exterior) continue;
       const best = suggestRepairMove(current, m.id, currentC);
       if (!best) continue;
       const improves =
@@ -739,7 +749,8 @@ export const ZERO_RECT: Rect = rect(0, 0, 0, 0);
 // ─── Freie 2D-Positionierung (mit Falz-Schutz, Magnet-Guides & Smart-Swap) ───
 
 function localOrigin(p: Project, side: Side): number {
-  return side === 'right' ? p.base.widthMm + p.base.spineWidthMm : 0;
+  const { rightOrigin } = faceDims(p);
+  return side === 'right' ? rightOrigin : 0;
 }
 
 /**
@@ -747,15 +758,15 @@ function localOrigin(p: Project, side: Side): number {
  * Module in explizite `(xMm, yMm)`-Koordinaten, ohne irgendein Modul zu bewegen.
  */
 export function materializeAllPositions(p: Project, c?: Construction): Project {
-  if (p.modules.every(isFreePositioned)) return p;
+  if (p.modules.every((m) => isExteriorModule(m.typeId) || isFreePositioned(m))) return p;
   const cur = c ?? construct(p);
   const byId = new Map(cur.modules.map((m) => [m.instanceId, m]));
   return {
     ...p,
     modules: p.modules.map((m) => {
-      if (isFreePositioned(m)) return m;
+      if (isExteriorModule(m.typeId) || isFreePositioned(m)) return m;
       const pm = byId.get(m.id);
-      if (!pm) return m;
+      if (!pm || pm.exterior) return m;
       const origin = localOrigin(p, pm.side);
       return {
         ...m,
@@ -773,7 +784,7 @@ export function materializeAllPositions(p: Project, c?: Construction): Project {
  */
 export function materializeAffectedPositions(p: Project, c: Construction, movingId: string): Project {
   const inst = p.modules.find((m) => m.id === movingId);
-  if (!inst || isFreePositioned(inst)) return p;
+  if (!inst || isExteriorModule(inst.typeId) || isFreePositioned(inst)) return p;
 
   const beforeMap = new Map(c.modules.map((m) => [m.instanceId, m]));
   const curPlaced = beforeMap.get(movingId);
@@ -801,7 +812,7 @@ export function materializeAffectedPositions(p: Project, c: Construction, moving
 
     let addedInPass = false;
     for (const m of p.modules) {
-      if (frozen.has(m.id) || isFreePositioned(m)) continue;
+      if (frozen.has(m.id) || isExteriorModule(m.typeId) || isFreePositioned(m)) continue;
       const prev = beforeMap.get(m.id);
       const next = afterMap.get(m.id);
       if (!prev || !next) continue;
@@ -864,8 +875,7 @@ export function moveModuleFree(
       const pmB = before.modules.find((m) => m.instanceId === other.id);
       if (pmA && pmB) {
         const baseP = materializeAllPositions(p, before);
-        const flapW = p.base.widthMm;
-        const flapH = p.base.heightMm;
+        const { faceW: flapW, faceH: flapH } = faceDims(p);
         const aX = Math.round(clamp(pmB.rect.x - localOrigin(p, pmB.side), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pmA.rect.w)));
         const aY = Math.round(clamp(pmB.rect.y, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pmA.rect.h)));
         const bX = Math.round(clamp(pmA.rect.x - localOrigin(p, pmA.side), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pmB.rect.w)));
@@ -938,9 +948,7 @@ export function resolveFreeDropTarget(
     readonly allowSwap?: boolean;
   },
 ): ResolvedFreeDropTarget {
-  const flapW = p.base.widthMm;
-  const flapH = p.base.heightMm;
-  const spineW = p.base.spineWidthMm;
+  const { faceW: flapW, faceH: flapH, spineW } = faceDims(p);
   const spineStart = flapW;
   const spineEnd = flapW + spineW;
   const spineMid = (spineStart + spineEnd) / 2;
@@ -986,6 +994,7 @@ export function resolveFreeDropTarget(
     const worldProbeCY = localY + h / 2;
     const hit = c.modules.find(
       (m) =>
+        !m.exterior &&
         m.instanceId !== options.excludeModuleId &&
         m.side === side &&
         !m.locked &&
@@ -1034,7 +1043,7 @@ export function resolveFreeDropTarget(
     if (movingEA.bottom !== PRACTICE.edgeMarginMm) pushY(flapH - movingEA.bottom - h, flapH - movingEA.bottom, 'seam');
 
     for (const other of c.modules) {
-      if (other.instanceId === options.excludeModuleId) continue;
+      if (other.exterior || other.instanceId === options.excludeModuleId) continue;
 
       // Y-Ausrichtung über BEIDE Seiten (Flucht über den Falz!)
       pushY(other.rect.y, other.rect.y, 'module');
@@ -1187,8 +1196,7 @@ export function findBestFreePlacement(
   const before = beforeConstruction ?? construct(p);
   const rawDim = previewModuleDim(p, typeId, params);
   const dim = rotation % 180 === 90 ? { w: rawDim.h, h: rawDim.w } : rawDim;
-  const flapW = p.base.widthMm;
-  const flapH = p.base.heightMm;
+  const { faceW: flapW, faceH: flapH } = faceDims(p);
   const nz = p.settings.seamAllowanceMm;
   const sides: readonly Side[] = preferredSide === 'left' ? ['left', 'right'] : ['right', 'left'];
 
@@ -1201,6 +1209,9 @@ export function findBestFreePlacement(
     const a = cand.evaluation;
     const b = cur.evaluation;
     if (a.errorsAfter !== b.errorsAfter) return a.errorsAfter < b.errorsAfter;
+    const aPref = cand.target.side === preferredSide ? 0 : 1;
+    const bPref = cur.target.side === preferredSide ? 0 : 1;
+    if (aPref !== bPref) return aPref < bPref;
     const aW = a.candidateConstruction.metrics.warnCount;
     const bW = b.candidateConstruction.metrics.warnCount;
     if (aW !== bW) return aW < bW;
@@ -1214,10 +1225,10 @@ export function findBestFreePlacement(
     const maxX = Math.max(minX, flapW - PRACTICE.edgeMarginMm - dim.w);
     const minY = PRACTICE.edgeMarginMm;
     const maxY = Math.max(minY, flapH - PRACTICE.edgeMarginMm - dim.h);
-    const others = before.modules.filter((m) => m.side === side);
+    const others = before.modules.filter((m) => !m.exterior && m.side === side);
 
-    const xs = new Set<number>([minX]);
-    const ys = new Set<number>([minY]);
+    const xs = new Set<number>([minX, maxX]);
+    const ys = new Set<number>([minY, maxY]);
     for (const o of others) {
       const ox = Math.round(o.rect.x - origin);
       const oy = Math.round(o.rect.y);
@@ -1276,8 +1287,7 @@ export function alignModulesFree(
   if (unlockedIds.length === 0) return p;
 
   const before = beforeConstruction ?? construct(p);
-  const flapW = p.base.widthMm;
-  const flapH = p.base.heightMm;
+  const { faceW: flapW, faceH: flapH } = faceDims(p);
 
   if (unlockedIds.length === 1) {
     const id = unlockedIds[0]!;
@@ -1350,3 +1360,87 @@ export function alignModulesFree(
   };
 }
 
+
+
+// ─── Außenkanten-Snap-on-Werkzeug (Außen-Verschlüsse & Griffe) ───────────────
+
+export interface ResolvedAnchorDropTarget {
+  readonly anchor: SnapAnchor;
+  readonly compatible: boolean;
+  readonly distanceMm: number;
+}
+
+/**
+ * Findet alle konstruktiv kompatiblen Außenkanten-Anker für `typeId` an der
+ * aktuellen Grundform.
+ */
+export function compatibleAnchorsForModule(p: Project, typeId: ModuleTypeId): readonly SnapAnchor[] {
+  const def = moduleDef(typeId);
+  const role = def.closureRole;
+  const all = anchorsFor(normalizeBase(p.base));
+  if (!role) return [];
+  return all.filter((a) => a.roles.includes(role));
+}
+
+/**
+ * Löst eine Weltposition `(worldX, worldY)` auf den nächstgelegenen Snap-on-Anker
+ * für `typeId` auf. Bevorzugt kompatible Anker innerhalb der Fangdistanz; fällt
+ * sonst auf den nächstgelegenen kompatiblen Anker zurück.
+ */
+export function resolveAnchorDropTarget(
+  p: Project,
+  typeId: ModuleTypeId,
+  worldX: number,
+  worldY: number,
+): ResolvedAnchorDropTarget | null {
+  const def = moduleDef(typeId);
+  const role = def.closureRole;
+  const all = anchorsFor(normalizeBase(p.base));
+  if (all.length === 0) return null;
+
+  const compat = role ? all.filter((a) => a.roles.includes(role)) : [];
+  const pool = compat.length > 0 ? compat : all;
+
+  let best: { anchor: SnapAnchor; dist: number; compatible: boolean } | null = null;
+  for (const a of pool) {
+    const dist = Math.hypot(worldX - a.x, worldY - a.y);
+    const isCompat = Boolean(role && a.roles.includes(role));
+    if (!best || dist < best.dist) {
+      best = { anchor: a, dist, compatible: isCompat };
+    }
+  }
+  if (!best) return null;
+  return { anchor: best.anchor, compatible: best.compatible, distanceMm: Math.round(best.dist) };
+}
+
+/**
+ * Befestigt ein bestehendes Außen-Modul per Snap-on an `anchorId` (und synchronisiert
+ * `side` passend zur Außenkante).
+ */
+export function snapModuleToAnchor(p: Project, moduleId: string, anchorId: string): Project {
+  const inst = p.modules.find((m) => m.id === moduleId);
+  if (!inst || inst.locked) return p;
+  const d = designView(normalizeBase(p.base));
+  const anchors = anchorsFor(normalizeBase(p.base));
+  const anchor = anchors.find((a) => a.id === anchorId);
+  if (!anchor) return p;
+  const side: Side =
+    anchor.edge === 'fore-left'
+      ? 'left'
+      : anchor.edge === 'fore-right'
+        ? 'right'
+        : anchor.x >= d.rightOrigin
+          ? 'right'
+          : 'left';
+  if (inst.anchorId === anchorId && inst.side === side) return p;
+  return {
+    ...p,
+    modules: p.modules.map((m) => {
+      if (m.id !== moduleId) return m;
+      const { xMm: _x, yMm: _y, ...rest } = m;
+      void _x;
+      void _y;
+      return { ...rest, side, anchorId };
+    }),
+  };
+}

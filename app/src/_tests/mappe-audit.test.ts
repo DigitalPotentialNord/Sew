@@ -53,7 +53,8 @@ describe('Hauptteil trägt Bund-Falzlinien und Modul-Platzierungen (Audit Kap. 3
     expect(aussen.spineLines).toEqual([nz + p.base.widthMm, nz + p.base.widthMm + p.base.spineWidthMm]);
     expect(aussen.placements).toHaveLength(c.modules.length);
     for (const m of c.modules) {
-      const mark = aussen.placements!.find((pl) => pl.label === m.typeId && Math.abs(pl.rect.x - (m.rect.x + nz)) < 0.01);
+      const expectedX = (m.exterior && m.seamZone ? m.seamZone.x : m.rect.x) + nz;
+      const mark = aussen.placements!.find((pl) => pl.label === m.typeId && Math.abs(pl.rect.x - expectedX) < 0.01);
       expect(mark, `Platzierung für ${m.typeId} fehlt oder sitzt falsch`).toBeDefined();
     }
     const futter = c.pieces.find((x) => x.id === 'panel-futter')!;

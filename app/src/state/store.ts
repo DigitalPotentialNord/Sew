@@ -6,7 +6,9 @@ import { create } from 'zustand';
 import { construct, isFreePositioned, type Construction, type Project, type Side } from '../core/construction';
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, findingKey } from '../core/fixes';
+import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase } from '../core/forms';
 import { clamp, mm } from '../core/geometry';
+import { moduleDef } from '../core/modules';
 import { resolveParametricChange } from '../core/parametric';
 import {
   alignModulesFree,
@@ -21,6 +23,7 @@ import {
   moveModuleFree,
   optimizeLayout,
   relocateModule,
+  snapModuleToAnchor,
   suggestRepairMove,
   type AlignKind,
   type FreePlacementTarget,
@@ -40,6 +43,7 @@ import {
   loadCurrent,
   loadLibrary,
   makeInstance,
+  mirrorExteriorAnchor,
   moveInstance,
   moveToSide,
   newId,
@@ -54,7 +58,7 @@ import {
   type StoredProject,
   type TemplateId,
 } from '../core/project';
-import type { Finding, FixKind, ModuleTypeId, Params, ParamValue } from '../core/types';
+import type { BaseDimKey, BaseFormId, Finding, FixKind, ModuleTypeId, Params, ParamValue } from '../core/types';
 
 export interface Toast {
   readonly id: number;
@@ -70,8 +74,11 @@ export interface Toast {
  */
 export interface NewProjectPreset {
   readonly name: string;
-  readonly widthMm: number;
-  readonly heightMm: number;
+  readonly form?: BaseFormId;
+  readonly widthMm?: number;
+  readonly heightMm?: number;
+  readonly spineWidthMm?: number;
+  readonly depthMm?: number;
 }
 
 export type PendingDiscard =
@@ -98,6 +105,15 @@ function applyFixStep(
   if (isFixBlockedByLock(p, fix)) return { project: p, blockedByLock: true };
   if (fix.kind === 'addModule') {
     const typeId = fix.typeId as ModuleTypeId;
+    const def = moduleDef(typeId);
+    if (def.exterior) {
+      const anchors = anchorsFor(normalizeBase(p.base));
+      const aid = defaultAnchorId(p.base.form, def.closureRole, anchors) ?? anchors[0]?.id;
+      const anchor = anchors.find((a) => a.id === aid) ?? anchors[0];
+      const side: Side = anchor && anchor.x >= designView(normalizeBase(p.base)).rightOrigin ? 'right' : 'left';
+      const inst = { ...makeInstance(typeId, p.rows[0]!.id), side, ...(aid ? { anchorId: aid } : {}) };
+      return { project: { ...p, modules: [...p.modules, inst] }, addedId: inst.id };
+    }
     const best = findBestPlacement(p, typeId, 'left', undefined, curConstruction);
     const inst = { ...makeInstance(typeId, best.target.rowId), side: best.target.side };
     return { project: insertModuleAt(p, inst, best.target), addedId: inst.id };
@@ -145,6 +161,8 @@ interface EditorSession {
   readonly fabricTheme: FabricThemeId;
   /** Tastaturkürzel-Hilfe geöffnet. */
   readonly helpOpen: boolean;
+  /** Snap-on-Werkzeug: hebt alle Außenkanten-Anker auf der Arbeitsfläche hervor. */
+  readonly snapToolActive: boolean;
 }
 
 interface StoreState {
@@ -163,9 +181,15 @@ interface StoreState {
 
   // Actions
   setPar: (updater: (p: Project) => Project, opts?: { undoable?: boolean }) => void;
-  addModule: (typeId: ModuleTypeId, rowId?: string, side?: Side) => string;
+  addModule: (typeId: ModuleTypeId, rowId?: string, side?: Side, anchorId?: string) => string;
   addModuleAt: (typeId: ModuleTypeId, target: PlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
   addModuleFree: (typeId: ModuleTypeId, target: FreePlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
+  addModuleOnAnchor: (typeId: ModuleTypeId, anchorId: string) => string | null;
+  snapToAnchor: (id: string, anchorId: string) => boolean;
+  setBaseForm: (form: BaseFormId) => void;
+  setBaseDim: (key: BaseDimKey, valueMm: number) => void;
+  setBaseOption: (key: string, value: ParamValue) => void;
+  toggleSnapTool: (v?: boolean) => void;
   relocate: (id: string, target: PlacementTarget) => PlacementEvaluation;
   moveFree: (id: string, target: FreePlacementTarget) => PlacementEvaluation;
   alignSelected: (kind: AlignKind, ids?: readonly string[]) => void;
@@ -252,6 +276,7 @@ const emptySession: EditorSession = {
   folded: false,
   fabricTheme: 'linen',
   helpOpen: false,
+  snapToolActive: false,
 };
 
 /** Memo: derselbe Projekt-Hash → dasselbe Ergebnis. */
@@ -329,8 +354,23 @@ export const useStore = create<StoreState>((set, get) => {
       });
     },
 
-    addModule: (typeId, rowId, side) => {
+    addModule: (typeId, rowId, side, anchorId) => {
       const p = get().project;
+      const def = moduleDef(typeId);
+      if (def.exterior) {
+        const anchors = anchorsFor(normalizeBase(p.base));
+        const chosenId = anchorId ?? defaultAnchorId(p.base.form, def.closureRole, anchors) ?? anchors[0]?.id;
+        const anchor = anchors.find((a) => a.id === chosenId) ?? anchors[0];
+        const extSide: Side = side ?? (anchor && anchor.x >= designView(normalizeBase(p.base)).rightOrigin ? 'right' : 'left');
+        const inst = {
+          ...makeInstance(typeId, rowId ?? p.rows[0]!.id),
+          side: extSide,
+          ...(chosenId ? { anchorId: chosenId } : {}),
+        };
+        get().setPar((prev) => ({ ...prev, modules: [...prev.modules, inst], updatedAt: nowIso() }));
+        set({ session: { ...get().session, selection: [inst.id], folded: false } });
+        return inst.id;
+      }
       if (rowId === undefined && side === undefined) {
         if (p.modules.some(isFreePositioned)) {
           const bestFree = findBestFreePlacement(p, typeId, 'left', undefined, get().construction);
@@ -390,6 +430,78 @@ export const useStore = create<StoreState>((set, get) => {
       set({ session: { ...get().session, selection: [inst.id], folded: false } });
       return { id: inst.id, evaluation };
     },
+
+    addModuleOnAnchor: (typeId, anchorId) => {
+      const p = get().project;
+      const def = moduleDef(typeId);
+      if (!def.exterior) return null;
+      const anchors = anchorsFor(normalizeBase(p.base));
+      const anchor = anchors.find((a) => a.id === anchorId);
+      if (!anchor) return null;
+      const roleOk = !def.closureRole || anchor.roles.includes(def.closureRole);
+      if (get().session.strictPlacement && !roleOk) {
+        get().toast(t('rule.V-G-35.title'), 'error');
+        return null;
+      }
+      const side: Side = anchor.x >= designView(normalizeBase(p.base)).rightOrigin ? 'right' : 'left';
+      const inst = { ...makeInstance(typeId, p.rows[0]!.id), side, anchorId: anchor.id };
+      get().setPar((prev) => ({ ...prev, modules: [...prev.modules, inst], updatedAt: nowIso() }));
+      set({ session: { ...get().session, selection: [inst.id], folded: false } });
+      return inst.id;
+    },
+
+    snapToAnchor: (id, anchorId) => {
+      const p = get().project;
+      const inst = p.modules.find((m) => m.id === id);
+      if (!inst) return false;
+      if (inst.locked) {
+        get().toast(t('place.lockedBlocked'), 'info');
+        return false;
+      }
+      const def = moduleDef(inst.typeId);
+      const anchors = anchorsFor(normalizeBase(p.base));
+      const anchor = anchors.find((a) => a.id === anchorId);
+      if (!anchor) return false;
+      const roleOk = !def.closureRole || anchor.roles.includes(def.closureRole);
+      if (get().session.strictPlacement && !roleOk) {
+        get().toast(t('rule.V-G-35.title'), 'error');
+        return false;
+      }
+      const next = snapModuleToAnchor(p, id, anchorId);
+      if (next === p) return false;
+      get().setPar(() => ({ ...next, updatedAt: nowIso() }));
+      return true;
+    },
+
+    setBaseForm: (form) => {
+      const p = get().project;
+      if (p.base.form === form) return;
+      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseForm', form }), updatedAt: nowIso() }));
+    },
+
+    setBaseDim: (key, valueMm) => {
+      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() }));
+    },
+
+    setBaseOption: (key, value) => {
+      get().setPar((prev) => {
+        const curOpts = prev.base.options ?? {};
+        if (curOpts[key] === value) return prev;
+        return {
+          ...prev,
+          updatedAt: nowIso(),
+          base: normalizeBase({ ...prev.base, options: { ...curOpts, [key]: value } }),
+        };
+      });
+    },
+
+    toggleSnapTool: (v) =>
+      set({
+        session: {
+          ...get().session,
+          snapToolActive: v === undefined ? !get().session.snapToolActive : v,
+        },
+      }),
 
     relocate: (id, target) => {
       const p = get().project;
@@ -456,16 +568,17 @@ export const useStore = create<StoreState>((set, get) => {
       const p = get().project;
       const curC = get().construction;
       if (ids.length === 0 || (dxMm === 0 && dyMm === 0)) return;
-      const flapW = p.base.widthMm;
-      const flapH = p.base.heightMm;
-      const rightOrigin = flapW + p.base.spineWidthMm;
+      const d = designView(normalizeBase(p.base));
+      const flapW = d.faceW;
+      const flapH = d.faceH;
+      const rightOrigin = d.rightOrigin;
 
       let candidate = p;
       let candC = curC;
       for (const id of ids) {
         const inst = candidate.modules.find((m) => m.id === id);
         const pm = candC.modules.find((m) => m.instanceId === id);
-        if (!inst || inst.locked || !pm) continue;
+        if (!inst || inst.locked || !pm || pm.exterior) continue;
         const origin = pm.side === 'right' ? rightOrigin : 0;
         const curX = Math.round(pm.rect.x - origin);
         const curY = Math.round(pm.rect.y);
@@ -543,7 +656,15 @@ export const useStore = create<StoreState>((set, get) => {
       const candidate: Project = {
         ...p,
         updatedAt: nowIso(),
-        modules: p.modules.map((m) => (m.locked ? m : { ...m, side: m.side === 'left' ? 'right' : 'left' })),
+        modules: p.modules.map((m) => {
+          if (m.locked) return m;
+          const nextSide: Side = m.side === 'left' ? 'right' : 'left';
+          if (!moduleDef(m.typeId).exterior) return { ...m, side: nextSide };
+          const mirrored = mirrorExteriorAnchor(p, m, nextSide);
+          const { anchorId: _old, ...rest } = m;
+          void _old;
+          return { ...rest, side: mirrored.side, ...(mirrored.anchorId !== undefined ? { anchorId: mirrored.anchorId } : {}) };
+        }),
       };
       // Wenn einzelne Module gesperrt sind, ist das Tauschen nicht symmetrisch —
       // bei strenger Platzierung keine neuen harten Überlauffehler zulassen.
@@ -563,6 +684,15 @@ export const useStore = create<StoreState>((set, get) => {
       const p = get().project;
       if (p.modules.length === 0) return;
       const bulk = computeSpineBulk(p.modules, p.base.hasLining);
+      const norm = normalizeBase(p.base);
+      const d = designView(norm);
+      if (d.bulkAgainst === 'depth') {
+        const target = Math.max(60, Math.min(140, Math.round(bulk.requiredSpineMm)));
+        if (Math.round(norm.depthMm ?? 80) === target) return;
+        get().setBaseDim('depthMm', target);
+        get().toast(t('toast.spineFitted', { mm: fmtMm(target, p.settings.unit) }), 'ok');
+        return;
+      }
       const target = clamp(
         Math.max(LIMITS.spineWidthMm.min, bulk.requiredSpineMm),
         LIMITS.spineWidthMm.min,
@@ -580,7 +710,7 @@ export const useStore = create<StoreState>((set, get) => {
     batchMoveToSide: (ids, side) => {
       const p = get().project;
       const setIds = new Set(ids);
-      const movable = p.modules.filter((m) => setIds.has(m.id) && !m.locked && m.side !== side);
+      const movable = p.modules.filter((m) => setIds.has(m.id) && !m.locked && (m.side !== side || Boolean(moduleDef(m.typeId).exterior)));
       if (movable.length === 0) {
         if (p.modules.some((m) => setIds.has(m.id) && m.locked)) get().toast(t('place.lockedBlocked'), 'info');
         return;
@@ -588,7 +718,14 @@ export const useStore = create<StoreState>((set, get) => {
       const candidate: Project = {
         ...p,
         updatedAt: nowIso(),
-        modules: p.modules.map((m) => (setIds.has(m.id) && !m.locked ? { ...m, side } : m)),
+        modules: p.modules.map((m) => {
+          if (!setIds.has(m.id) || m.locked) return m;
+          if (!moduleDef(m.typeId).exterior) return { ...m, side };
+          const mirrored = mirrorExteriorAnchor(p, m, side);
+          const { anchorId: _old, ...rest } = m;
+          void _old;
+          return { ...rest, side: mirrored.side, ...(mirrored.anchorId !== undefined ? { anchorId: mirrored.anchorId } : {}) };
+        }),
       };
       if (get().session.strictPlacement) {
         const beforeErr = get().construction.metrics.errorCount;
@@ -700,9 +837,24 @@ export const useStore = create<StoreState>((set, get) => {
     moveToSide: (id, side) => {
       const p = get().project;
       const inst = p.modules.find((m) => m.id === id);
-      if (!inst || inst.side === side) return;
+      if (!inst) return;
+      if (!moduleDef(inst.typeId).exterior && inst.side === side) return;
       if (inst.locked) {
         get().toast(t('place.lockedBlocked'), 'info');
+        return;
+      }
+      if (moduleDef(inst.typeId).exterior) {
+        const candidate = moveToSide(p, id, side);
+        if (candidate === p) return;
+        if (get().session.strictPlacement) {
+          const beforeErr = get().construction.metrics.errorCount;
+          const afterErr = construct(candidate).metrics.errorCount;
+          if (afterErr > beforeErr) {
+            get().toast(t('toast.batchBlocked'), 'error');
+            return;
+          }
+        }
+        get().setPar((cur) => moveToSide(cur, id, side));
         return;
       }
       if (isFreePositioned(inst)) {
@@ -809,21 +961,22 @@ export const useStore = create<StoreState>((set, get) => {
         return;
       }
       const c0 = get().construction;
-      const availW = Math.max(80, p0.base.widthMm - 2 * PRACTICE.edgeMarginMm);
-      const availH = Math.max(80, p0.base.heightMm - 2 * PRACTICE.edgeMarginMm);
+      const d0 = designView(normalizeBase(p0.base));
+      const availW = Math.max(80, d0.faceW - 2 * PRACTICE.edgeMarginMm);
+      const availH = Math.max(80, d0.faceH - 2 * PRACTICE.edgeMarginMm);
       const pm = c0.modules.find((m) => m.instanceId === id);
       const row = c0.rows.find((r) => r.id === inst.rowId);
       const usedSide = row ? (inst.side === 'right' ? row.usedRight : row.usedLeft) : 0;
-      const ownW = pm && !pm.freePositioned ? pm.rect.w : 0;
-      const maxAvailW = pm?.freePositioned ? availW : Math.max(ownW, availW - Math.max(0, usedSide - ownW));
+      const ownW = pm && !pm.freePositioned && !pm.exterior ? pm.rect.w : 0;
+      const maxAvailW = pm?.freePositioned || pm?.exterior ? availW : Math.max(ownW, availW - Math.max(0, usedSide - ownW));
       const ctx = {
         channelFreeMm: mm(maxAvailW),
-        panelWidthMm: mm(p0.base.widthMm),
-        panelHeightMm: mm(p0.base.heightMm),
+        panelWidthMm: mm(d0.faceW),
+        panelHeightMm: mm(d0.faceH),
         rowHeightMm: mm(availH),
         seamAllowanceMm: mm(p0.settings.seamAllowanceMm),
         fabricWidthMm: mm(p0.settings.fabricWidthMm),
-        spineWidthMm: mm(p0.base.spineWidthMm),
+        spineWidthMm: mm(d0.closedD),
       };
       const resolved = resolveParametricChange(inst.typeId, inst.params, key, value, ctx, maxAvailW);
       get().setPar((p) => {
@@ -998,7 +1151,7 @@ export const useStore = create<StoreState>((set, get) => {
     removeRowAction: (rowId) => {
       const p = get().project;
       if (p.rows.length <= 1) return;
-      if (p.modules.some((m) => m.rowId === rowId && m.locked)) {
+      if (p.modules.some((m) => m.rowId === rowId && !moduleDef(m.typeId).exterior && m.locked)) {
         get().toast(t('place.lockedBlocked'), 'info');
         return;
       }
@@ -1085,16 +1238,21 @@ export const useStore = create<StoreState>((set, get) => {
         return;
       }
       const baseBlank = blankProject(opts?.preset?.name);
-      const fresh: Project = opts?.preset
-        ? {
-            ...baseBlank,
-            base: {
-              ...baseBlank.base,
-              widthMm: mm(clamp(Math.round(opts.preset.widthMm), LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max)),
-              heightMm: mm(clamp(Math.round(opts.preset.heightMm), LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max)),
-            },
-          }
-        : baseBlank;
+      const preset = opts?.preset;
+      let fresh = baseBlank;
+      if (preset) {
+        const fBase = preset.form ? defaultDimsFor(preset.form) : baseBlank.base;
+        fresh = {
+          ...baseBlank,
+          base: normalizeBase({
+            ...fBase,
+            ...(preset.widthMm !== undefined ? { widthMm: mm(Math.round(preset.widthMm)) } : {}),
+            ...(preset.heightMm !== undefined ? { heightMm: mm(Math.round(preset.heightMm)) } : {}),
+            ...(preset.spineWidthMm !== undefined ? { spineWidthMm: mm(Math.round(preset.spineWidthMm)) } : {}),
+            ...(preset.depthMm !== undefined ? { depthMm: mm(Math.round(preset.depthMm)) } : {}),
+          }),
+        };
+      }
       applyFreshProject(fresh, false);
     },
 

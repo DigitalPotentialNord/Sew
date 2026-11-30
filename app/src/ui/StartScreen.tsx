@@ -5,7 +5,9 @@
  * Die Wahl baut ein echtes Projekt (Vorlage / leer / eigene Größe) — kein Mockup.
  */
 import { useState } from 'react';
+import { FORMS, defaultDimsFor, formDef } from '../core/forms';
 import { LIMITS } from '../core/practice';
+import type { BaseFormId } from '../core/types';
 import { useStore } from '../state/store';
 import { t } from '../i18n/de';
 import type { TemplateId } from '../core/project';
@@ -28,7 +30,7 @@ const TYPES: readonly TypeDef[] = [
   { id: 'schmuck', labelKey: 'start.type.schmuck', descKey: 'start.type.schmuck.desc', icon: 'ring', template: 'schmuck', base: { w: 240, h: 200 } },
   { id: 'makeup', labelKey: 'start.type.makeup', descKey: 'start.type.makeup.desc', icon: 'brush', template: 'makeup', base: { w: 280, h: 240 } },
   { id: 'strick', labelKey: 'start.type.strick', descKey: 'start.type.strick.desc', icon: 'channel', template: 'strick', base: { w: 240, h: 330 } },
-  { id: 'feder', labelKey: 'start.type.feder', descKey: 'start.type.feder.desc', icon: 'loops', base: { w: 220, h: 120 } },
+  { id: 'feder', labelKey: 'start.type.feder', descKey: 'start.type.feder.desc', icon: 'loops', base: { w: 110, h: 220 } },
   { id: 'eigen', labelKey: 'start.type.eigen', descKey: 'start.type.eigen.desc', icon: 'pencil', base: { w: 240, h: 200 } },
 ];
 
@@ -42,6 +44,7 @@ export function StartScreen(): JSX.Element {
   const [how, setHow] = useState<How | null>(null);
   // Eingabefelder als String-Entwürfe — erst bei blur/Enter/„Beginnen“ klemmen,
   // sonst springt „300“ beim Tippen auf 80 zurück.
+  const [form, setForm] = useState<BaseFormId>('book');
   const [wDraft, setWDraft] = useState('240');
   const [hDraft, setHDraft] = useState('200');
 
@@ -54,9 +57,22 @@ export function StartScreen(): JSX.Element {
     const v = Number.isFinite(n) ? n : fallback;
     return Math.round(Math.max(min, Math.min(max, v)));
   };
+  const activeFormDef = formDef(form);
+  const wSpecCurrent = activeFormDef.dims.find((d) => d.key === 'widthMm' && !d.derived);
+  const hSpecCurrent = activeFormDef.dims.find((d) => d.key === 'heightMm' && !d.derived);
+  const dSpecCurrent = activeFormDef.dims.find((d) => d.key === 'depthMm' && !d.derived);
+  const firstDimSpec = wSpecCurrent ?? dSpecCurrent;
+
   const commitDraft = (which: 'w' | 'h'): void => {
-    if (which === 'w') setWDraft(String(readSize(wDraft, LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max, 240)));
-    else setHDraft(String(readSize(hDraft, LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max, 200)));
+    if (which === 'w') {
+      const min = firstDimSpec?.min ?? LIMITS.baseWidthMm.min;
+      const max = firstDimSpec?.max ?? LIMITS.baseWidthMm.max;
+      setWDraft(String(readSize(wDraft, min, max, defaultDimsFor(form).widthMm || 240)));
+    } else {
+      const min = hSpecCurrent?.min ?? LIMITS.baseHeightMm.min;
+      const max = hSpecCurrent?.max ?? LIMITS.baseHeightMm.max;
+      setHDraft(String(readSize(hDraft, min, max, defaultDimsFor(form).heightMm)));
+    }
   };
 
   const begin = (): void => {
@@ -69,10 +85,22 @@ export function StartScreen(): JSX.Element {
       // Kein `force: true`: ungespeicherte Änderungen beim Wiederöffnen werden sauber geschützt.
       loadTemplate(typeDef.template);
     } else {
-      const baseW = method === 'custom' ? readSize(wDraft, LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max, 240) : typeDef.base!.w;
-      const baseH = method === 'custom' ? readSize(hDraft, LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max, 200) : typeDef.base!.h;
+      const fDef = formDef(form);
+      const wSpec = fDef.dims.find((d) => d.key === 'widthMm' && !d.derived);
+      const hSpec = fDef.dims.find((d) => d.key === 'heightMm' && !d.derived);
+      const dSpec = fDef.dims.find((d) => d.key === 'depthMm' && !d.derived);
+      const defaults = defaultDimsFor(form);
+      const baseW = method === 'custom' && wSpec ? readSize(wDraft, wSpec.min, wSpec.max, defaults.widthMm) : (wSpec ? defaults.widthMm : undefined);
+      const baseH = method === 'custom' && hSpec ? readSize(hDraft, hSpec.min, hSpec.max, defaults.heightMm) : defaults.heightMm;
+      const baseD = method === 'custom' && !wSpec && dSpec ? readSize(wDraft, dSpec.min, dSpec.max, defaults.depthMm ?? dSpec.min) : defaults.depthMm;
       newProject({
-        preset: { name: t(typeDef.labelKey), widthMm: baseW, heightMm: baseH },
+        preset: {
+          name: t(typeDef.labelKey),
+          form,
+          ...(baseW !== undefined ? { widthMm: baseW } : {}),
+          heightMm: baseH,
+          ...(baseD !== undefined ? { depthMm: baseD } : {}),
+        },
       });
     }
     setStartOpen(false);
@@ -104,6 +132,8 @@ export function StartScreen(): JSX.Element {
               onClick={() => {
                 setType(td.id);
                 setHow(null);
+                const defForm: BaseFormId = td.id === 'feder' ? 'rect-zip' : 'book';
+                setForm(defForm);
                 if (td.base) {
                   setWDraft(String(td.base.w));
                   setHDraft(String(td.base.h));
@@ -139,16 +169,44 @@ export function StartScreen(): JSX.Element {
               </button>
             </div>
 
+            {how && how !== 'template' ? (
+              <div className="start-form-row" style={{ marginTop: 12 }}>
+                <label htmlFor="start-form" style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                  {t('form.section')}
+                </label>
+                <select
+                  id="start-form"
+                  className="select"
+                  value={form}
+                  onChange={(e) => {
+                    const nf = e.target.value as BaseFormId;
+                    setForm(nf);
+                    const defDims = defaultDimsFor(nf);
+                    const nfDef = formDef(nf);
+                    const wSpec = nfDef.dims.find((d) => d.key === 'widthMm' && !d.derived);
+                    setWDraft(String(wSpec ? defDims.widthMm : (defDims.depthMm ?? 70)));
+                    setHDraft(String(defDims.heightMm));
+                  }}
+                >
+                  {FORMS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {t(f.nameKey)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
             {how === 'custom' ? (
               <div className="start-size-row">
                 <div className="start-size-field">
-                  <label htmlFor="start-w">{t('start.width')} (mm)</label>
+                  <label htmlFor="start-w">{firstDimSpec ? t(firstDimSpec.labelKey) : t('start.width')} (mm)</label>
                   <input
                     id="start-w"
                     type="number"
                     inputMode="numeric"
-                    min={LIMITS.baseWidthMm.min}
-                    max={LIMITS.baseWidthMm.max}
+                    min={firstDimSpec?.min ?? LIMITS.baseWidthMm.min}
+                    max={firstDimSpec?.max ?? LIMITS.baseWidthMm.max}
                     value={wDraft}
                     onChange={(e) => setWDraft(e.target.value)}
                     onBlur={() => commitDraft('w')}
@@ -158,13 +216,13 @@ export function StartScreen(): JSX.Element {
                   />
                 </div>
                 <div className="start-size-field">
-                  <label htmlFor="start-h">{t('start.height')} (mm)</label>
+                  <label htmlFor="start-h">{hSpecCurrent ? t(hSpecCurrent.labelKey) : t('start.height')} (mm)</label>
                   <input
                     id="start-h"
                     type="number"
                     inputMode="numeric"
-                    min={LIMITS.baseHeightMm.min}
-                    max={LIMITS.baseHeightMm.max}
+                    min={hSpecCurrent?.min ?? LIMITS.baseHeightMm.min}
+                    max={hSpecCurrent?.max ?? LIMITS.baseHeightMm.max}
                     value={hDraft}
                     onChange={(e) => setHDraft(e.target.value)}
                     onBlur={() => commitDraft('h')}
