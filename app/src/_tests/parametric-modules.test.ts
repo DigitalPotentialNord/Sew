@@ -4,6 +4,7 @@ import { applyFix } from '../core/fixes';
 import { buildPrintHtml, type PrintStrings } from '../core/export';
 import { buildPdf } from '../core/pdf';
 import { checkConstructionInvariants } from '../core/invariants';
+import { defaultBaseFor } from '../core/forms';
 import { MODULES, moduleDef } from '../core/modules';
 import { RING_SIZES, ringSizeByValue } from '../core/ringSizes';
 import {
@@ -78,7 +79,7 @@ function layoutCtx(panelWidthMm = 260, panelHeightMm = 300, spineWidthMm = 24): 
 
 describe('Parametrische Single Source of Truth (M01–M21)', () => {
   it('deckt alle 21 Module mit vollständigen PARAM_RULES, Funktionsklassen und aufgelösten i18n-Texten ab', () => {
-    expect(MODULES).toHaveLength(21);
+    expect(MODULES).toHaveLength(27);
     for (const def of MODULES) {
       const rules = PARAM_RULES[def.id];
       expect(rules, `PARAM_RULES für ${def.id}`).toBeDefined();
@@ -93,7 +94,8 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
       }
 
       const inst = makeInstance(def.id, 'r1');
-      const p = makeProj([inst], { widthMm: 260, heightMm: 320 });
+      const p0 = makeProj([inst], { widthMm: 260, heightMm: 320 });
+      const p: Project = def.closureRole === 'zip-pull' ? { ...p0, base: defaultBaseFor('rect-zip') } : p0;
       const c = construct(p);
       expect(c.findings.filter((f) => f.severity === 'error'), `${def.id} defaults müssen fehlerfrei starten`).toHaveLength(0);
       expect(checkConstructionInvariants(p, c)).toEqual([]);
@@ -137,9 +139,7 @@ describe('Parametrische Single Source of Truth (M01–M21)', () => {
       'V-G-14',
       'V-G-14',
       'V-G-14',
-      'V-G-14',
       'V-M03-04',
-      'V-M07-04',
       'V-M09-01',
       'V-M11-03',
     ]);

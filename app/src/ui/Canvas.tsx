@@ -10,23 +10,27 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
 import { useStore } from '../state/store';
-import { isFreePositioned } from '../core/construction';
+import { computeExteriorPlacement, isFreePositioned } from '../core/construction';
+import { flapHeight, formDef, normalizeBase, optNum, optStr } from '../core/forms';
 import { industrialSpec } from '../core/industrial';
 import { heightFieldKey, moduleDef, widthFieldKey } from '../core/modules';
 import {
+  compatibleAnchorsForModule,
   evaluateAddFree,
   evaluateMoveFree,
   evaluateResize,
   findBestFreePlacement,
   previewModuleDim,
+  resolveAnchorDropTarget,
   resolveFreeDropTarget,
   suggestRepairMove,
   type PlacementEvaluation,
+  type ResolvedAnchorDropTarget,
   type ResolvedFreeDropTarget,
   type SnapGuide,
 } from '../core/placement';
 import { isValidModuleTypeId } from '../core/project';
-import { clamp, roundedRectPath, type Rect } from '../core/geometry';
+import { clamp, mm, roundedRectPath, type Rect } from '../core/geometry';
 import { LIMITS, PRACTICE } from '../core/practice';
 import type { ModuleTypeId, Params, Prim, ReinforcementMark, Side } from '../core/types';
 import { t, fmtMm } from '../i18n/de';
@@ -62,12 +66,14 @@ interface ActiveDrag {
   readonly moved: boolean;
   readonly resolved: ResolvedFreeDropTarget | null;
   readonly evaluation: PlacementEvaluation | null;
+  readonly anchorTarget?: ResolvedAnchorDropTarget | null;
 }
 
 interface LibDragPreview {
   readonly typeId: ModuleTypeId;
-  readonly resolved: ResolvedFreeDropTarget;
-  readonly evaluation: PlacementEvaluation;
+  readonly resolved: ResolvedFreeDropTarget | null;
+  readonly evaluation: PlacementEvaluation | null;
+  readonly anchorTarget?: ResolvedAnchorDropTarget | null;
 }
 
 interface ActiveResize {
@@ -85,6 +91,10 @@ interface ActiveResize {
   readonly currentVal: number;
   readonly params: Params;
   readonly evaluation: PlacementEvaluation;
+}
+
+function normBaseLocalTop(base: { readonly form?: string }, d: { readonly faceW: number; readonly faceH: number }): number {
+  return base.form === 'flap-snap' ? -flapHeight(d.faceW, d.faceH) : 0;
 }
 
 export function Canvas(): JSX.Element {
@@ -115,6 +125,9 @@ export function Canvas(): JSX.Element {
   const autoOptimize = useStore((s) => s.autoOptimize);
   const addModule = useStore((s) => s.addModule);
   const addModuleFree = useStore((s) => s.addModuleFree);
+  const addModuleOnAnchor = useStore((s) => s.addModuleOnAnchor);
+  const snapToAnchor = useStore((s) => s.snapToAnchor);
+  const toggleSnapTool = useStore((s) => s.toggleSnapTool);
   const alignSelected = useStore((s) => s.alignSelected);
   const moveToSide = useStore((s) => s.moveToSide);
   const rotate = useStore((s) => s.rotate);
@@ -177,17 +190,29 @@ export function Canvas(): JSX.Element {
     return () => ro.disconnect();
   }, []);
 
-  // Einpassen auf das volle aufgeschlagene Buch
+  // Einpassen auf das volle aufgeschlagene Buch inkl. Außen-/Snap-on-Modulen
   const fit = useCallback(
     (user = false) => {
       const margin = 76;
-      const sx = (size.w - margin * 2) / Math.max(1, c.book.w);
-      const sy = (size.h - margin * 2) / Math.max(1, c.book.h);
+      let minX = 0;
+      let minY = normBaseLocalTop(project.base, c.design);
+      let maxX = Number(c.book.w);
+      let maxY = Number(c.book.h);
+      for (const m of c.modules) {
+        minX = Math.min(minX, Number(m.seamRect.x));
+        minY = Math.min(minY, Number(m.seamRect.y));
+        maxX = Math.max(maxX, Number(m.seamRect.x + m.seamRect.w));
+        maxY = Math.max(maxY, Number(m.seamRect.y + m.seamRect.h));
+      }
+      const spanW = Math.max(1, maxX - minX);
+      const spanH = Math.max(1, maxY - minY);
+      const sx = (size.w - margin * 2) / spanW;
+      const sy = (size.h - margin * 2) / spanH;
       const z = clamp(Math.min(sx, sy), 0.35, 3.6);
       setZoom(z, { user });
-      setPan((size.w - c.book.w * z) / 2, (size.h - c.book.h * z) / 2);
+      setPan((size.w - spanW * z) / 2 - minX * z, (size.h - spanH * z) / 2 - minY * z);
     },
-    [size, c.book.w, c.book.h, setZoom, setPan],
+    [size, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
   );
 
   // Automatisches Einpassen — aber nur, solange der Nutzer den Zoom noch nicht selbst verstellt hat.
@@ -264,6 +289,13 @@ export function Canvas(): JSX.Element {
     const typeId = getDraggedLibraryModule();
     if (!typeId) return;
     const w = toWorld(e.clientX, e.clientY);
+    const def = moduleDef(typeId);
+    if (def.exterior) {
+      const anchorTarget = resolveAnchorDropTarget(project, typeId, w.x, w.y);
+      setLibDrag({ typeId, resolved: null, evaluation: null, anchorTarget });
+      setGuides([]);
+      return;
+    }
     const dim = previewModuleDim(project, typeId);
     const resolved = resolveFreeDropTarget(project, c, w.x - dim.w / 2, w.y - dim.h / 2, {
       movingDim: dim,
@@ -278,7 +310,7 @@ export function Canvas(): JSX.Element {
     if (session.strictPlacement && !evaluation.allowed) {
       const best = findBestFreePlacement(project, typeId, resolved.target.side, undefined, c);
       if (best.evaluation.allowed) {
-        const origin = best.target.side === 'right' ? project.base.widthMm + project.base.spineWidthMm : 0;
+        const origin = best.target.side === 'right' ? c.design.rightOrigin : 0;
         setLibDrag({
           typeId,
           resolved: {
@@ -321,6 +353,15 @@ export function Canvas(): JSX.Element {
       return;
     }
     const w = toWorld(e.clientX, e.clientY);
+    if (moduleDef(raw).exterior) {
+      const anchorTarget = resolveAnchorDropTarget(project, raw, w.x, w.y);
+      if (anchorTarget) {
+        addModuleOnAnchor(raw, anchorTarget.anchor.id);
+      } else {
+        addModule(raw);
+      }
+      return;
+    }
     const dim = previewModuleDim(project, raw);
     const resolved = resolveFreeDropTarget(project, c, w.x - dim.w / 2, w.y - dim.h / 2, {
       movingDim: dim,
@@ -414,6 +455,12 @@ export function Canvas(): JSX.Element {
 
     const w = toWorld(e.clientX, e.clientY);
     const inst = project.modules.find((m) => m.id === drag.id);
+    if (inst && moduleDef(inst.typeId).exterior) {
+      const anchorTarget = resolveAnchorDropTarget(project, inst.typeId, w.x, w.y);
+      setDrag({ ...drag, dx, dy, moved: true, resolved: null, evaluation: null, anchorTarget });
+      setGuides([]);
+      return;
+    }
     const rawX = w.x - drag.grabOffsetX;
     const rawY = w.y - drag.grabOffsetY;
     const resolved = resolveFreeDropTarget(project, c, rawX, rawY, {
@@ -437,10 +484,15 @@ export function Canvas(): JSX.Element {
 
   const endModDrag = (): void => {
     if (!drag) return;
-    const { id, moved, resolved } = drag;
+    const { id, moved, resolved, anchorTarget } = drag;
     setDrag(null);
     setGuides([]);
-    if (!moved || !resolved) return;
+    if (!moved) return;
+    if (anchorTarget) {
+      snapToAnchor(id, anchorTarget.anchor.id);
+      return;
+    }
+    if (!resolved) return;
     // Mehrfachauswahl: alle selektierten Module um denselben Versatz mitbewegen
     // (gleiche Seite wie das gezogene Modul → Delta; Seitenwechsel → nur das eine).
     const sel = session.selection;
@@ -559,30 +611,67 @@ export function Canvas(): JSX.Element {
     return map;
   }, [c.findings]);
 
-  // Geometrie des offenen Buchs
-  const flapW = project.base.widthMm;
-  const flapH = project.base.heightMm;
-  const spine = project.base.spineWidthMm;
-  const rightOrigin = flapW + spine;
+  // Geometrie der gewählten Grundform (Single Source of Truth aus c.design)
+  const normBase = normalizeBase(project.base);
+  const fDef = formDef(normBase.form);
+  const dView = c.design;
+  const flapW = dView.faceW;
+  const flapH = dView.faceH;
+  const spine = dView.spineW;
+  const rightOrigin = dView.rightOrigin;
   const bookW = c.book.w;
   const bookH = c.book.h;
   const usableW = flapW - 2 * PRACTICE.edgeMarginMm;
   const usableH = flapH - 2 * PRACTICE.edgeMarginMm;
   const seamMargin = PRACTICE.edgeMarginMm;
-  const leftPath = roundedRectPath({ x: 0, y: 0, w: flapW, h: flapH } as Rect, project.base.cornerRadiusMm);
-  const rightPath = roundedRectPath({ x: rightOrigin, y: 0, w: flapW, h: flapH } as Rect, project.base.cornerRadiusMm);
-  const fullPath = roundedRectPath(c.book, project.base.cornerRadiusMm);
+  const displayCornerR = normBase.form === 'cosmetic' ? Math.min(normBase.cornerRadiusMm || Math.round(Math.min(flapW * 0.22, flapH * 0.45)), flapW / 2, flapH / 2) : normBase.cornerRadiusMm;
+  const leftPath = roundedRectPath({ x: 0, y: 0, w: flapW, h: flapH } as Rect, displayCornerR);
+  const rightPath = roundedRectPath({ x: rightOrigin, y: 0, w: flapW, h: flapH } as Rect, displayCornerR);
+  const fullPath = roundedRectPath(c.book, displayCornerR);
 
-  const leftModCount = c.modules.filter((m) => m.side !== 'right').length;
-  const rightModCount = c.modules.filter((m) => m.side === 'right').length;
+  const leftModCount = c.modules.filter((m) => !m.exterior && m.side !== 'right').length;
+  const rightModCount = c.modules.filter((m) => !m.exterior && m.side === 'right').length;
 
   // Kontextleiste für einzelnes selektiertes Modul
   const selectedMod = session.selection.length === 1 ? c.modules.find((m) => m.instanceId === session.selection[0]) : undefined;
   const selectedInst = selectedMod ? project.modules.find((m) => m.id === selectedMod.instanceId) : undefined;
   const selectedRepair = useMemo(() => {
-    if (!selectedInst || selectedInst.locked) return null;
+    if (!selectedInst || selectedInst.locked || selectedMod?.exterior) return null;
     return suggestRepairMove(project, selectedInst.id, c);
-  }, [project, selectedInst, c]);
+  }, [project, selectedInst, selectedMod?.exterior, c]);
+
+  const activeAnchorTypeId: ModuleTypeId | null =
+    (drag?.moved && drag.anchorTarget ? project.modules.find((m) => m.id === drag.id)?.typeId : undefined) ??
+    (libDrag?.anchorTarget ? libDrag.typeId : undefined) ??
+    (selectedMod?.exterior ? selectedMod.typeId : null);
+  const compatAnchorIds = useMemo(() => {
+    if (!activeAnchorTypeId) return new Set<string>();
+    return new Set(compatibleAnchorsForModule(project, activeAnchorTypeId).map((a) => a.id));
+  }, [project, activeAnchorTypeId]);
+  const hoveredAnchorId = drag?.anchorTarget?.anchor.id ?? libDrag?.anchorTarget?.anchor.id ?? null;
+  const showAnchors = Boolean(session.snapToolActive || activeAnchorTypeId);
+
+  const activeAnchorTarget: ResolvedAnchorDropTarget | null =
+    (drag?.moved ? drag.anchorTarget : undefined) ?? libDrag?.anchorTarget ?? null;
+  const activeAnchorGhost = useMemo(() => {
+    if (!activeAnchorTarget || !activeAnchorTypeId) return null;
+    const movingInst = drag?.moved ? project.modules.find((m) => m.id === drag.id) : undefined;
+    const baseDim = previewModuleDim(project, activeAnchorTypeId, movingInst?.params);
+    const rot = movingInst?.rotation ?? 0;
+    const rawDim = rot % 180 === 90 ? { w: baseDim.h, h: baseDim.w } : baseDim;
+    const isVert =
+      activeAnchorTarget.anchor.edge === 'fore-left' ||
+      activeAnchorTarget.anchor.edge === 'fore-right' ||
+      activeAnchorTarget.anchor.edge === 'wrap';
+    const autoTranspose = activeAnchorTypeId === 'M20' && isVert && rot % 180 === 0;
+    const effDim = autoTranspose ? { w: mm(rawDim.h), h: mm(rawDim.w) } : { w: mm(rawDim.w), h: mm(rawDim.h) };
+    const ext = computeExteriorPlacement(activeAnchorTarget.anchor, effDim, dView, 0);
+    return {
+      rect: ext.placedRect,
+      anchor: activeAnchorTarget.anchor,
+      compatible: activeAnchorTarget.compatible,
+    };
+  }, [activeAnchorTarget, activeAnchorTypeId, drag, project, dView]);
 
   // Schwebendes Live-HUD für Drag & Resize (in Bildschirmkoordinaten)
   const hudPlacement = useMemo(() => {
@@ -606,6 +695,19 @@ export function Canvas(): JSX.Element {
         scoreDelta: resize.evaluation.scoreDelta,
       };
     }
+    if (activeAnchorGhost) {
+      const r = activeAnchorGhost.rect;
+      const sx = session.panX + (r.x + r.w / 2) * session.zoom;
+      const sy = session.panY + r.y * session.zoom - 16;
+      return {
+        x: clamp(sx, 130, size.w - 130),
+        y: clamp(sy, 48, size.h - 76),
+        verdict: (activeAnchorGhost.compatible ? 'valid' : 'blocked') as PlacementEvaluation['verdict'],
+        headline: t(activeAnchorGhost.anchor.labelKey),
+        sub: activeAnchorGhost.compatible ? t('anchor.badge') : t('anchor.incompatible'),
+        scoreDelta: 0,
+      };
+    }
     if (activeEval && activeResolved && activeEval.projectedRect) {
       const r = activeEval.projectedRect;
       const sx = session.panX + (r.x + r.w / 2) * session.zoom;
@@ -622,7 +724,7 @@ export function Canvas(): JSX.Element {
       };
     }
     return null;
-  }, [activeEval, activeResolved, resize, session.panX, session.panY, session.zoom, size.w, size.h]);
+  }, [activeAnchorGhost, activeEval, activeResolved, resize, session.panX, session.panY, session.zoom, size.w, size.h]);
 
   return (
     <div
@@ -635,7 +737,7 @@ export function Canvas(): JSX.Element {
     >
       {/* Ruhiger Studio-Titel oben links + Qualitäts-Abzeichen oben rechts */}
       <div className="design-title-pill" aria-hidden="true">
-        <span>{session.folded ? t('folded.title') : t('design.openBook')}</span>
+        <span>{session.folded ? t('folded.title') : normBase.form === 'book' ? t('design.openBook') : t(fDef.nameKey)}</span>
         <span className="pill-dim">
           {unit === 'cm' ? `${fmtMm(flapW, 'cm')} × ${fmtMm(flapH, 'cm')}` : `${flapW} × ${flapH} mm`}
         </span>
@@ -768,19 +870,85 @@ export function Canvas(): JSX.Element {
 
           {/* Beschriftung der beiden Innenflächen oben außerhalb des Stoffes */}
           <text x={flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {t('design.leftFace')}
+            {normBase.form === 'book' ? t('design.leftFace') : t(dView.faceLeftKey)}
           </text>
           <text x={rightOrigin + flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {t('design.rightFace')}
+            {normBase.form === 'book' ? t('design.rightFace') : t(dView.faceRightKey)}
           </text>
 
-          {/* Bund / Falz in der Mitte (mit Warnhervorhebung bei Drag über dem Falz) */}
+          {/* Formspezifische Konstruktions-Elemente: Stirndeckel (Zylinder/Prisma), Klappe (Überschlag), Trennwände, RV-Raupen */}
+          {normBase.form === 'flap-snap' ? (() => {
+            const fh = flapHeight(flapW, flapH);
+            const art = optStr(normBase.options, 'klappe', 'rund');
+            const flapPath =
+              art === 'gerade'
+                ? `M 0 0 V ${-fh} H ${flapW} V 0 Z`
+                : art === 'spitz'
+                  ? `M 0 0 V ${-Math.round(fh * 0.35)} L ${flapW / 2} ${-fh} L ${flapW} ${-Math.round(fh * 0.35)} V 0 Z`
+                  : `M 0 0 V ${-Math.max(0, fh - flapW / 2)} Q ${flapW / 2} ${-fh * 1.25} ${flapW} ${-Math.max(0, fh - flapW / 2)} V 0 Z`;
+            return (
+              <g className="form-flap-extension" pointerEvents="none">
+                <path d={flapPath} fill={activeTheme.outer} stroke="#8c8170" strokeWidth={1 / session.zoom} />
+                <line x1={0} y1={0} x2={flapW} y2={0} className="fold-crease" vectorEffect="non-scaling-stroke" />
+              </g>
+            );
+          })() : null}
+
+          {dView.caps.map((cap, ci) => {
+            const cx = ci === 0 ? -cap.w / 2 - 18 : bookW + cap.w / 2 + 18;
+            const cy = flapH / 2;
+            return (
+              <g key={`cap-${ci}`} className="form-cap-preview" pointerEvents="none">
+                {cap.shape === 'circle' ? (
+                  <circle cx={cx} cy={cy} r={cap.w / 2} fill={activeTheme.outer} stroke="#8c8170" strokeWidth={1 / session.zoom} strokeDasharray={`${4 / session.zoom} ${2 / session.zoom}`} />
+                ) : (
+                  <polygon
+                    points={`${cx},${cy - cap.h / 2} ${cx + cap.w / 2},${cy + cap.h / 2} ${cx - cap.w / 2},${cy + cap.h / 2}`}
+                    fill={activeTheme.outer}
+                    stroke="#8c8170"
+                    strokeWidth={1 / session.zoom}
+                    strokeDasharray={`${4 / session.zoom} ${2 / session.zoom}`}
+                  />
+                )}
+                {ci === 0 ? (
+                  <text x={cx} y={cy + cap.h / 2 + 12 / session.zoom} textAnchor="middle" className="face-title" style={{ fontSize: 9 / session.zoom }}>
+                    {t(cap.labelKey)} ({cap.count}×)
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+
+          {dView.zipEdges.map((ze) =>
+            ze === 'top' ? (
+              <g key="zip-top" className="form-zip-edge" pointerEvents="none">
+                <line x1={6} y1={0} x2={flapW - 6} y2={0} className="zip-line" vectorEffect="non-scaling-stroke" />
+                <line x1={rightOrigin + 6} y1={0} x2={bookW - 6} y2={0} className="zip-line" vectorEffect="non-scaling-stroke" />
+              </g>
+            ) : ze === 'fore' ? (
+              <g key="zip-fore" className="form-zip-edge" pointerEvents="none">
+                <line x1={0} y1={6} x2={0} y2={bookH - 6} className="zip-line" vectorEffect="non-scaling-stroke" />
+                <line x1={bookW} y1={6} x2={bookW} y2={bookH - 6} className="zip-line" vectorEffect="non-scaling-stroke" />
+              </g>
+            ) : ze === 'perimeter' ? (
+              <path key="zip-perim" d={fullPath} fill="none" className="zip-line" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            ) : null,
+          )}
+
+          {/* Bund / Falz / Bodentiefe in der Mitte (mit Warnhervorhebung bei Drag über dem Falz) */}
           {spine > 0 ? (
             <g className={`spine-group${activeResolved?.spineZone ? ' spine-blocked' : ''}`}>
               <rect x={flapW} y={0} width={spine} height={flapH} fill="url(#spine-crease)" className="spine-band" />
               <line x1={flapW} y1={0} x2={flapW} y2={flapH} className="fold-crease" vectorEffect="non-scaling-stroke" />
               <line x1={rightOrigin} y1={0} x2={rightOrigin} y2={flapH} className="fold-crease" vectorEffect="non-scaling-stroke" />
               <line x1={flapW + spine / 2} y1={0} x2={flapW + spine / 2} y2={flapH} className="fold-center" vectorEffect="non-scaling-stroke" />
+              {normBase.form === 'compartment' ? (() => {
+                const nDiv = optNum(normBase.options, 'trenner', 1);
+                return Array.from({ length: nDiv }, (_, di) => {
+                  const dx = flapW + ((di + 1) * spine) / (nDiv + 1);
+                  return <line key={`div-${di}`} x1={dx} y1={4} x2={dx} y2={flapH - 4} className="divide-line" vectorEffect="non-scaling-stroke" />;
+                });
+              })() : null}
               <text
                 x={flapW + spine / 2}
                 y={flapH + 14 / session.zoom}
@@ -790,7 +958,7 @@ export function Canvas(): JSX.Element {
               >
                 {activeResolved?.spineZone
                   ? t('place.spine')
-                  : `${t('canvas.fold')} · ${fmtMm(spine, project.settings.unit)}`}
+                  : `${normBase.form === 'book' ? t('canvas.fold') : t(dView.spineKey)} · ${fmtMm(spine, project.settings.unit)}`}
               </text>
             </g>
           ) : (
@@ -954,6 +1122,18 @@ export function Canvas(): JSX.Element {
                 </g>
               ) : null}
             </g>
+          ) : activeAnchorGhost ? (
+            <g className="drop-preview anchor-drop-preview" pointerEvents="none">
+              <rect
+                x={activeAnchorGhost.rect.x}
+                y={activeAnchorGhost.rect.y}
+                width={activeAnchorGhost.rect.w}
+                height={activeAnchorGhost.rect.h}
+                rx={2.5}
+                className={`ghost-slot ${activeAnchorGhost.compatible ? 'valid' : 'blocked'}`}
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
           ) : null}
 
           {/* Module — mit äußerer modulspezifischer Nahtzugabe & ISO-Verstärkungszeichen */}
@@ -983,10 +1163,11 @@ export function Canvas(): JSX.Element {
             const sideLeftEdge = m.side === 'right' ? rightOrigin + seamMargin : seamMargin;
             const sideRightEdge = m.side === 'right' ? rightOrigin + flapW - seamMargin : flapW - seamMargin;
             const overflows =
-              activeRect.x < sideLeftEdge - 0.5 ||
-              activeRect.x + sw > sideRightEdge + 0.5 ||
-              activeRect.y < seamMargin - 0.5 ||
-              activeRect.y + sh > flapH - seamMargin + 0.5;
+              !m.exterior &&
+              (activeRect.x < sideLeftEdge - 0.5 ||
+                activeRect.x + sw > sideRightEdge + 0.5 ||
+                activeRect.y < seamMargin - 0.5 ||
+                activeRect.y + sh > flapH - seamMargin + 0.5);
             const sev = moduleSeverity.get(m.instanceId);
             const ea = m.edgeAllowances;
             const reinfMarks = spec.reinforcements(m.params, innerW, innerH);
@@ -994,7 +1175,7 @@ export function Canvas(): JSX.Element {
             return (
               <g
                 key={m.instanceId}
-                className={`mod${sel ? ' sel' : ''}${hov ? ' hov' : ''}${overflows || sev === 'error' ? ' mod-overflow' : ''}${sev === 'warn' ? ' mod-seam-warn' : ''}${reflow ? ' reflow-mod' : ''}${m.locked ? ' locked' : ''}`}
+                className={`mod${m.exterior ? ' mod-exterior' : ''}${sel ? ' sel' : ''}${hov ? ' hov' : ''}${overflows || sev === 'error' ? ' mod-overflow' : ''}${sev === 'warn' ? ' mod-seam-warn' : ''}${reflow ? ' reflow-mod' : ''}${m.locked ? ' locked' : ''}`}
                 data-module-id={m.instanceId}
                 transform={`translate(${tx}, ${ty})`}
                 opacity={isDragging ? 0.35 : 1}
@@ -1090,6 +1271,37 @@ export function Canvas(): JSX.Element {
               </g>
             );
           })}
+
+          {/* Snap-on-Außenkanten-Ankerpunkte (echtes Befestigungswerkzeug an den Außenkanten) */}
+          {showAnchors ? (
+            <g className="snap-anchors-layer" data-testid="snap-anchors-layer">
+              {c.anchors.map((a) => {
+                const isCompat = !activeAnchorTypeId || compatAnchorIds.has(a.id);
+                const isMounted = selectedMod?.exterior && selectedMod.anchorId === a.id;
+                const isHoverTarget = hoveredAnchorId === a.id;
+                const rPx = (isHoverTarget ? 6.5 : isMounted ? 5.5 : 4.6) / Math.min(1.6, Math.max(0.65, session.zoom));
+                return (
+                  <g
+                    key={a.id}
+                    className={`snap-anchor-node${isCompat ? ' compat' : ' incompat'}${isMounted ? ' mounted' : ''}${isHoverTarget ? ' target' : ''}`}
+                    data-anchor-id={a.id}
+                    transform={`translate(${a.x}, ${a.y})`}
+                    style={{ cursor: isCompat && selectedMod?.exterior ? 'pointer' : 'default' }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (selectedMod?.exterior) {
+                        snapToAnchor(selectedMod.instanceId, a.id);
+                      }
+                    }}
+                  >
+                    <title>{t(a.labelKey)}</title>
+                    <circle cx={0} cy={0} r={rPx * 1.75} className="snap-anchor-halo" vectorEffect="non-scaling-stroke" />
+                    <circle cx={0} cy={0} r={rPx} className="snap-anchor-dot" vectorEffect="non-scaling-stroke" />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
 
           {/* Auswahl-Overlay: rendert ÜBER allen Modulen, damit sel-box, Griffe
               und Maß-Label nie von später gezeichneten Nachbarn verdeckt werden. */}
@@ -1213,8 +1425,10 @@ export function Canvas(): JSX.Element {
       {/* Rechtsklick-Kontextmenü für Modul oder Arbeitsfläche */}
       {ctxMenu && !session.folded ? (() => {
         const modInst = ctxMenu.moduleId ? project.modules.find((m) => m.id === ctxMenu.moduleId) : null;
-        const sameSlot = modInst ? project.modules.filter((m) => m.rowId === modInst.rowId && m.side === modInst.side) : [];
-        const slotIdx = modInst ? sameSlot.findIndex((m) => m.id === modInst.id) : -1;
+        const isExtMod = modInst ? Boolean(moduleDef(modInst.typeId).exterior) : false;
+        const extAnchors = modInst && isExtMod ? compatibleAnchorsForModule(project, modInst.typeId) : [];
+        const sameSlot = modInst && !isExtMod ? project.modules.filter((m) => !moduleDef(m.typeId).exterior && m.rowId === modInst.rowId && m.side === modInst.side) : [];
+        const slotIdx = modInst && !isExtMod ? sameSlot.findIndex((m) => m.id === modInst.id) : -1;
         const closeMenu = () => setCtxMenu(null);
         return (
           <div
@@ -1233,7 +1447,19 @@ export function Canvas(): JSX.Element {
                 >
                   {modInst.side === 'left' ? t('side.moveToRight') : t('side.moveToLeft')}
                 </button>
-                {isFreePositioned(modInst) ? (
+                {isExtMod ? (
+                  extAnchors.slice(0, 4).map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="menuitem"
+                      disabled={modInst.locked || modInst.anchorId === a.id}
+                      onClick={() => { snapToAnchor(modInst.id, a.id); closeMenu(); }}
+                    >
+                      {t('anchor.section')}: {t(a.labelKey)}
+                    </button>
+                  ))
+                ) : isFreePositioned(modInst) ? (
                   <>
                     <button
                       type="button"
@@ -1297,14 +1523,16 @@ export function Canvas(): JSX.Element {
                 >
                   {modInst.locked ? t('canvas.unlock') : t('canvas.lock')}
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={modInst.locked}
-                  onClick={() => { void relocateToBest(modInst.id); closeMenu(); }}
-                >
-                  {t('place.moveToBest')}
-                </button>
+                {!isExtMod ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={modInst.locked}
+                    onClick={() => { void relocateToBest(modInst.id); closeMenu(); }}
+                  >
+                    {t('place.moveToBest')}
+                  </button>
+                ) : null}
                 <div className="ctx-menu-sep" />
                 <button
                   type="button"
@@ -1451,6 +1679,15 @@ export function Canvas(): JSX.Element {
               {t('canvas.row')}
             </Button>
             <span className="sep" />
+            <Button
+              size="sm"
+              icon="snap"
+              active={session.snapToolActive}
+              onClick={() => toggleSnapTool()}
+              title={t('anchor.snapTool')}
+            >
+              Snap-on
+            </Button>
             <Button
               size="sm"
               icon="shield"

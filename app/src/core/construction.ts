@@ -9,6 +9,18 @@ import { moduleDef } from './modules';
 import { evaluateModuleParametrics } from './parametric';
 import { LIMITS, PRACTICE } from './practice';
 import { findingKey } from './fixes';
+import {
+  anchorsFor,
+  defaultAnchorId,
+  designView,
+  formDef,
+  normalizeBase,
+  optBool,
+  roleCompatible,
+  type DesignView,
+  type FormPiece,
+  type Options,
+} from './forms';
 import { computeSpineBulk, evaluateConstruction, type ConstructionEvaluation } from './evaluation';
 import {
   nestPieces,
@@ -18,6 +30,8 @@ import {
   type PlacedFabricPiece,
 } from './nesting';
 import type {
+  BaseFormId,
+  Certainty,
   EdgeAllowances,
   ExtraMaterial,
   Finding,
@@ -28,9 +42,11 @@ import type {
   Params,
   PieceSpec,
   Prim,
+  Pt,
   SewingOperation,
-  Certainty,
   Side,
+  SnapAnchor,
+  SnapEdge,
 } from './types';
 
 // ─── Projektmodell (Eingabe) ─────────────────────────────────────────────────
@@ -42,12 +58,16 @@ export const SCHEMA_VERSION = 4;
 export type { Side, ConstructionEvaluation };
 
 export interface ProjectBase {
-  readonly form: 'book';
+  readonly form: BaseFormId;
   readonly widthMm: number;
   readonly heightMm: number;
   readonly spineWidthMm: number;
   readonly cornerRadiusMm: number;
   readonly hasLining: boolean;
+  /** Optionale Tiefe / Durchmesser für 3D-Bauformen (z. B. Rundetui, Dreiecketui). */
+  readonly depthMm?: number;
+  /** Formspezifische Konstruktions-Optionen (z. B. Bodenart, Trennerzahl, Klappenform, Kontrast). */
+  readonly options?: Options;
 }
 
 export interface Instance {
@@ -63,6 +83,8 @@ export interface Instance {
   readonly xMm?: number;
   /** Optionale freie Y-Koordinate (mm, relativ zum oberen Panelrand). */
   readonly yMm?: number;
+  /** Optionaler Snap-on-Anker an der Außenkante für Außen-/Verschluss-Module. */
+  readonly anchorId?: string;
 }
 
 export interface RowSpec {
@@ -106,6 +128,14 @@ export interface PlacedModule {
   readonly edgeAllowances: EdgeAllowances;
   /** True, wenn das Modul eine freie 2D-Position (xMm/yMm) trägt. */
   readonly freePositioned: boolean;
+  /** True, wenn das Modul ein Außen-/Snap-on-Bauteil außerhalb des Innenraums ist. */
+  readonly exterior?: boolean;
+  /** Aktiver Snap-on-Anker (nur für `exterior: true`). */
+  readonly anchorId?: string;
+  /** Außenkante des aktiven Ankers (nur für `exterior: true`). */
+  readonly anchorEdge?: SnapEdge;
+  /** Einnähzone auf der Kantennaht des Hauptteils in Buch-Koordinaten (für Zuschnitt-Markierung). */
+  readonly seamZone?: Rect;
   readonly rotation: number;
   readonly params: Params;
   readonly locked: boolean;
@@ -133,6 +163,8 @@ export interface ComputedPiece extends PieceSpec {
   readonly cutRect: Rect;
   readonly radius: number;
   readonly sourceModuleId?: string;
+  /** Äußeres Zuschnitt-Polygon (verschoben auf cutRect-Ursprung), wenn `poly` gesetzt ist. */
+  readonly cutPoly?: readonly Pt[];
   /**
    * Falz-/Bundlinien in CUT-Koordinaten des Teils (x-Position vertikaler
    * Linien). Nur am Hauptteil (panel-aussen/panel-futter) — dort, wo der
@@ -175,6 +207,10 @@ export type { FabricPlan, PlacedFabricPiece };
 export interface Construction {
   readonly projectHash: string;
   readonly practiceVersion: string;
+  /** Formspezifische Design-Ansicht (Flächen, Mittelzone, Fertigmaße, RV-Kanten, Silhouette). */
+  readonly design: DesignView;
+  /** Verfügbare Snap-on-Anker auf den Außenkanten der aktuellen Grundform. */
+  readonly anchors: readonly SnapAnchor[];
   /** Einzelne Innenfläche (width × height) — Referenzmaß für Export/PDF-Label. */
   readonly flap: Rect;
   /** Volles aufgeschlagenes Mäppchen ((2·width + spine) × height) — Design-Ansicht. */
@@ -185,7 +221,7 @@ export interface Construction {
   readonly materials: readonly MaterialLine[];
   /** Zentraler 2D-Zuschnittplan des Hauptstoffs (Single Source of Truth für Vorschau & Export). */
   readonly fabricPlan: FabricPlan | null;
-  /** Zentrale 2D-Zuschnittpläne aller Flächenmaterialien (`fabric`, `lining`, `interfacing`, `batting`, `vinyl`). */
+  /** Zentrale 2D-Zuschnittpläne aller Flächenmaterialien (`fabric`, `lining`, `interfacing`, `batting`, `vinyl`, `contrast`). */
   readonly fabricPlans: Readonly<Partial<Record<MaterialKind, FabricPlan>>>;
   readonly operations: readonly SewingOperation[];
   readonly findings: readonly Finding[];
@@ -207,6 +243,11 @@ export function effectiveSeamAllowance(p: Project): Mm {
   return mm(p.settings.seamAllowanceMm);
 }
 
+/** Ist ein Modultyp ein Außen-/Snap-on-Bauteil? */
+export function isExteriorModule(typeId: ModuleTypeId): boolean {
+  return Boolean(moduleDef(typeId).exterior);
+}
+
 /** Belegte Maße eines Moduls (Rotation 90/270 tauscht Breite und Höhe). */
 export function occupied(inst: Instance, ctx: LayoutContext): { w: Mm; h: Mm } {
   const def = moduleDef(inst.typeId);
@@ -215,30 +256,30 @@ export function occupied(inst: Instance, ctx: LayoutContext): { w: Mm; h: Mm } {
   return inst.rotation % 180 === 90 ? { w: h, h: w } : { w, h };
 }
 
-function baseContext(p: Project): LayoutContext {
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
+function baseContext(p: Project, d?: DesignView): LayoutContext {
+  const dv = d ?? designView(normalizeBase(p.base));
+  const availW = dv.faceW - 2 * PRACTICE.edgeMarginMm;
   return {
-    channelFreeMm: mm(availW),
-    panelWidthMm: mm(p.base.widthMm),
-    panelHeightMm: mm(p.base.heightMm),
-    rowHeightMm: mm(Math.max(0, p.base.heightMm - 2 * PRACTICE.edgeMarginMm)),
+    channelFreeMm: mm(Math.max(0, availW)),
+    panelWidthMm: mm(dv.faceW),
+    panelHeightMm: mm(dv.faceH),
+    rowHeightMm: mm(Math.max(0, dv.faceH - 2 * PRACTICE.edgeMarginMm)),
     seamAllowanceMm: effectiveSeamAllowance(p),
     fabricWidthMm: mm(p.settings.fabricWidthMm),
-    spineWidthMm: mm(p.base.spineWidthMm),
+    spineWidthMm: mm(dv.spineW),
   };
 }
-
 
 /**
  * Prüfkontext für ein Modul: freier Platz in seiner Zeichenrichtung.
  * `drawWide` = das Modul steht quer (90°/270°), die Achsen sind getauscht.
  */
-function checkContext(p: Project, drawWide: boolean, freeAlongRow: number, rowRoom: number): LayoutContext {
-  const base = baseContext(p);
+function checkContext(p: Project, d: DesignView, drawWide: boolean, freeAlongRow: number, rowRoom: number): LayoutContext {
+  const base = baseContext(p, d);
   // Quer stehende Module prüfen gegen die ZEILE als Ganzes: ihre 214 mm Inhalt
   // laufen waagerecht, ihre 18 mm Dicke senkrecht. Die Restplatz-Rechnung der
   // Zeile ist Sache von V-G-01, nicht die eines einzelnen Moduls.
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
+  const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
   return drawWide
     ? { ...base, channelFreeMm: mm(rowRoom), rowHeightMm: mm(availW) }
     : { ...base, channelFreeMm: mm(freeAlongRow), rowHeightMm: mm(rowRoom) };
@@ -247,21 +288,22 @@ function checkContext(p: Project, drawWide: boolean, freeAlongRow: number, rowRo
 /** Bei 90°/270°-Drehung werden Höhen- und Breiten-Fixes vertauscht:
  *  „Mäppchen breiter machen" wird zu „Mäppchen höher machen" und umgekehrt,
  *  damit der angebotene Fix zur gedrehten Geometrie passt. */
-function orientFinding(f: Finding, swap: boolean, p: Project): Finding {
+function orientFinding(f: Finding, swap: boolean, d: DesignView): Finding {
   if (!swap || !f.fix) return f;
   if (f.fix.kind === 'widenBase') {
-    const delta = Math.max(1, f.fix.toMm - p.base.widthMm);
-    return { ...f, fix: { kind: 'growHeight', toMm: Math.round(p.base.heightMm + delta) } };
+    const delta = Math.max(1, f.fix.toMm - d.faceW);
+    return { ...f, fix: { kind: 'growHeight', toMm: Math.round(d.faceH + delta) } };
   }
   if (f.fix.kind === 'growHeight') {
-    const delta = Math.max(1, f.fix.toMm - p.base.heightMm);
-    return { ...f, fix: { kind: 'widenBase', toMm: Math.round(p.base.widthMm + delta) } };
+    const delta = Math.max(1, f.fix.toMm - d.faceH);
+    return { ...f, fix: { kind: 'widenBase', toMm: Math.round(d.faceW + delta) } };
   }
   return f;
 }
 
-/** Prüft, ob eine Instanz eine gültige freie 2D-Position (xMm/yMm) trägt. */
+/** Prüft, ob eine Instanz eine gültige freie 2D-Position (xMm/yMm) trägt (nur Innen-Module). */
 export function isFreePositioned(inst: Instance): inst is Instance & { readonly xMm: number; readonly yMm: number } {
+  if (moduleDef(inst.typeId).exterior) return false;
   return (
     typeof inst.xMm === 'number' &&
     Number.isFinite(inst.xMm) &&
@@ -299,7 +341,7 @@ function findNonOverlappingSpot(
     const maxY = flapH - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.bottom) : PRACTICE.edgeMarginMm) - target.rect.h;
     if (maxX < minX - 0.01 || maxY < minY - 0.01) continue;
 
-    const others = all.filter((m) => m.side === side && m.instanceId !== target.instanceId);
+    const others = all.filter((m) => !m.exterior && m.side === side && m.instanceId !== target.instanceId);
     const seen = new Set<string>();
     const candidates: { x: number; y: number }[] = [];
     const push = (x: number, y: number): void => {
@@ -381,47 +423,180 @@ function findNonOverlappingSpot(
   return null;
 }
 
+// ─── Außenkanten-Snap-on (Geometrie) ─────────────────────────────────────────
+
+/**
+ * Wählt für ein Außen-Modul den aktiven Snap-on-Anker:
+ * 1. explizit gesetzte `inst.anchorId`, wenn an der Grundform vorhanden,
+ * 2. sonst kompatibler Anker passend zu `inst.side` (rechts → fore-right / rechts, links → fore-left / links),
+ * 3. sonst erster kompatibler Anker, sonst erster Anker der Form.
+ */
+export function resolveModuleAnchor(
+  inst: Instance,
+  anchors: readonly SnapAnchor[],
+  d: DesignView,
+): { readonly anchor: SnapAnchor | null; readonly roleMatchesAnchor: boolean; readonly formSupportsRole: boolean } {
+  const def = moduleDef(inst.typeId);
+  const role = def.closureRole;
+  const formSupportsRole = roleCompatible(d.form, role);
+  if (anchors.length === 0) {
+    return { anchor: null, roleMatchesAnchor: false, formSupportsRole };
+  }
+  if (inst.anchorId) {
+    const explicit = anchors.find((a) => a.id === inst.anchorId);
+    if (explicit) {
+      return {
+        anchor: explicit,
+        roleMatchesAnchor: Boolean(role && explicit.roles.includes(role)),
+        formSupportsRole,
+      };
+    }
+  }
+  const compat = role ? anchors.filter((a) => a.roles.includes(role)) : [];
+  if (compat.length > 0) {
+    const wantRight = inst.side === 'right';
+    const sideMatch = compat.find((a) =>
+      wantRight
+        ? a.edge === 'fore-right' || (a.edge === 'top' && a.x >= d.rightOrigin)
+        : a.edge === 'fore-left' || (a.edge === 'top' && a.x < d.faceW),
+    );
+    return { anchor: sideMatch ?? compat[0]!, roleMatchesAnchor: true, formSupportsRole: true };
+  }
+  return { anchor: anchors[0]!, roleMatchesAnchor: false, formSupportsRole };
+}
+
+/**
+ * Berechnet das echte Außen-Rechteck und die Kantennaht-Ankerzone eines
+ * Außen-Moduls an `anchor`. Kein Außenkanten-Bauteil ragt in den Innenraum
+ * `[0..bookW] × [0..bookH]` hinein: seine innere Kante küsst exakt die Nahtlinie.
+ */
+export function computeExteriorPlacement(
+  anchor: SnapAnchor,
+  dim: { readonly w: Mm; readonly h: Mm },
+  d: DesignView,
+  stackOffsetMm = 0,
+): { readonly placedRect: Rect; readonly seamZone: Rect; readonly effectiveSide: Side; readonly alongEdgeMm: number } {
+  const w = Number(dim.w);
+  const h = Number(dim.h);
+  const anchorTab = Math.min(PRACTICE.closureAnchorSeamMm, d.faceW, d.faceH);
+
+  if (anchor.edge === 'fore-right' || anchor.edge === 'wrap') {
+    const cy = clamp(anchor.y + stackOffsetMm, h / 2, Math.max(h / 2, d.bookH - h / 2));
+    const y = Math.round(cy - h / 2);
+    return {
+      placedRect: rect(d.bookW, y, w, h),
+      seamZone: rect(Math.max(d.rightOrigin, d.bookW - anchorTab), clamp(y, 0, Math.max(0, d.bookH - h)), anchorTab, Math.min(h, d.bookH)),
+      effectiveSide: 'right',
+      alongEdgeMm: h,
+    };
+  }
+  if (anchor.edge === 'fore-left') {
+    const cy = clamp(anchor.y + stackOffsetMm, h / 2, Math.max(h / 2, d.bookH - h / 2));
+    const y = Math.round(cy - h / 2);
+    return {
+      placedRect: rect(-w, y, w, h),
+      seamZone: rect(0, clamp(y, 0, Math.max(0, d.bookH - h)), anchorTab, Math.min(h, d.bookH)),
+      effectiveSide: 'left',
+      alongEdgeMm: h,
+    };
+  }
+  if (anchor.edge === 'top') {
+    // Oberkanten-Anker liegen an y = 0 mit Außennormale (0, -1):
+    // das Bauteil ragt nach oben (-h .. 0) aus der Außenkante heraus.
+    const cx = clamp(anchor.x + stackOffsetMm, w / 2, Math.max(w / 2, d.bookW - w / 2));
+    const x = Math.round(cx - w / 2);
+    const side: Side = cx >= d.rightOrigin ? 'right' : 'left';
+    return {
+      placedRect: rect(x, -h, w, h),
+      seamZone: rect(clamp(x, 0, Math.max(0, d.bookW - w)), 0, Math.min(w, d.bookW), anchorTab),
+      effectiveSide: side,
+      alongEdgeMm: w,
+    };
+  }
+  if (anchor.edge === 'bottom') {
+    const cx = clamp(anchor.x + stackOffsetMm, w / 2, Math.max(w / 2, d.bookW - w / 2));
+    const x = Math.round(cx - w / 2);
+    const side: Side = cx >= d.rightOrigin ? 'right' : 'left';
+    return {
+      placedRect: rect(x, d.bookH, w, h),
+      seamZone: rect(clamp(x, 0, Math.max(0, d.bookW - w)), Math.max(0, d.bookH - anchorTab), Math.min(w, d.bookW), anchorTab),
+      effectiveSide: side,
+      alongEdgeMm: w,
+    };
+  }
+  // `surface` (Überschlagklappe auf der Außenseite der Vorderfläche):
+  // Der Verschluss sitzt mittig an der Klappenspitze auf der Außenseite, nicht im Innenfutter.
+  const cx = clamp(anchor.x + stackOffsetMm, d.rightOrigin + w / 2, Math.max(d.rightOrigin + w / 2, d.bookW - w / 2));
+  const cy = clamp(anchor.y, h / 2, Math.max(h / 2, d.bookH - h / 2));
+  const x = Math.round(cx - w / 2);
+  const y = Math.round(cy - h / 2);
+  return {
+    placedRect: rect(x, y, w, h),
+    seamZone: rect(x, y, w, h),
+    effectiveSide: cx >= d.rightOrigin ? 'right' : 'left',
+    alongEdgeMm: w,
+  };
+}
+
 // ─── Layout ──────────────────────────────────────────────────────────────────
-// Seit v3 wird je Innenfläche (`side`) platziert: linke Module auf dem linken
-// Flap [0, width], rechte auf dem rechten Flap [width+spine, 2·width+spine].
-// Module ohne explizite `(xMm, yMm)` werden wie bisher zeilenweise gepackt
-// (100 % abwärtskompatibel); Module mit `(xMm, yMm)` sitzen frei auf ihrer
-// Innenfläche mit geschütztem Mittel-Falz und sichtbarer Kanten-Nahtzugabe.
-function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findings: Finding[] } {
+// Innen-Module werden je Innenfläche (`side`) platziert: linke Module auf [0, faceW],
+// rechte auf [rightOrigin, bookW]. Außen-Module (`def.exterior`) werden an den
+// geometrischen Snap-on-Ankern (`anchorsFor(base)`) außerhalb des Innenraums montiert.
+function layout(
+  p: Project,
+  normBase: ProjectBase,
+  d: DesignView,
+  anchors: readonly SnapAnchor[],
+): { rows: PlacedRow[]; modules: PlacedModule[]; findings: Finding[] } {
   const findings: Finding[] = [];
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-  const availH = p.base.heightMm - 2 * PRACTICE.edgeMarginMm;
+  const fDef = formDef(normBase.form);
+  findings.push(...fDef.validate(normBase, d));
+
+  const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
+  const availH = Math.max(0, d.faceH - 2 * PRACTICE.edgeMarginMm);
   const nz = effectiveSeamAllowance(p);
-  const flapW = p.base.widthMm;
-  const flapH = p.base.heightMm;
-  // Ursprung der rechten Innenfläche im Buch-Koordinatensystem.
-  const rightOrigin = flapW + p.base.spineWidthMm;
+  const flapW = d.faceW;
+  const flapH = d.faceH;
+  const rightOrigin = d.rightOrigin;
 
-  const ctx0 = baseContext(p);
+  const ctx0 = baseContext(p, d);
 
-  // 1. Rohe Modulmaße je Zeile (getrennt nach zeilengepackt vs. frei positioniert)
+  const interiorModules = p.modules.filter((m) => !moduleDef(m.typeId).exterior);
+  const exteriorModules = p.modules.filter((m) => Boolean(moduleDef(m.typeId).exterior));
+
+  // 1. Rohe Modulmaße je Zeile (ausschließlich Innen-Module!)
   const raw = p.rows.map((row) => {
-    const insts = p.modules.filter((m) => m.rowId === row.id);
+    const insts = interiorModules.filter((m) => m.rowId === row.id);
     const dims = insts.map((inst) => ({ inst, dim: occupied(inst, ctx0), free: isFreePositioned(inst) }));
-    const rowDims = dims.filter((d) => !d.free);
-    const freeDims = dims.filter((d) => d.free);
-    const height = rowDims.reduce((acc, d) => Math.max(acc, d.dim.h), 0);
+    const rowDims = dims.filter((x) => !x.free);
+    const freeDims = dims.filter((x) => x.free);
+    const height = rowDims.reduce((acc, x) => Math.max(acc, x.dim.h), 0);
     return { row, insts, dims, rowDims, freeDims, height };
   });
 
   const totalHeight = raw.reduce((acc, r) => acc + r.height, 0);
   const overflowH = Math.max(0, totalHeight - availH);
 
-  // 2. Platzieren — zeilengepackte Module über zwei x-Cursor, freie Module direkt an (xMm, yMm).
+  // 2. Innen-Module platzieren
   let y = PRACTICE.edgeMarginMm;
   const placedRows: PlacedRow[] = [];
   const placedModules: PlacedModule[] = [];
   let hasAnyFree = false;
 
-  const placeOne = (inst: Instance, dim: { w: Mm; h: Mm }, rowId: string, rowName: string, worldX: number, worldY: number, free: boolean, freeAlongRow: number, rowRoom: number): void => {
+  const placeInterior = (
+    inst: Instance,
+    dim: { w: Mm; h: Mm },
+    rowId: string,
+    rowName: string,
+    worldX: number,
+    worldY: number,
+    free: boolean,
+    freeAlongRow: number,
+    rowRoom: number,
+  ): void => {
     const def = moduleDef(inst.typeId);
     const swap = inst.rotation % 180 === 90;
-    const checkCtx = checkContext(p, swap, freeAlongRow, rowRoom);
+    const checkCtx = checkContext(p, d, swap, freeAlongRow, rowRoom);
     const rectPlaced = rect(worldX, worldY, dim.w, dim.h);
     const localAllowances = industrialSpec(inst.typeId).edgeAllowances(inst.params, nz);
     const worldAllowances = rotateEdgeAllowances(localAllowances, inst.rotation);
@@ -443,6 +618,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       seamRect,
       edgeAllowances: worldAllowances,
       freePositioned: free,
+      exterior: false,
       rotation: inst.rotation,
       params: inst.params,
       locked: inst.locked,
@@ -451,10 +627,8 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       parametric: evaluateModuleParametrics(inst.typeId, inst.params, ctx0),
     });
 
-    findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, p)));
+    findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, d)));
 
-    // V-G-11: Fadenlauf-Regel — fadenlaufkritische Module (z. B. Nadelkanal M06)
-    // dürfen nicht 90°/270° gedreht werden, da der Kanal sonst quer ausleiert.
     if (swap && def.grainSensitive) {
       findings.push({
         ruleId: 'V-G-11',
@@ -466,9 +640,6 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       });
     }
 
-    // V-G-14: Einzelnes Modul ist höher als der Raum, der seiner Zeile bleibt
-    // (Panel-Nutzhöhe abzüglich der übrigen Zeilen). Damit kollidieren mehrere
-    // hohe Zeilen nicht erst über die Summenregel, sondern direkt am Modul.
     if (dim.h > rowRoom) {
       findings.push({
         ruleId: 'V-G-14',
@@ -491,9 +662,8 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     const othersH = totalHeight - r.height;
     const rowRoom = Math.max(0, availH - othersH);
 
-    // Belegte Zeilenbreite je Seite (gilt für zeilengepackte Module).
-    const usedLeft = r.rowDims.filter((d) => d.inst.side !== 'right').reduce((a, d) => a + d.dim.w, 0);
-    const usedRight = r.rowDims.filter((d) => d.inst.side === 'right').reduce((a, d) => a + d.dim.w, 0);
+    const usedLeft = r.rowDims.filter((x) => x.inst.side !== 'right').reduce((a, x) => a + x.dim.w, 0);
+    const usedRight = r.rowDims.filter((x) => x.inst.side === 'right').reduce((a, x) => a + x.dim.w, 0);
 
     let xLeft = PRACTICE.edgeMarginMm;
     let xRight = rightOrigin + PRACTICE.edgeMarginMm;
@@ -503,12 +673,12 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       if (free && isFreePositioned(inst)) {
         hasAnyFree = true;
         const worldX = (isRight ? rightOrigin : 0) + inst.xMm;
-        placeOne(inst, dim, r.row.id, r.row.name, worldX, inst.yMm, true, availW, availH);
+        placeInterior(inst, dim, r.row.id, r.row.name, worldX, inst.yMm, true, availW, availH);
       } else {
         const usedSide = isRight ? usedRight : usedLeft;
         const freeAlongRow = Math.max(0, availW - (usedSide - dim.w));
         const x = isRight ? xRight : xLeft;
-        placeOne(inst, dim, r.row.id, r.row.name, x, y, false, freeAlongRow, rowRoom);
+        placeInterior(inst, dim, r.row.id, r.row.name, x, y, false, freeAlongRow, rowRoom);
         if (isRight) xRight += dim.w;
         else xLeft += dim.w;
       }
@@ -532,7 +702,6 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     y += r.height;
   }
 
-  // Bei freier 2D-Positionierung deterministische Lesereihenfolge (Seite → Band → X)
   if (hasAnyFree) {
     placedModules.sort(
       (a, b) =>
@@ -543,7 +712,156 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     );
   }
 
-  // 3. Globale Regeln — Kanalüberlauf PRO SEITE (V-G-01) für zeilengepackte Module
+  // 2b. Außen-/Snap-on-Module an den Außenkanten-Ankern platzieren
+  const byAnchor = new Map<string, { inst: Instance; anchor: SnapAnchor; dim: { w: Mm; h: Mm }; roleOk: boolean; formOk: boolean }[]>();
+  for (const inst of exteriorModules) {
+    const dim = occupied(inst, ctx0);
+    const resolved = resolveModuleAnchor(inst, anchors, d);
+    if (!resolved.anchor) {
+      findings.push({
+        ruleId: 'V-G-35',
+        severity: 'error',
+        subject: { kind: 'module', id: inst.id },
+        values: { typ: inst.typeId, form: fDef.nameKey, anker: 0 },
+        fix: { kind: 'removeModule', moduleId: inst.id },
+        dismissible: false,
+      });
+      continue;
+    }
+    const list = byAnchor.get(resolved.anchor.id) ?? [];
+    list.push({ inst, anchor: resolved.anchor, dim, roleOk: resolved.roleMatchesAnchor, formOk: resolved.formSupportsRole });
+    byAnchor.set(resolved.anchor.id, list);
+  }
+
+  for (const [, group] of byAnchor) {
+    const anchorEdge = group[0]!.anchor.edge;
+    const isVerticalEdge = anchorEdge === 'fore-left' || anchorEdge === 'fore-right' || anchorEdge === 'wrap';
+    const gap = 8;
+    const orientedDims = group.map((g) => {
+      // M20 (Tragegriff) hat `w` als Spannweite entlang der Kante und `h` als Bogenhöhe;
+      // an einer senkrechten Außenkante verläuft die Griff-Spannweite entlang Y (`h`) und ragt entlang X (`w`) aus.
+      const autoTranspose = g.inst.typeId === 'M20' && isVerticalEdge && g.inst.rotation % 180 === 0;
+      const effDim = autoTranspose ? { w: g.dim.h, h: g.dim.w } : g.dim;
+      const effRot = (autoTranspose ? ((g.inst.rotation + 90) % 360) : g.inst.rotation) as 0 | 90 | 180 | 270;
+      return { ...g, effDim, effRot };
+    });
+    const totalSpan = orientedDims.reduce((s, g) => s + (isVerticalEdge ? g.effDim.h : g.effDim.w), 0) + Math.max(0, orientedDims.length - 1) * gap;
+    const cornerSafeForGroup = Math.max(PRACTICE.edgeMarginMm, normBase.cornerRadiusMm);
+    const maxEdgeSpan = Math.max(0, (isVerticalEdge ? d.bookH : flapW) - 2 * cornerSafeForGroup);
+
+    if (orientedDims.length > 1) {
+      const overflowGroup = totalSpan > maxEdgeSpan + 0.5;
+      const extraEntry = orientedDims[orientedDims.length - 1]!;
+      const extraDef = moduleDef(extraEntry.inst.typeId);
+      const usedAnchorIds = new Set(exteriorModules.map((m) => resolveModuleAnchor(m, anchors, d).anchor?.id).filter(Boolean));
+      const freeCompat = extraDef.closureRole
+        ? anchors.find((a) => a.id !== extraEntry.anchor.id && a.roles.includes(extraDef.closureRole!) && !usedAnchorIds.has(a.id))
+        : undefined;
+      findings.push({
+        ruleId: 'V-G-37',
+        severity: overflowGroup ? 'error' : 'warn',
+        subject: { kind: 'module', id: extraEntry.inst.id },
+        values: {
+          mass: Math.round(totalSpan),
+          kante: Math.round(maxEdgeSpan),
+        },
+        fix: freeCompat ? { kind: 'setAnchor', moduleId: extraEntry.inst.id, anchorId: freeCompat.id } : { kind: 'removeModule', moduleId: extraEntry.inst.id },
+        dismissible: !overflowGroup,
+      });
+    }
+
+    let cursor = -totalSpan / 2;
+
+    for (const { inst, anchor, effDim, effRot, roleOk, formOk } of orientedDims) {
+      const def = moduleDef(inst.typeId);
+      const swap = effRot % 180 === 90;
+      const span = isVerticalEdge ? effDim.h : effDim.w;
+      const centerOffset = orientedDims.length > 1 ? cursor + span / 2 : 0;
+      cursor += span + gap;
+
+      const ext = computeExteriorPlacement(anchor, effDim, d, centerOffset);
+      const localAllowances = industrialSpec(inst.typeId).edgeAllowances(inst.params, nz);
+      const worldAllowances = rotateEdgeAllowances(localAllowances, effRot);
+      const seamRect = rect(
+        ext.placedRect.x - worldAllowances.left,
+        ext.placedRect.y - worldAllowances.top,
+        ext.placedRect.w + worldAllowances.left + worldAllowances.right,
+        ext.placedRect.h + worldAllowances.top + worldAllowances.bottom,
+      );
+
+      // Außen-Module haben volle Kantenfreiheit in ihrer Auskragungsrichtung;
+      // entlang der Kante begrenzt die Kantenlänge (Höhe bzw. Breite) die Baugröße.
+      const edgeLimitMm = isVerticalEdge ? Math.max(0, flapH - 2 * PRACTICE.edgeMarginMm) : Math.max(0, flapW - 2 * PRACTICE.edgeMarginMm);
+      const extCtx: LayoutContext = {
+        ...ctx0,
+        channelFreeMm: mm(Math.max(effDim.w, effDim.h, availW)),
+        rowHeightMm: mm(Math.max(edgeLimitMm, anchorEdge === 'surface' ? Math.max(effDim.h, flapH - 2 * PRACTICE.edgeMarginMm) : 20)),
+      };
+
+      const drawW = swap ? effDim.h : effDim.w;
+      const drawH = swap ? effDim.w : effDim.h;
+      placedModules.push({
+        instanceId: inst.id,
+        typeId: inst.typeId,
+        rowId: inst.rowId,
+        side: ext.effectiveSide,
+        rect: ext.placedRect,
+        seamRect,
+        edgeAllowances: worldAllowances,
+        freePositioned: false,
+        exterior: true,
+        anchorId: anchor.id,
+        anchorEdge: anchor.edge,
+        seamZone: ext.seamZone,
+        rotation: effRot,
+        params: inst.params,
+        locked: inst.locked,
+        prims: def.draw(inst.params, drawW, drawH),
+        summary: def.summary(inst.params),
+        parametric: evaluateModuleParametrics(inst.typeId, inst.params, ctx0),
+      });
+
+      findings.push(...def.validate(inst.params, extCtx, inst.id).map((f) => orientFinding(f, swap, d)));
+
+      // V-G-35: Verschlusstyp ist mit dieser Grundform oder diesem Anker inkompatibel
+      if (!roleOk) {
+        const compatAnchor = defaultAnchorId(normBase.form, def.closureRole, anchors);
+        const fix: Finding['fix'] =
+          formOk && compatAnchor
+            ? { kind: 'setAnchor', moduleId: inst.id, anchorId: compatAnchor }
+            : { kind: 'removeModule', moduleId: inst.id };
+        findings.push({
+          ruleId: 'V-G-35',
+          severity: 'error',
+          subject: { kind: 'module', id: inst.id },
+          values: { typ: inst.typeId, form: fDef.nameKey, anker: anchors.length },
+          fix,
+          dismissible: false,
+        });
+      }
+
+      // V-G-36: Außen-Bauteil breiter/höher als die tragende Außenkante (inkl. Eckenradius)
+      const cornerSafe = Math.max(PRACTICE.edgeMarginMm, normBase.cornerRadiusMm);
+      const maxAlongEdge = Math.max(0, (isVerticalEdge ? d.bookH : flapW) - 2 * cornerSafe);
+      if (ext.alongEdgeMm > maxAlongEdge + 0.5) {
+        const needed = Math.ceil(ext.alongEdgeMm + 2 * cornerSafe);
+        findings.push({
+          ruleId: 'V-G-36',
+          severity: 'error',
+          subject: { kind: 'module', id: inst.id },
+          values: {
+            typ: inst.typeId,
+            mass: Math.round(ext.alongEdgeMm),
+            kante: Math.round(maxAlongEdge),
+          },
+          fix: isVerticalEdge ? { kind: 'growHeight', toMm: needed } : { kind: 'widenBase', toMm: needed },
+          dismissible: false,
+        });
+      }
+    }
+  }
+
+  // 3. Globale Regeln — Kanalüberlauf PRO SEITE (V-G-01) für zeilengepackte Innen-Module
   const rowOverflowSide = new Set<string>();
   for (const r of placedRows) {
     for (const [sideKey, sideLabel, usedSide] of [
@@ -585,11 +903,11 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     });
   }
 
-  // 3b. Freie 2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24)
+  // 3b. Freie 2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24) für Innen-Module
+  const placedInterior = placedModules.filter((m) => !m.exterior);
   const outOfBoundsIds = new Set<string>();
 
-  // V-G-22: Frei positioniertes Modul überschreitet Nutzrand oder Mittel-Falz
-  for (const pm of placedModules) {
+  for (const pm of placedInterior) {
     if (!pm.freePositioned) continue;
     const origin = pm.side === 'right' ? rightOrigin : 0;
     const minX = origin + PRACTICE.edgeMarginMm;
@@ -611,7 +929,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     } else if (pm.rect.h > availH) {
       fix = { kind: 'growHeight', toMm: Math.round(pm.rect.h + 2 * PRACTICE.edgeMarginMm) };
     } else {
-      const spot = findNonOverlappingSpot(pm, placedModules, flapW, flapH, rightOrigin, nz, false, false);
+      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false);
       const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w));
       const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h));
       fix = spot
@@ -633,17 +951,16 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     });
   }
 
-  // V-G-21 (Netto-Überlappung = strenger Fehler) & V-G-23 (starke NZ-Überlappung = Warnung)
-  for (let i = 0; i < placedModules.length; i++) {
-    const a = placedModules[i]!;
-    for (let j = i + 1; j < placedModules.length; j++) {
-      const b = placedModules[j]!;
+  for (let i = 0; i < placedInterior.length; i++) {
+    const a = placedInterior[i]!;
+    for (let j = i + 1; j < placedInterior.length; j++) {
+      const b = placedInterior[j]!;
       if (a.side !== b.side) continue;
 
       const netOv = rectOverlap(a.rect, b.rect);
       if (netOv.ow > 0.5 && netOv.oh > 0.5) {
         const mover = b.locked && !a.locked ? a : b;
-        const spot = findNonOverlappingSpot(mover, placedModules, flapW, flapH, rightOrigin, nz, true, false);
+        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
         const fix: Finding['fix'] = spot
           ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
           : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(netOv.ow) + 12) };
@@ -668,7 +985,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
         const minOverlap = Math.min(seamOv.ow, seamOv.oh);
         if (minOverlap > nz + 0.5) {
           const mover = b.locked && !a.locked ? a : b;
-          const spot = findNonOverlappingSpot(mover, placedModules, flapW, flapH, rightOrigin, nz, true, false);
+          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
           const fix: Finding['fix'] = spot
             ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
             : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(minOverlap)) };
@@ -690,8 +1007,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     }
   }
 
-  // V-G-24: Äußere Nahtzugabe ragt über physische Panelkante / Mittel-Falz hinaus (Warnung)
-  for (const pm of placedModules) {
+  for (const pm of placedInterior) {
     if (outOfBoundsIds.has(pm.instanceId)) continue;
     if (!pm.freePositioned && (overflowH > 0 || rowOverflowSide.has(`${pm.rowId}:${pm.side}`))) continue;
     const origin = pm.side === 'right' ? rightOrigin : 0;
@@ -702,7 +1018,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     const maxClip = Math.max(clipLeft, clipRight, clipTop, clipBottom);
     if (maxClip <= 0.5) continue;
 
-    const spot = findNonOverlappingSpot(pm, placedModules, flapW, flapH, rightOrigin, nz, false, true);
+    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true);
     let fix: Finding['fix'];
     if (spot) {
       fix = { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm };
@@ -726,6 +1042,16 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     });
   }
 
+  // Hat die Grundform selbst bereits einen eingebauten Reißverschluss?
+  const formHasBuiltInZip = d.zipEdges.some((z) => z !== 'none') || normBase.form === 'round';
+  const defaultClosureForForm: ModuleTypeId =
+    normBase.form === 'flap-snap' ? 'M22' : normBase.form === 'roll-up' ? 'M19' : 'M07';
+
+  const isPrimaryClosure = (typeId: ModuleTypeId): boolean => {
+    const def = moduleDef(typeId);
+    return Boolean(def.exterior && def.closureRole && def.closureRole !== 'handle' && def.closureRole !== 'zip-pull');
+  };
+
   if (p.modules.length === 0) {
     findings.push({
       ruleId: 'V-G-03',
@@ -736,14 +1062,14 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       dismissible: true,
     });
   } else {
-    const hasClosure = p.modules.some((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
+    const hasClosure = formHasBuiltInZip || p.modules.some((m) => isPrimaryClosure(m.typeId));
     if (!hasClosure) {
       findings.push({
         ruleId: 'V-G-10',
         severity: 'warn',
         subject: { kind: 'project' },
         values: { hoehe: Math.round(flapH) },
-        fix: { kind: 'addModule', typeId: 'M07' },
+        fix: { kind: 'addModule', typeId: defaultClosureForForm },
         dismissible: true,
       });
     }
@@ -757,7 +1083,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
         dismissible: true,
       });
     }
-    const closures = p.modules.filter((m) => m.typeId === 'M07' || m.typeId === 'M08' || m.typeId === 'M19');
+    const closures = p.modules.filter((m) => isPrimaryClosure(m.typeId));
     if (closures.length > LIMITS.maxClosures) {
       const extra = closures[closures.length - 1]!;
       findings.push({
@@ -770,11 +1096,11 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
       });
     }
 
-    // V-G-25: Gegenüberliegende harte Beschläge (RV, Snaps, Haken, Knopf) treffen beim Zuklappen aufeinander
+    // V-G-25: Gegenüberliegende harte Beschläge im Innenraum treffen beim Zuklappen aufeinander
     const hasProtectiveLayer = p.modules.some((m) => m.typeId === 'M21' || m.typeId === 'M13');
     if (!hasProtectiveLayer) {
-      const leftHard = placedModules.filter((m) => m.side === 'left' && m.parametric.compatibility.hasHardHardware);
-      const rightHard = placedModules.filter((m) => m.side === 'right' && m.parametric.compatibility.hasHardHardware);
+      const leftHard = placedInterior.filter((m) => m.side === 'left' && m.parametric.compatibility.hasHardHardware);
+      const rightHard = placedInterior.filter((m) => m.side === 'right' && m.parametric.compatibility.hasHardHardware);
       let worst: { a: PlacedModule; b: PlacedModule; mm: number } | null = null;
       for (const a of leftHard) {
         const foldedA = rect(rightOrigin + (flapW - (a.rect.x + a.rect.w)), a.rect.y, a.rect.w, a.rect.h);
@@ -799,10 +1125,10 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     }
 
     // V-G-26: Zugänglichkeit / Eingriffs-Freiraum oberhalb frei platzierter Einsteckmodule
-    for (const lower of placedModules) {
+    for (const lower of placedInterior) {
       const minGap = lower.parametric.compatibility.accessClearanceTopMm;
       if (minGap <= 0) continue;
-      for (const upper of placedModules) {
+      for (const upper of placedInterior) {
         if (upper.instanceId === lower.instanceId || upper.side !== lower.side) continue;
         if (!upper.freePositioned && !lower.freePositioned) continue;
         const ov = rectOverlap(upper.rect, lower.rect);
@@ -834,7 +1160,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
   // V-G-17: Höhenauslastung kritisch (> 98 % und < 4 mm Restspielraum)
   const remainingH = availH - totalHeight;
   const heightFillPct = availH > 0 ? Math.round((totalHeight / availH) * 100) : 0;
-  if (p.modules.length > 0 && overflowH === 0 && remainingH < PRACTICE.minVerticalReserveMm && heightFillPct > LIMITS.channelFillWarnPct) {
+  if (interiorModules.length > 0 && overflowH === 0 && remainingH < PRACTICE.minVerticalReserveMm && heightFillPct > LIMITS.channelFillWarnPct) {
     findings.push({
       ruleId: 'V-G-17',
       severity: 'warn',
@@ -850,22 +1176,27 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     });
   }
 
-  // V-G-16: Bund-Kapazität gegen gefaltetes Innen-Volumen
-  if (p.modules.length > 0) {
-    const bulk = computeSpineBulk(p.modules, p.base.hasLining);
-    const deficit = bulk.requiredSpineMm - p.base.spineWidthMm;
+  // V-G-16: Bund-/Tiefen-Kapazität gegen gefaltetes Innen-Volumen
+  if (interiorModules.length > 0 && d.bulkAgainst !== 'none') {
+    const bulk = computeSpineBulk(interiorModules, normBase.hasLining);
+    const availCapacity = d.bulkAgainst === 'depth' ? (normBase.depthMm ?? 80) : d.spineW;
+    const deficit = bulk.requiredSpineMm - availCapacity;
     if (deficit > 0) {
       const hard = deficit >= 8 || (bulk.leftBulkMm > 0 && bulk.rightBulkMm > 0 && deficit >= 4);
+      const fix: Finding['fix'] =
+        d.bulkAgainst === 'depth'
+          ? { kind: 'setBaseDim', key: 'depthMm', toMm: bulk.requiredSpineMm }
+          : { kind: 'setSpineWidth', toMm: bulk.requiredSpineMm };
       findings.push({
         ruleId: 'V-G-16',
         severity: hard ? 'error' : 'warn',
         subject: { kind: 'panel' },
         values: {
-          bund: Math.round(p.base.spineWidthMm),
+          bund: Math.round(availCapacity),
           benoetigt: bulk.requiredSpineMm,
           fehlt: deficit,
         },
-        fix: { kind: 'setSpineWidth', toMm: bulk.requiredSpineMm },
+        fix,
         dismissible: !hard,
       });
     }
@@ -873,9 +1204,6 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
 
   for (const r of placedRows) {
     if (r.fillPct > LIMITS.channelFillWarnPct && r.usedMm > 0) {
-      // Ziel-Auslastung ≤ 95 %: usedMm / availW' ≤ 0,95 → availW' ≥ usedMm / 0,95.
-      // `usedMm ≤ availW` (sonst feuert V-G-01), also ist das Ergebnis größer als
-      // die aktuelle Panelbreite — ein Fix, der verkleinert oder auf 0 setzt, ist ausgeschlossen.
       const targetAvail = Math.ceil(r.usedMm / (LIMITS.channelFillTargetPct / 100));
       findings.push({
         ruleId: 'V-G-08',
@@ -897,21 +1225,21 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     }
   }
 
-  if (p.base.cornerRadiusMm > 0 && p.base.cornerRadiusMm < p.settings.seamAllowanceMm + 2) {
+  if (normBase.cornerRadiusMm > 0 && normBase.cornerRadiusMm < p.settings.seamAllowanceMm + 2) {
     findings.push({
       ruleId: 'V-G-05',
       severity: 'error',
       subject: { kind: 'panel' },
-      values: { radius: p.base.cornerRadiusMm, nz: p.settings.seamAllowanceMm },
+      values: { radius: normBase.cornerRadiusMm, nz: p.settings.seamAllowanceMm },
       fix: { kind: 'setCornerRadius', toMm: p.settings.seamAllowanceMm + 4 },
       dismissible: false,
     });
   }
 
-  // V-G-15: Eckenradius-Kollision mit äußeren Modulen (exakter Kreisbogen-Schnitt)
-  const rCorner = p.base.cornerRadiusMm;
-  const bookW = 2 * flapW + p.base.spineWidthMm;
-  if (rCorner > PRACTICE.edgeMarginMm && placedModules.length > 0) {
+  // V-G-15: Eckenradius-Kollision mit Innen-Modulen (exakter Kreisbogen-Schnitt)
+  const rCorner = normBase.cornerRadiusMm;
+  const bookW = d.bookW;
+  if (rCorner > PRACTICE.edgeMarginMm && placedInterior.length > 0) {
     const cornerIntrusion = (dx: number, dy: number): number => {
       if (dx >= rCorner || dy >= rCorner || dx < PRACTICE.edgeMarginMm || dy < PRACTICE.edgeMarginMm) return 0;
       return Math.hypot(rCorner - dx, rCorner - dy) - rCorner;
@@ -919,7 +1247,7 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
     let worstIntrusion = 0;
     let worstSafeR = rCorner;
     let worstModId = '';
-    for (const pm of placedModules) {
+    for (const pm of placedInterior) {
       const corners: readonly [number, number][] = [
         [pm.rect.x, pm.rect.y],
         [pm.rect.x, flapH - (pm.rect.y + pm.rect.h)],
@@ -956,12 +1284,33 @@ function layout(p: Project): { rows: PlacedRow[]; modules: PlacedModule[]; findi
 }
 
 // ─── Schnittteile ────────────────────────────────────────────────────────────
-function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiece[] {
+function mapPlacementToFormPiece(
+  fp: FormPiece,
+  m: PlacedModule,
+  d: DesignView,
+): { readonly rect: Rect; readonly label: string } | null {
+  if (!fp.toPiece || fp.faces === 'none') return null;
+  if (fp.faces === 'left' && m.side !== 'left') return null;
+  if (fp.faces === 'right' && m.side !== 'right') return null;
+
+  const src = m.exterior ? m.seamZone : m.rect;
+  if (!src) return null;
+
+  const p0 = fp.toPiece(src.x, src.y);
+  const p1 = fp.toPiece(src.x + src.w, src.y + src.h);
+  const x = Math.min(p0.x, p1.x);
+  const y = Math.min(p0.y, p1.y);
+  const w = Math.abs(p1.x - p0.x);
+  const h = Math.abs(p1.y - p0.y);
+  if (w <= 0 || h <= 0) return null;
+  void d;
+  return { rect: rect(x, y, w, h), label: m.typeId };
+}
+
+function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: readonly PlacedModule[]): ComputedPiece[] {
   const nz = effectiveSeamAllowance(p);
   const pieces: ComputedPiece[] = [];
-
-  const panelW = 2 * p.base.widthMm + p.base.spineWidthMm;
-  const panelH = p.base.heightMm;
+  const fDef = formDef(normBase.form);
 
   const mk = (spec: PieceSpec, sourceModuleId?: string): ComputedPiece => {
     const cutRect = rect(0, 0, spec.w, spec.h);
@@ -979,7 +1328,12 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
           ? Math.max(0, Math.round((spec.h - spec.netH) / 2))
           : 0;
     const netRect = spec.kind === 'cut' ? rect(nx, ny, Math.max(0, spec.netW), Math.max(0, spec.netH)) : rect(0, 0, spec.w, spec.h);
-    const radius = spec.role === 'panel' || spec.role === 'lining' ? p.base.cornerRadiusMm : 0;
+    const radius =
+      spec.radiusMm !== undefined
+        ? spec.radiusMm
+        : spec.role === 'panel' || (spec.role === 'lining' && !sourceModuleId)
+          ? normBase.cornerRadiusMm
+          : 0;
     return {
       ...spec,
       netRect,
@@ -989,69 +1343,32 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
     };
   };
 
-  // Bund-/Falzlinien + Modul-Platzierungen in CUT-Koordinaten des Hauptteils.
-  // Das Nähfeld (net) liegt um (nz, nz) versetzt im Zuschnitt; die Buch-
-  // Modulkoordinaten starten am linken Rand des aufgeschlagenen Panels.
-  const nzNum = Number(nz);
-  const spineLines: readonly Mm[] =
-    p.base.spineWidthMm > 0 ? [mm(nzNum + p.base.widthMm), mm(nzNum + p.base.widthMm + p.base.spineWidthMm)] : [];
-  const placements = modules.map((m) => ({
-    rect: rect(m.rect.x + nzNum, m.rect.y + nzNum, m.rect.w, m.rect.h),
-    label: m.typeId,
-  }));
-
-  // Grundform: immer vorhanden (T-S-01) — inkl. Bund-Markierung und Aufnähfeldern
-  pieces.push({
-    ...mk({
-      id: 'panel-aussen',
-      nameKey: 'piece.panel-aussen',
-      kind: 'cut',
-      w: mm(panelW + 2 * nz),
-      h: mm(panelH + 2 * nz),
-      netW: mm(panelW),
-      netH: mm(panelH),
-      count: 1,
-      material: 'fabric',
-      grain: 'lengthwise',
-      certainty: 'exact',
-      role: 'panel',
-      foldEdge: 'none',
-      noteKey: 'note.panel-aussen',
-    }),
-    spineLines,
-    placements,
-  });
-
-  if (p.base.hasLining) {
+  const formCtx = {
+    nz: Number(nz),
+    hasLining: normBase.hasLining,
+    kontrast: optBool(normBase.options, 'kontrast', false),
+    options: normBase.options ?? {},
+  };
+  const formPieces = fDef.pieces(normBase, formCtx);
+  for (const fp of formPieces) {
+    const basePiece = mk(fp.spec);
+    const mapped =
+      fp.faces !== 'none' && fp.spec.material !== 'lining'
+        ? modules.map((m) => mapPlacementToFormPiece(fp, m, d)).filter((x): x is { rect: Rect; label: string } => x !== null)
+        : undefined;
     pieces.push({
-      ...mk({
-        id: 'panel-futter',
-        nameKey: 'piece.panel-futter',
-        kind: 'cut',
-        w: mm(panelW + 2 * nz),
-        h: mm(panelH + 2 * nz),
-        netW: mm(panelW),
-        netH: mm(panelH),
-        count: 1,
-        material: 'lining',
-        grain: 'lengthwise',
-        certainty: 'exact',
-        role: 'lining',
-        foldEdge: 'none',
-        noteKey: 'note.panel-futter',
-      }),
-      spineLines,
+      ...basePiece,
+      ...(mapped && mapped.length > 0 ? { placements: mapped } : fp.spec.id === 'panel-aussen' ? { placements: [] } : {}),
     });
   }
 
   for (const m of modules) {
     const def = moduleDef(m.typeId);
     const ctx: LayoutContext = {
-      ...baseContext(p),
+      ...baseContext(p, d),
       seamAllowanceMm: nz,
     };
     const specs = def.pieces(m.params, ctx, m.instanceId);
-    // Rotation (90/180/270) dreht Geometrie, Nähfeld (netX/netY) und Bruchkante exakt mit
     for (const spec of specs) {
       if (spec.kind === 'cut' && m.rotation !== 0) {
         const hasSA = spec.netW < spec.w || spec.netH < spec.h;
@@ -1117,8 +1434,8 @@ function buildPieces(p: Project, modules: readonly PlacedModule[]): ComputedPiec
     }
   }
 
-  // deterministische Reihenfolge: Grundform zuerst, dann Module, dann ID
-  const order = (a: ComputedPiece): number => (a.role === 'panel' ? 0 : a.role === 'lining' ? 1 : 2);
+  const order = (a: ComputedPiece): number =>
+    a.role === 'panel' ? 0 : a.role === 'construction' ? 1 : a.role === 'lining' ? 2 : 3;
   return pieces.sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id));
 }
 
@@ -1145,11 +1462,12 @@ export function packFabric(
       h: p.h,
       netRect: p.netRect,
       radius: p.radius,
+      ...(p.cutPoly && p.cutPoly.length >= 3 && p.shape !== 'circle' ? { contour: p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })) } : {}),
       count: p.count,
       material: p.material,
       grain: p.grain,
       foldEdge: p.foldEdge,
-      role: p.role,
+      role: p.role === 'construction' ? 'panel' : p.role,
       sourceModuleId: p.sourceModuleId,
       sourcePieceIndex: pieceIdx,
       spineLines: p.spineLines,
@@ -1170,7 +1488,6 @@ export function packFabric(
     maxEvaluations: options?.maxEvaluations,
   });
 }
-
 
 /** Klartext einer Menge — die EINZIGE Stelle, an der Mengen gerundet werden. */
 export function formatAmount(amount: number, unit: MaterialLine['unit']): string {
@@ -1195,6 +1512,7 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   interfacing: 'mat.interfacing',
   batting: 'mat.batting',
   vinyl: 'mat.vinyl',
+  contrast: 'mat.contrast',
   elastic: 'mat.elastic',
   zipper: 'mat.zipper',
   button: 'mat.button',
@@ -1202,11 +1520,17 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   velcro: 'mat.velcro',
   webbing: 'mat.webbing',
   ring: 'mat.ring',
+  magnet: 'mat.magnet',
+  buckle: 'mat.schnalle',
   thread: 'mat.thread',
 };
 
+export const SHEET_MATERIAL_KINDS = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl'] as const;
+
 function buildMaterials(
   p: Project,
+  normBase: ProjectBase,
+  d: DesignView,
   pieces: readonly ComputedPiece[],
 ): {
   materials: MaterialLine[];
@@ -1218,13 +1542,11 @@ function buildMaterials(
   const gapMm = effectivePieceGap(p);
   const fabricPlans: Partial<Record<MaterialKind, FabricPlan>> = {};
 
-  for (const kind of ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const) {
+  for (const kind of SHEET_MATERIAL_KINDS) {
     const relevant = pieces.filter((pc) => pc.material === kind && pc.kind === 'cut');
     if (relevant.length === 0) continue;
-    // Einlage (H250) und Vlies werden typischerweise 90 cm breit verkauft —
-    // Klarsichtfolie/Netz ca. 137 cm breit; Außen-/Futterstoff nutzt Projekt-Stoffbreite.
     const planWidth =
-      kind === 'fabric' || kind === 'lining'
+      kind === 'fabric' || kind === 'lining' || kind === 'contrast'
         ? fabricWidth
         : kind === 'vinyl'
           ? PRACTICE.vinylWidthMm
@@ -1235,13 +1557,15 @@ function buildMaterials(
     const spec =
       kind === 'fabric'
         ? 'canvas-240g'
-        : kind === 'lining'
-          ? 'popeline'
-          : kind === 'interfacing'
-            ? 'h250'
-            : kind === 'batting'
-              ? 'vlies-80g'
-              : 'vinyl-03mm';
+        : kind === 'contrast'
+          ? 'canvas-kontrast-240g'
+          : kind === 'lining'
+            ? 'popeline'
+            : kind === 'interfacing'
+              ? 'h250'
+              : kind === 'batting'
+                ? 'vlies-80g'
+                : 'vinyl-03mm';
     lines.push({
       kind,
       spec,
@@ -1253,7 +1577,7 @@ function buildMaterials(
       basisKey: relevant.reduce((a, pc) => a + pc.count, 0) === 1 ? 'basis.flaecheOne' : 'basis.flaeche',
       basisValues: {
         teile: relevant.reduce((a, pc) => a + pc.count, 0),
-        flaeche: (areaMm2 / 10000).toFixed(1).replace('.', ','), // mm² → dm²
+        flaeche: (areaMm2 / 10000).toFixed(1).replace('.', ','),
         breite: planWidth,
         verschnitt: plan.wastePct,
       },
@@ -1261,12 +1585,7 @@ function buildMaterials(
     });
   }
 
-  // Zusatzmaterialien der Module (Knöpfe, Ösen, Klett, exakte Band/RV-Specs …)
-  // Pro Modul: Wenn extraMaterials eine Materialart (z. B. zipper/elastic/webbing)
-  // mit konkreter Spezifikation deklariert, übernimmt diese die Stückliste und
-  // zieht ihre `sources` aus den Längen-Teilen desselben Moduls — so werden
-  // RV (M03), Gummi (M04) und Gurtband (M05) nie doppelt gezählt.
-  const ctx0 = baseContext(p);
+  const ctx0 = baseContext(p, d);
   const coveredByExtra = new Set<string>();
   const modLengthSources = new Map<string, string[]>();
   for (const pc of pieces) {
@@ -1278,6 +1597,19 @@ function buildMaterials(
   }
 
   const extra: (ExtraMaterial & { sources: string[] })[] = [];
+
+  // Formspezifische Zusatzmaterialien (z. B. Haupt-Reißverschluss der Grundform)
+  const fDef = formDef(normBase.form);
+  const formCtx = {
+    nz: Number(effectiveSeamAllowance(p)),
+    hasLining: normBase.hasLining,
+    kontrast: optBool(normBase.options, 'kontrast', false),
+    options: normBase.options ?? {},
+  };
+  for (const em of fDef.extraMaterials(normBase, formCtx)) {
+    extra.push({ ...em, sources: ['panel-aussen'] });
+  }
+
   for (const m of p.modules) {
     const def = moduleDef(m.typeId);
     if (def.extraMaterials) {
@@ -1289,7 +1621,6 @@ function buildMaterials(
     }
   }
 
-  // Längenmaterial (nur Teile, die nicht durch extraMaterials desselben Moduls abgedeckt sind)
   const lengthPieces = pieces.filter((pc) => pc.kind === 'length');
   const grouped = new Map<string, { mat: MaterialKind; total: number; certainty: Certainty; sources: string[] }>();
   for (const pc of lengthPieces) {
@@ -1302,11 +1633,11 @@ function buildMaterials(
       if (!prev.sources.includes(pc.id)) prev.sources.push(pc.id);
       if (certainty === 'estimated') prev.certainty = 'estimated';
     } else {
-      grouped.set(key, { mat: pc.material, total: pc.w * pc.count, certainty, sources: [pc.id] });
+      grouped.set(key, { mat: pc.material, total: pc.w * pc.count, certainty: [certainty][0]!, sources: [pc.id] });
     }
   }
   for (const [, g] of [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (g.mat === 'thread') continue; // Garn wird am Ende geschätzt
+    if (g.mat === 'thread') continue;
     lines.push({
       kind: g.mat,
       spec: `${g.mat}-standard`,
@@ -1320,10 +1651,6 @@ function buildMaterials(
     });
   }
 
-  // Zusatzmaterial gruppiert nach Art UND Spezifikation. Punktmaterial (Stück) wird
-  // addiert, Längenmaterial wird zu EINEM zusammenhängenden Stück zusammengefasst:
-  // zwei Reißverschlüsse à 170 mm sind ein Kauf von 340 mm, nicht 340 mm »exakt«
-  // in einem Zug — deshalb auch der Hinweis auf die Teilstücke in der Grundlage.
   const extraGroups = new Map<string, ExtraMaterial & { amount: number; parts: number; sources: string[] }>();
   for (const e of extra) {
     const key = `${e.kind}:${e.spec}`;
@@ -1342,8 +1669,6 @@ function buildMaterials(
       kind: e.kind,
       spec: e.spec,
       labelKey: e.labelKey,
-      // Längen in mm werden auf ganze mm gerundet; Flächen (m²) NICHT — sonst
-      // wird aus 0,0049 m² eine Null.
       amount: e.unit === 'mm' ? Math.round(e.amount) : e.amount,
       unit: e.unit,
       certainty: e.certainty,
@@ -1354,7 +1679,6 @@ function buildMaterials(
     });
   }
 
-  // Garn: Nähtlänge × Faktor
   const seamLength = pieces
     .filter((pc) => pc.kind === 'cut')
     .reduce((acc, pc) => acc + 2 * (pc.w + pc.h) * pc.count, 0);
@@ -1374,19 +1698,12 @@ function buildMaterials(
   }
 
   const fabricPlan = fabricPlans.fabric ?? packFabric(pieces, fabricWidth, 'fabric', { gapMm });
-  // Mengen von 0 sind keine Materialzeile, sondern Rauschen: eine Zeile ohne
-  // Verbrauch würde im Zuschnitt eine Kaufentscheidung vortäuschen.
   const used = lines.filter((l) => l.amount > 0);
   const withDisplay = used.map((l) => {
-    // Flächenmaterial wird als Meterware angezeigt — die Zahl mit der Einheit,
-    // in der man es kauft. Einlage in Form eines einzelnen Zuschnitts dagegen
-    // als Stück: „0,000 m² Einlage“ hilft niemandem.
     if (l.meters !== undefined) {
       return { ...l, display: `${l.meters.toFixed(2).replace('.', ',')} m Meterware` };
     }
     if (l.unit === 'm2' && l.amount > 0) {
-      // Einzelzuschnitte haben keine sinnvolle Meterware: hier steht die Fläche
-      // mit vier Nachkommastellen. Maße zu erfinden wäre schlimmer als eine Zahl.
       const { breite, hoehe } = l.basisValues;
       const size = typeof breite === 'number' && typeof hoehe === 'number' ? `${breite} × ${hoehe} mm · ` : '';
       return { ...l, display: `${size}${l.amount.toFixed(4).replace('.', ',')} m²` };
@@ -1423,13 +1740,13 @@ const PHASE_OF: Record<string, SewingOperation['phase']> = {
 /** Phasenreihenfolge — EINMAL definiert; UI und PDF lesen dieselbe Liste. */
 export const PHASE_ORDER: SewingOperation['phase'][] = ['cut', 'prepare', 'sew-order', 'assemble', 'finish'];
 
-function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOperation[] {
+function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, pieces: readonly ComputedPiece[]): SewingOperation[] {
   interface Node {
     id: string;
     kind: SewingOperation['kind'];
     moduleId?: string;
     titleKey: string;
-    values: Record<string, number | string>;
+    values: Record<string, number | string | undefined>;
     deps: Set<string>;
     phase: SewingOperation['phase'];
     seq: number;
@@ -1449,10 +1766,32 @@ function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOp
   const cutId = 'op-cut';
   push({ id: cutId, kind: 'cut', titleKey: 'op.cut-pieces', values: { teile: pieces.filter((x) => x.kind === 'cut').length }, seq: seq++ });
 
-  const moduleOps: { id: string; kind: string }[] = [];
+  const preCloseOps: { id: string; kind: string }[] = [];
+  const fDef = formDef(normBase.form);
+  const formCtx = {
+    nz: Number(effectiveSeamAllowance(p)),
+    hasLining: normBase.hasLining,
+    kontrast: optBool(normBase.options, 'kontrast', false),
+    options: normBase.options ?? {},
+  };
+
+  fDef.operations(normBase, formCtx).forEach((op, j) => {
+    const id = `form-${j}-${op.kind}`;
+    push({
+      id,
+      kind: op.kind,
+      titleKey: op.titleKey,
+      values: { ...op.values, nz: p.settings.seamAllowanceMm },
+      deps: [cutId],
+      seq: seq++,
+      ...(op.phase ? { phase: op.phase } : {}),
+    });
+    preCloseOps.push({ id, kind: op.kind });
+  });
+
   p.modules.forEach((m, i) => {
     const def = moduleDef(m.typeId);
-    const ctx = baseContext(p);
+    const ctx = baseContext(p, d);
     def.operations(m.params, ctx, m.id).forEach((op, j) => {
       const id = `${m.id}-${j}-${op.kind}`;
       push({
@@ -1465,36 +1804,33 @@ function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOp
         seq: seq++,
         ...(op.phase ? { phase: op.phase } : {}),
       });
-      moduleOps.push({ id, kind: op.kind });
+      preCloseOps.push({ id, kind: op.kind });
     });
   });
 
-  // Panelnaht fasst ALLE Modulzulagen → hängt an allen Moduloperationen
   const closeId = 'op-close';
   push({
     id: closeId,
     kind: 'close-panel',
-    titleKey: 'op.close-panel',
-    values: { module: p.modules.length, nz: p.settings.seamAllowanceMm },
-    deps: [...moduleOps.filter((o) => o.kind !== 'attach-button' && o.kind !== 'attach-snap').map((o) => o.id)],
+    titleKey: fDef.closeOp.titleKey,
+    values: { ...fDef.closeOp.values, module: p.modules.length, nz: p.settings.seamAllowanceMm },
+    deps: [...preCloseOps.filter((o) => o.kind !== 'attach-button' && o.kind !== 'attach-snap').map((o) => o.id)],
     seq: seq++,
   });
   const turnId = 'op-turn';
   push({ id: turnId, kind: 'turn', titleKey: 'op.turn-panel', values: { nz: p.settings.seamAllowanceMm }, deps: [closeId], seq: seq++ });
   push({ id: 'op-topstitch', kind: 'topstitch', titleKey: 'op.topstitch-edge', values: { nz: p.settings.seamAllowanceMm }, deps: [turnId], seq: seq++ });
 
-  // Knöpfe/Ösen NACH dem Wenden
-  for (const o of moduleOps.filter((x) => x.kind === 'attach-button' || x.kind === 'attach-snap')) {
+  for (const o of preCloseOps.filter((x) => x.kind === 'attach-button' || x.kind === 'attach-snap')) {
     const n = nodes.find((x) => x.id === o.id);
     n?.deps.add(turnId);
   }
   push({ id: 'op-final', kind: 'final-check', titleKey: 'op.final-check', values: {}, deps: ['op-topstitch'], seq: seq++ });
 
-  // Kahn mit totalem Schlüssel
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const indeg = new Map<string, number>();
   for (const n of nodes) indeg.set(n.id, 0);
-  for (const n of nodes) for (const d of n.deps) if (byId.has(d)) indeg.set(n.id, (indeg.get(n.id) ?? 0) + 1);
+  for (const n of nodes) for (const dep of n.deps) if (byId.has(dep)) indeg.set(n.id, (indeg.get(n.id) ?? 0) + 1);
 
   const key = (n: Node): string =>
     `${PHASE_ORDER.indexOf(n.phase).toString().padStart(2, '0')}|${(n.moduleId ?? 'zz').padStart(6, '0')}|${n.seq.toString().padStart(4, '0')}`;
@@ -1507,9 +1843,9 @@ function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOp
     out.push(n);
     for (const m of nodes) {
       if (m.deps.has(n.id)) {
-        const d = (indeg.get(m.id) ?? 0) - 1;
-        indeg.set(m.id, d);
-        if (d === 0) ready.push(m);
+        const deg = (indeg.get(m.id) ?? 0) - 1;
+        indeg.set(m.id, deg);
+        if (deg === 0) ready.push(m);
       }
     }
   }
@@ -1531,18 +1867,19 @@ function buildOperations(p: Project, pieces: readonly ComputedPiece[]): SewingOp
 
 // ─── Hauptfunktion ───────────────────────────────────────────────────────────
 export function construct(p: Project): Construction {
-  const { rows, modules, findings: layoutFindings } = layout(p);
-  const pieces = buildPieces(p, modules);
-  const { materials, fabricPlan, fabricPlans } = buildMaterials(p, pieces);
-  const operations = buildOperations(p, pieces);
+  const normBase = normalizeBase(p.base);
+  const d = designView(normBase);
+  const anchors = anchorsFor(normBase);
+  const { rows, modules, findings: layoutFindings } = layout(p, normBase, d, anchors);
+  const pieces = buildPieces(p, normBase, d, modules);
+  const { materials, fabricPlan, fabricPlans } = buildMaterials(p, normBase, d, pieces);
+  const operations = buildOperations(p, normBase, d, pieces);
 
   const findings: Finding[] = [...layoutFindings];
 
-  // Stoff-, Futter- und Einlagenbreite + Wendbarkeit gegen Schnittteile prüfen
   for (const pc of pieces) {
     if (pc.kind !== 'cut') continue;
-    // V-G-12: Außenstoff- oder Futterteil passt nicht in die nutzbare Stoffbreite
-    if (pc.material === 'fabric' || pc.material === 'lining') {
+    if (pc.material === 'fabric' || pc.material === 'lining' || pc.material === 'contrast') {
       const matPlan = fabricPlans[pc.material];
       const exceedsUsable = matPlan ? matPlan.oversizedPieceIds.includes(pc.id) : pc.w > p.settings.fabricWidthMm;
       if (exceedsUsable) {
@@ -1557,13 +1894,12 @@ export function construct(p: Project): Construction {
         });
       }
     }
-    // V-G-20: Einlage oder Vlies breiter als typische Rollenbreite (900 mm)
     if ((pc.material === 'interfacing' || pc.material === 'batting') && pc.w > PRACTICE.interfacingWidthMm) {
       const fix: Finding['fix'] = pc.sourceModuleId
         ? { kind: 'removeModule', moduleId: pc.sourceModuleId }
         : {
             kind: 'widenBase',
-            toMm: Math.max(LIMITS.baseWidthMm.min, Math.floor((PRACTICE.interfacingWidthMm - p.base.spineWidthMm) / 2)),
+            toMm: Math.max(LIMITS.baseWidthMm.min, Math.floor((PRACTICE.interfacingWidthMm - d.spineW) / 2)),
           };
       findings.push({
         ruleId: 'V-G-20',
@@ -1574,8 +1910,7 @@ export function construct(p: Project): Construction {
         dismissible: true,
       });
     }
-    // V-G-18: Schnittteil unter Mindestmaß für Wendbarkeit/Nähbarkeit (< 15 mm Netto)
-    if (pc.role !== 'panel' && pc.role !== 'lining' && pc.role !== 'stabilizer' && pc.sourceModuleId) {
+    if (pc.role !== 'panel' && pc.role !== 'construction' && pc.role !== 'lining' && pc.role !== 'stabilizer' && pc.sourceModuleId) {
       const minSide = Math.min(pc.netW, pc.netH);
       if (minSide < PRACTICE.minTurnMm) {
         const hard = minSide < 10;
@@ -1593,7 +1928,7 @@ export function construct(p: Project): Construction {
 
   const dedup = new Map<string, Finding>();
   for (const f of findings) {
-    const k = findingKey(f); // identische Formel wie in fixes.ts — eine Stelle
+    const k = findingKey(f);
     if (!dedup.has(k)) dedup.set(k, f);
   }
   const sorted = [...dedup.values()].sort(
@@ -1604,37 +1939,53 @@ export function construct(p: Project): Construction {
       JSON.stringify(a.values).localeCompare(JSON.stringify(b.values)),
   );
 
-  const flap = rect(0, 0, p.base.widthMm, p.base.heightMm);
-  // Das volle aufgeschlagene Mäppchen: linker Flap + Bund + rechter Flap.
-  const book = rect(0, 0, 2 * p.base.widthMm + p.base.spineWidthMm, p.base.heightMm);
-  const fabricAreaM2 =
-    pieces.filter((x) => x.kind === 'cut' && (x.material === 'fabric' || x.material === 'lining')).reduce((a, x) => a + (x.w * x.h * x.count) / 1e6, 0);
+  const flap = rect(0, 0, d.faceW, d.faceH);
+  const book = rect(0, 0, d.bookW, d.bookH);
+  const fabricAreaM2 = pieces
+    .filter((x) => x.kind === 'cut' && (x.material === 'fabric' || x.material === 'lining' || x.material === 'contrast'))
+    .reduce((a, x) => a + (x.w * x.h * x.count) / 1e6, 0);
   const seamLengthMm = pieces.filter((x) => x.kind === 'cut').reduce((a, x) => a + 2 * (x.w + x.h) * x.count, 0);
-  const availW = p.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-  const availH = p.base.heightMm - 2 * PRACTICE.edgeMarginMm;
+  const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
+  const availH = Math.max(0, d.faceH - 2 * PRACTICE.edgeMarginMm);
   const totalUsed = rows.reduce((a, r) => a + r.usedMm, 0);
   const totalAvail = rows.length * availW;
   const totalRowHeightMm = rows.reduce((a, r) => a + (r.usedMm > 0 ? r.rect.h : 0), 0);
   const freeMaxBottom = modules.reduce(
-    (mx, m) => (m.freePositioned ? Math.max(mx, m.rect.y + m.rect.h - PRACTICE.edgeMarginMm) : mx),
+    (mx, m) => (!m.exterior && m.freePositioned ? Math.max(mx, m.rect.y + m.rect.h - PRACTICE.edgeMarginMm) : mx),
     0,
   );
   const effectiveHeightMm = Math.max(totalRowHeightMm, freeMaxBottom);
-  const rightOrigin = p.base.widthMm + p.base.spineWidthMm;
+  const rightOrigin = d.rightOrigin;
   const exactMaterialsRatio =
     materials.length > 0 ? materials.filter((m) => m.certainty === 'exact').length / materials.length : 1;
 
   const evaluation = evaluateConstruction({
-    base: p.base,
+    base: {
+      widthMm: d.faceW,
+      heightMm: d.faceH,
+      spineWidthMm: d.bulkAgainst === 'depth' ? (normBase.depthMm ?? 80) : d.bulkAgainst === 'none' ? 40 : d.spineW,
+      cornerRadiusMm: normBase.cornerRadiusMm,
+      hasLining: normBase.hasLining,
+    },
     settings: p.settings,
     modules: modules.map((m) => {
+      if (m.exterior) {
+        return {
+          id: m.instanceId,
+          typeId: m.typeId,
+          side: m.side,
+          params: m.params,
+          rect: { w: m.rect.w, h: m.rect.h },
+          overflows: false,
+        };
+      }
       const sideLeftEdge = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
-      const sideRightEdge = m.side === 'right' ? rightOrigin + p.base.widthMm - PRACTICE.edgeMarginMm : p.base.widthMm - PRACTICE.edgeMarginMm;
+      const sideRightEdge = m.side === 'right' ? rightOrigin + d.faceW - PRACTICE.edgeMarginMm : d.faceW - PRACTICE.edgeMarginMm;
       const overflows =
         m.rect.x < sideLeftEdge - 0.5 ||
         m.rect.x + m.rect.w > sideRightEdge + 0.5 ||
         m.rect.y < PRACTICE.edgeMarginMm - 0.5 ||
-        m.rect.y + m.rect.h > p.base.heightMm - PRACTICE.edgeMarginMm + 0.5;
+        m.rect.y + m.rect.h > d.faceH - PRACTICE.edgeMarginMm + 0.5;
       return {
         id: m.instanceId,
         typeId: m.typeId,
@@ -1666,12 +2017,31 @@ export function construct(p: Project): Construction {
   });
 
   // I7/I8: der Hash hängt nur an der ABSICHT (Base, Zeilen, Modulparameter, Praxisversion),
-  // nicht an IDs, Zeitstempeln oder der Speicherreihenfolge. Freie 2D-Koordinaten fließen
-  // nur ein, wenn gesetzt — Projekte ohne xMm/yMm behalten exakt ihren bisherigen Hash.
+  // nicht an IDs, Zeitstempeln oder der Speicherreihenfolge. Optionale Felder (xMm/yMm/anchorId)
+  // fließen genau dann ein, wenn sie gesetzt sind — bestehende Book-Projekte ohne
+  // Zusatzoptionen behalten exakt ihren kanonischen Hash-Aufbau.
   const rowIndex = new Map(p.rows.map((r, i) => [r.id, i]));
+  const canonicalBase: ProjectBase = {
+    form: p.base.form,
+    widthMm: p.base.widthMm,
+    heightMm: p.base.heightMm,
+    spineWidthMm: p.base.spineWidthMm,
+    cornerRadiusMm: p.base.cornerRadiusMm,
+    hasLining: p.base.hasLining,
+    ...(p.base.depthMm !== undefined ? { depthMm: p.base.depthMm } : {}),
+    ...(p.base.options !== undefined
+      ? {
+          options: Object.fromEntries(
+            Object.keys(p.base.options)
+              .sort()
+              .map((k) => [k, p.base.options![k]!]),
+          ),
+        }
+      : {}),
+  };
   const hashInput = JSON.stringify({
     practice: PRACTICE.version,
-    base: p.base,
+    base: canonicalBase,
     rows: p.rows.map((r) => r.name),
     modules: p.modules
       .map((m, i) => ({ m, i, row: rowIndex.get(m.rowId) ?? p.rows.length }))
@@ -1685,6 +2055,7 @@ export function construct(p: Project): Construction {
         rotation: m.rotation,
         side: m.side,
         ...(isFreePositioned(m) ? { xMm: m.xMm, yMm: m.yMm } : {}),
+        ...(m.anchorId ? { anchorId: m.anchorId } : {}),
       })),
     settings: p.settings,
   });
@@ -1692,6 +2063,8 @@ export function construct(p: Project): Construction {
   return {
     projectHash: hashString(hashInput),
     practiceVersion: PRACTICE.version,
+    design: d,
+    anchors,
     flap,
     book,
     rows,

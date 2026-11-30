@@ -27,7 +27,7 @@ const ALL_IDS = Object.keys(ALL_INDUSTRIAL_SPECS) as ModuleTypeId[];
 
 describe('Industriestandard-Spezifikationen (DIN ISO 4915 / ISO 4916)', () => {
   it('deckt alle 21 Module M01..M21 vollständig mit gültigen i18n-Keys, Kanten-NZ und Verstärkungen ab', () => {
-    expect(ALL_IDS).toHaveLength(21);
+    expect(ALL_IDS).toHaveLength(27);
     for (const id of ALL_IDS) {
       const spec = industrialSpec(id);
       const def = moduleDef(id);

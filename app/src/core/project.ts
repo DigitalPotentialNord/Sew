@@ -4,12 +4,13 @@ import { version as appVersion } from '../../package.json';
  * Gespeichert wird nur ABSICHT — nie ein Berechnungsergebnis.
  */
 import { z } from 'zod';
+import { FORM_IDS, anchorsFor, designView, formDef, normalizeBase } from './forms';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
 import { relocateInModules } from './fixes';
 import { minimumRingSizeFor } from './parametric';
-import { SCHEMA_VERSION, type Instance, type Project, type ProjectBase, type RowSpec } from './construction';
-import type { ModuleTypeId, Params } from './types';
+import { SCHEMA_VERSION, resolveModuleAnchor, type Instance, type Project, type ProjectBase, type RowSpec } from './construction';
+import type { ModuleTypeId, Params, Side } from './types';
 
 // ─── Zod ─────────────────────────────────────────────────────────────────────
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -33,6 +34,7 @@ export const instanceSchema = z.object({
   // greift die automatische Zeilenplatzierung (100 % abwärtskompatibel zu v3).
   xMm: z.number().finite().min(-500).max(2000).optional(),
   yMm: z.number().finite().min(-500).max(2000).optional(),
+  anchorId: z.string().min(1).max(80).optional(),
 });
 
 export const projectSchema = z.object({
@@ -42,12 +44,14 @@ export const projectSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   base: z.object({
-    form: z.literal('book'),
-    widthMm: z.number().int().min(LIMITS.baseWidthMm.min).max(LIMITS.baseWidthMm.max),
-    heightMm: z.number().int().min(LIMITS.baseHeightMm.min).max(LIMITS.baseHeightMm.max),
+    form: z.enum(FORM_IDS as unknown as [string, ...string[]]),
+    widthMm: z.number().int().min(0).max(LIMITS.baseWidthMm.max),
+    heightMm: z.number().int().min(40).max(LIMITS.baseHeightMm.max),
     spineWidthMm: z.number().int().min(0).max(LIMITS.spineWidthMm.max),
     cornerRadiusMm: z.number().int().min(0).max(LIMITS.cornerRadiusMm.max),
     hasLining: z.boolean(),
+    depthMm: z.number().int().min(20).max(260).optional(),
+    options: paramsSchema.optional(),
   }),
   rows: z.array(z.object({ id: z.string(), name: z.string() })).min(1).max(8),
   modules: z.array(instanceSchema),
@@ -109,6 +113,19 @@ export function validateProject(input: unknown): { ok: true; project: Project } 
       message: `Schema-Version ${p.schemaVersion} wird nicht unterstützt (erwartet ≤ ${SCHEMA_VERSION}).`,
     });
   }
+  // Formspezifische Maßgrenzen (I4): jede Grundform hält ihre eigenen Min/Max-Grenzen
+  const fDef = formDef(p.base.form);
+  for (const spec of fDef.dims) {
+    if (spec.derived) continue;
+    const val = p.base[spec.key];
+    if (val === undefined) continue;
+    if (val < spec.min || val > spec.max) {
+      issues.push({
+        path: `base.${spec.key}`,
+        message: `Basis-Maß ${spec.key} (${val} mm) liegt außerhalb [${spec.min}, ${spec.max}] mm.`,
+      });
+    }
+  }
   // Referenzintegrität (Invarianten I1–I3) und plausible Parameterwerte
   const ids = new Set(p.modules.map((m) => m.id));
   if (ids.size !== p.modules.length) issues.push({ path: 'modules', message: 'Modul-IDs sind nicht eindeutig.' });
@@ -154,6 +171,7 @@ const moduleTypes: Record<string, true> = {
   M01: true, M02: true, M03: true, M04: true, M05: true, M06: true, M07: true, M08: true,
   M09: true, M10: true, M11: true, M12: true, M13: true, M14: true, M15: true, M16: true,
   M17: true, M18: true, M19: true, M20: true, M21: true,
+  M22: true, M23: true, M24: true, M25: true, M26: true, M27: true,
 };
 
 export function isValidModuleTypeId(id: string): id is ModuleTypeId {
@@ -276,10 +294,84 @@ export function makeInstance(typeId: ModuleTypeId, rowId: string, overrides: Par
   };
 }
 
+export function mirrorExteriorAnchor(p: Project, inst: Instance, targetSide: Side): { readonly side: Side; readonly anchorId?: string } {
+  const def = moduleDef(inst.typeId);
+  if (!def.exterior) return { side: targetSide };
+  const norm = normalizeBase(p.base);
+  const d = designView(norm);
+  const anchors = anchorsFor(norm);
+  const role = def.closureRole;
+  const compat = role ? anchors.filter((a) => a.roles.includes(role)) : [];
+  const curAnchor = resolveModuleAnchor(inst, anchors, d).anchor;
+
+  if (curAnchor) {
+    let mirrorId: string | undefined;
+    if (targetSide === 'left' && curAnchor.id.startsWith('fore-right:')) {
+      mirrorId = curAnchor.id.replace('fore-right:', 'fore-left:');
+    } else if (targetSide === 'right' && curAnchor.id.startsWith('fore-left:')) {
+      mirrorId = curAnchor.id.replace('fore-left:', 'fore-right:');
+    } else if (targetSide === 'left' && curAnchor.id === 'zip-pull:right') {
+      mirrorId = 'zip-pull:left';
+    } else if (targetSide === 'right' && curAnchor.id === 'zip-pull:left') {
+      mirrorId = 'zip-pull:right';
+    } else if (targetSide === 'left' && curAnchor.id === 'flap-tip:right') {
+      mirrorId = 'flap-tip:left';
+    } else if (targetSide === 'right' && curAnchor.id === 'flap-tip:left') {
+      mirrorId = 'flap-tip:right';
+    }
+    if (mirrorId && compat.some((a) => a.id === mirrorId)) {
+      return { side: targetSide, anchorId: mirrorId };
+    }
+  }
+
+  const sideCompat = compat.find((a) =>
+    targetSide === 'right'
+      ? a.edge === 'fore-right' || a.edge === 'wrap' || ((a.edge === 'top' || a.edge === 'surface') && a.x >= d.rightOrigin)
+      : a.edge === 'fore-left' || ((a.edge === 'top' || a.edge === 'surface') && a.x < d.faceW),
+  );
+  if (sideCompat) {
+    return { side: targetSide, anchorId: sideCompat.id };
+  }
+  return { side: targetSide, ...(inst.anchorId ? { anchorId: inst.anchorId } : {}) };
+}
+
 export function duplicateInstance(p: Project, id: string): Project {
   const src = p.modules.find((m) => m.id === id);
   if (!src) return p;
-  const copy: Instance = { ...src, id: newId('m'), params: { ...src.params }, locked: false };
+  const def = moduleDef(src.typeId);
+  let nextAnchorId = src.anchorId;
+  let nextSide: Side = src.side;
+  if (def.exterior && def.closureRole) {
+    const norm = normalizeBase(p.base);
+    const d = designView(norm);
+    const anchors = anchorsFor(norm);
+    const usedIds = new Set(
+      p.modules
+        .filter((m) => moduleDef(m.typeId).exterior)
+        .map((m) => resolveModuleAnchor(m, anchors, d).anchor?.id)
+        .filter(Boolean),
+    );
+    const freeCompat = anchors.find((a) => a.roles.includes(def.closureRole!) && !usedIds.has(a.id));
+    if (freeCompat) {
+      nextAnchorId = freeCompat.id;
+      nextSide =
+        freeCompat.edge === 'fore-left'
+          ? 'left'
+          : freeCompat.edge === 'fore-right' || freeCompat.edge === 'wrap'
+            ? 'right'
+            : freeCompat.x >= d.rightOrigin
+              ? 'right'
+              : 'left';
+    }
+  }
+  const copy: Instance = {
+    ...src,
+    id: newId('m'),
+    params: { ...src.params },
+    locked: false,
+    side: nextSide,
+    ...(nextAnchorId !== undefined ? { anchorId: nextAnchorId } : {}),
+  };
   const idx = p.modules.findIndex((m) => m.id === id);
   const modules = [...p.modules];
   modules.splice(idx + 1, 0, copy);
@@ -315,11 +407,25 @@ export function moveInstance(p: Project, id: string, rowId: string, index: numbe
  */
 export function moveToSide(p: Project, id: string, side: 'left' | 'right'): Project {
   const src = p.modules.find((m) => m.id === id);
-  if (!src || src.side === side) return p;
+  if (!src) return p;
+  const isExt = Boolean(moduleDef(src.typeId).exterior);
+  if (!isExt && src.side === side) return p;
+  const mirrored = isExt ? mirrorExteriorAnchor(p, src, side) : { side };
+  if (src.side === mirrored.side && src.anchorId === mirrored.anchorId) return p;
   return {
     ...p,
     updatedAt: nowIso(),
-    modules: p.modules.map((m) => (m.id === id ? { ...m, side } : m)),
+    modules: p.modules.map((m) => {
+      if (m.id !== id) return m;
+      if (!isExt) return { ...m, side };
+      const { anchorId: _old, ...rest } = m;
+      void _old;
+      return {
+        ...rest,
+        side: mirrored.side,
+        ...(mirrored.anchorId !== undefined ? { anchorId: mirrored.anchorId } : {}),
+      };
+    }),
   };
 }
 
@@ -331,10 +437,15 @@ export function addRow(p: Project): Project {
 
 export function removeRow(p: Project, rowId: string): Project {
   if (p.rows.length <= 1) return p;
+  const remainingRows = p.rows.filter((r) => r.id !== rowId);
+  if (remainingRows.length === 0) return p;
+  const fallbackRowId = remainingRows[0]!.id;
   return {
     ...p,
-    rows: p.rows.filter((r) => r.id !== rowId),
-    modules: p.modules.filter((m) => m.rowId !== rowId),
+    rows: remainingRows,
+    modules: p.modules
+      .filter((m) => m.rowId !== rowId || Boolean(moduleDef(m.typeId).exterior))
+      .map((m) => (m.rowId === rowId && moduleDef(m.typeId).exterior ? { ...m, rowId: fallbackRowId } : m)),
     updatedAt: nowIso(),
   };
 }

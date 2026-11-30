@@ -590,18 +590,34 @@ function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText
     }
   };
 
+  const strokePoly = (pts: readonly { readonly x: number; readonly y: number }[], opts: { color: typeof INK; width: number; dash?: number[] }): void => {
+    for (let i = 0; i < pts.length; i += 1) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % pts.length]!;
+      stroke([a.x, a.y], [b.x, b.y], opts);
+    }
+  };
+
   // Schnittkante
-  strokeRounded(0, 0, piece.w, piece.h, piece.radius, { color: INK, width: 0.7 });
+  if (piece.cutPoly && piece.cutPoly.length >= 3) {
+    strokePoly(piece.cutPoly, { color: INK, width: 0.7 });
+  } else {
+    strokeRounded(0, 0, piece.w, piece.h, piece.radius, { color: INK, width: 0.7 });
+  }
 
   // Nählinie (nur wenn Nahtzugabe vorhanden)
   const hasSA = piece.netW < piece.w || piece.netH < piece.h;
   if (hasSA) {
-    const netRad = Math.max(0, piece.radius - Math.min(piece.netRect.x, piece.netRect.y));
-    strokeRounded(piece.netRect.x, piece.netRect.y, piece.netW, piece.netH, netRad, {
-      color: GREY,
-      width: 0.35,
-      dash: [3, 2],
-    });
+    if (piece.poly && piece.poly.length >= 3) {
+      strokePoly(piece.poly, { color: GREY, width: 0.35, dash: [3, 2] });
+    } else {
+      const netRad = Math.max(0, piece.radius - Math.min(piece.netRect.x, piece.netRect.y));
+      strokeRounded(piece.netRect.x, piece.netRect.y, piece.netW, piece.netH, netRad, {
+        color: GREY,
+        width: 0.35,
+        dash: [3, 2],
+      });
+    }
   }
 
   // Bruchkante
@@ -615,6 +631,9 @@ function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText
   // Bund-/Falzlinien des Hauptteils (werden vom Kachel-Clipper mit zugeschnitten)
   for (const sx of piece.spineLines ?? []) {
     stroke([sx, 2], [sx, piece.h - 2], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
+  }
+  for (const cy of piece.crossLines ?? []) {
+    stroke([2, cy], [piece.w - 2, cy], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
   }
 
   // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil

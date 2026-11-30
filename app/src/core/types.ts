@@ -2,7 +2,8 @@
  * Domänentypen. Kein React, keine Darstellung, keine Zeit, kein Zufall.
  * Quelle: docs/engineering/pattern-data-model.md, construction-rules.md.
  */
-import type { Mm } from './geometry';
+import type { Mm, Pt } from './geometry';
+export type { Pt };
 
 export type LocalizedKey = string;
 
@@ -20,7 +21,11 @@ export type MaterialKind =
   | 'velcro'
   | 'webbing'
   | 'ring'
-  | 'thread';
+  | 'thread'
+  /** Kontraststoff (z. B. Faltenstreifen/Klappe in zweiter Stoffqualität). */
+  | 'contrast'
+  | 'magnet'
+  | 'buckle';
 
 export type Certainty = 'exact' | 'estimated';
 
@@ -31,6 +36,59 @@ export interface MaterialRef {
 }
 
 // ─── Schnittteile ────────────────────────────────────────────────────────────
+/** Grundformen (Bauformen) des Mäppchens/Etuis — siehe `forms.ts`. */
+export type BaseFormId =
+  | 'book'
+  | 'rect-zip'
+  | 'flat-pouch'
+  | 'box-pouch'
+  | 'round'
+  | 'triangle'
+  | 'fold-multi'
+  | 'roll-up'
+  | 'zip-around'
+  | 'flap-snap'
+  | 'cosmetic'
+  | 'compartment';
+
+/**
+ * Funktionale Rolle eines außen liegenden Verschluss-/Anbauteils (Snap-on).
+ * Bestimmt, an welcher Art von Befestigungsstelle (`SnapAnchor.edge`) es
+ * montiert werden darf — siehe `anchors.ts`.
+ */
+export type ClosureRole = 'strap' | 'snap' | 'magnet' | 'toggle' | 'button' | 'buckle' | 'tie' | 'handle' | 'zip-pull';
+
+/** Kanten-/Montagezone eines Snap-on-Ankers in der Design-Ansicht. */
+export type SnapEdge = 'fore-left' | 'fore-right' | 'top' | 'bottom' | 'wrap' | 'surface';
+
+/**
+ * Befestigungspunkt (Snap-on-Anker) auf der AUßENSEITE des Etuis.
+ * `x/y` liegen im Design-Koordinatensystem (aufgeschlagenes Mäppchen),
+ * `nx/ny` ist die nach außen zeigende Normale, `tx/ty` die Tangente entlang
+ * der Kante. Die Darstellung eines montierten Teils liegt immer auf der
+ * Außenseite der Kontur (in Richtung der Normalen) — nie auf der Innenfläche.
+ */
+export interface SnapAnchor {
+  readonly id: string;
+  readonly edge: SnapEdge;
+  readonly x: number;
+  readonly y: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly tx: number;
+  readonly ty: number;
+  /** Verfügbare Länge entlang der Kante für Bauteile an diesem Anker (mm). */
+  readonly zoneLengthMm: number;
+  /** Welche Verschlussrollen hier befestigt werden dürfen. */
+  readonly roles: readonly ClosureRole[];
+  readonly labelKey: LocalizedKey;
+  /** Lage entlang der Kante. */
+  readonly position: 'center' | 'upper' | 'lower';
+}
+
+/** Kontur eines Schnittteils; ein gesetztes `poly` hat Vorrang vor `shape`. */
+export type PieceShape = 'rect' | 'circle' | 'triangle' | 'flap-round' | 'flap-point' | 'd-shape';
+
 export type GrainDirection = 'lengthwise' | 'crosswise' | 'bias' | 'none';
 
 /**
@@ -58,9 +116,31 @@ export interface PieceSpec {
   readonly grain: GrainDirection;
   readonly certainty: Certainty;
   readonly noteKey?: LocalizedKey;
-  readonly role: 'panel' | 'module' | 'closure' | 'lining' | 'stabilizer';
+  readonly role: 'panel' | 'module' | 'closure' | 'lining' | 'stabilizer' | 'construction';
   readonly moduleId?: string;
   readonly foldEdge?: 'top' | 'bottom' | 'left' | 'right' | 'none';
+  /** Vertikale Falz-/Bundlinien in Zuschnitts-Koordinaten (x-Position in mm). */
+  readonly spineLines?: readonly Mm[];
+  /** Horizontale Falz-/Faltlinien in Zuschnitts-Koordinaten (y-Position in mm). */
+  readonly crossLines?: readonly Mm[];
+  /** Vertikale Reißverschluss-Kanten (Schnitt/Nahtlage) in Zuschnitts-Koordinaten. */
+  readonly zipV?: readonly Mm[];
+  /** Horizontale Reißverschluss-Kanten in Zuschnitts-Koordinaten. */
+  readonly zipH?: readonly Mm[];
+  /** Konturform (Standard Rechteck). `circle` nutzt `radiusMm` = halbe Breite. */
+  readonly shape?: PieceShape;
+  /** Eckradius der Außenkontur (mm) — für `circle` und frei gerundete Teile. */
+  readonly radiusMm?: number;
+  /**
+   * Nähmaß-Kontur als geschlossenes Polygon in Zuschnitts-Koordinaten (mm).
+   * Für nicht-rechteckige Teile (Dreieck, Klappe, D-Form): die Zuschnittkontur
+   * ist die um die Nahtzugabe nach außen versetzte Fläche dieses Polygons.
+   */
+  readonly poly?: readonly { readonly x: number; readonly y: number }[];
+  /** Äußere Zuschnittkontur in Zuschnitts-Koordinaten [0..w]×[0..h] (bei Polygon-/Kreis-/Aussparungsformen). */
+  readonly cutPoly?: readonly { readonly x: number; readonly y: number }[];
+  /** Auszuschneidende Eckquadrate (Bodenecken) in Zuschnitts-Koordinaten. */
+  readonly cutouts?: readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
 }
 
 // ─── Nähoperationen ──────────────────────────────────────────────────────────
@@ -108,6 +188,9 @@ export type FindSubject =
 
 export type Side = 'left' | 'right';
 
+/** Nutzer-steuerbare Grundmaße der Basis (siehe `forms.ts`, `DimSpec`). */
+export type BaseDimKey = 'widthMm' | 'heightMm' | 'spineWidthMm' | 'depthMm' | 'cornerRadiusMm';
+
 export type FixKind =
   | { readonly kind: 'widenBase'; readonly toMm: number }
   | { readonly kind: 'growHeight'; readonly toMm: number }
@@ -119,7 +202,10 @@ export type FixKind =
   | { readonly kind: 'setSpineWidth'; readonly toMm: number }
   | { readonly kind: 'setRotation'; readonly moduleId: string; readonly rotation: 0 | 90 | 180 | 270 }
   | { readonly kind: 'relocateModule'; readonly moduleId: string; readonly side: Side; readonly rowId: string; readonly index: number }
-  | { readonly kind: 'moveModuleFree'; readonly moduleId: string; readonly side: Side; readonly xMm: number; readonly yMm: number };
+  | { readonly kind: 'moveModuleFree'; readonly moduleId: string; readonly side: Side; readonly xMm: number; readonly yMm: number }
+  | { readonly kind: 'setAnchor'; readonly moduleId: string; readonly anchorId: string }
+  | { readonly kind: 'setBaseDim'; readonly key: BaseDimKey; readonly toMm: number }
+  | { readonly kind: 'setBaseForm'; readonly form: BaseFormId };
 
 /** Kanten-Nahtzugaben eines Moduls (mm) — ungedreht oder nach Rotation im Weltkoordinatensystem. */
 export interface EdgeAllowances {
@@ -192,7 +278,13 @@ export type ModuleTypeId =
   | 'M18'
   | 'M19'
   | 'M20'
-  | 'M21';
+  | 'M21'
+  | 'M22'
+  | 'M23'
+  | 'M24'
+  | 'M25'
+  | 'M26'
+  | 'M27';
 
 export type ModuleCategory = 'taschen' | 'faecher' | 'nadeln' | 'elastik' | 'verschluss' | 'schmuck' | 'werkzeug' | 'struktur';
 
@@ -361,6 +453,13 @@ export interface ModuleDef {
   readonly widthScale?: number;
   /** true = Fadenlaufkritisch (Drehung 90°/270° verstößt gegen V-G-11). */
   readonly grainSensitive?: boolean;
+  /**
+   * true = Bauteil sitzt AUßEN am Rand (Snap-on): es wird nicht in Zeilen der
+   * Innenfläche gepackt, sondern an einem `SnapAnchor` montiert.
+   */
+  readonly exterior?: boolean;
+  /** Funktionale Rolle eines Außen-Bauteils (welche Anker es aufnehmen). */
+  readonly closureRole?: ClosureRole;
   /** Geschätzte gefaltete Auftragsdicke in mm (für Bund-Kapazitätsprüfung V-G-16). */
   bulkMm(p: Params): number;
   width(p: Params, ctx: LayoutContext): Mm;

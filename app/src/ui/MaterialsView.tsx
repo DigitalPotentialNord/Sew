@@ -9,7 +9,25 @@ import type { MaterialLine } from '../core/construction';
 import { FabricPlanDiagram } from './FabricPlanDiagram';
 import { Button, Panel } from './parts/primitives';
 
-const ORDER: readonly string[] = ['fabric', 'lining', 'interfacing', 'batting', 'vinyl', 'elastic', 'zipper', 'webbing', 'velcro', 'button', 'snap', 'ring', 'thread'];
+const ORDER: readonly string[] = [
+  'fabric',
+  'contrast',
+  'lining',
+  'interfacing',
+  'batting',
+  'vinyl',
+  'elastic',
+  'zipper',
+  'webbing',
+  'cord',
+  'velcro',
+  'button',
+  'snap',
+  'magnet',
+  'buckle',
+  'ring',
+  'thread',
+];
 
 function labelOf(m: MaterialLine): string {
   const direct = t(`mat.${m.kind}`);

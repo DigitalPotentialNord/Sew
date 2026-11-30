@@ -1,6 +1,6 @@
 /** Schnittmuster: echte Teile aus der Konstruktion, Detail-Vorschau, SVG- und PDF-Export, A4-Aufteilung. */
 import { useState } from 'react';
-import { mm, roundedRectPath } from '../core/geometry';
+import { mm, polygonPath, roundedRectPath } from '../core/geometry';
 import { canExport, downloadText, fileName, tilePiece, timestampForFile, toSvg, totalPages } from '../core/export';
 import { industrialSpec } from '../core/industrial';
 import type { ComputedPiece } from '../core/construction';
@@ -22,8 +22,14 @@ function buildSinglePieceSvg(p: ComputedPiece, name: string): string {
   const safeName = escXml(name);
   const hasSA = p.netW < p.w || p.netH < p.h;
   const netRadius = Math.max(0, p.radius - Math.min(p.netRect.x, p.netRect.y));
-  const outer = roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius);
-  const net = hasSA ? roundedRectPath(p.netRect, netRadius) : '';
+  const outer = p.cutPoly && p.cutPoly.length >= 3
+    ? polygonPath(p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })))
+    : roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius);
+  const net = hasSA
+    ? (p.poly && p.poly.length >= 3
+      ? polygonPath(p.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })))
+      : roundedRectPath(p.netRect, netRadius))
+    : '';
   const foldPath =
     p.foldEdge === 'top'
       ? `M2,0 H${p.w - 2}`
@@ -218,10 +224,15 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                 ) : null}
                 <div className="piece-card-svg">
                   <svg width={Math.max(20, p.w * s)} height={Math.max(20, p.h * s)} viewBox={`0 0 ${p.w} ${p.h}`} role="img" aria-label={t(p.nameKey)}>
-                    <path d={roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius)} fill="#fff" stroke="var(--ink)" strokeWidth={Math.max(0.4, 1 / s)} />
+                    <path
+                      d={p.cutPoly && p.cutPoly.length >= 3 ? polygonPath(p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius)}
+                      fill="#fff"
+                      stroke="var(--ink)"
+                      strokeWidth={Math.max(0.4, 1 / s)}
+                    />
                     {hasSA ? (
                       <path
-                        d={roundedRectPath(p.netRect, netRadius)}
+                        d={p.poly && p.poly.length >= 3 ? polygonPath(p.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath(p.netRect, netRadius)}
                         fill="none"
                         stroke="var(--ink-3)"
                         strokeWidth={Math.max(0.3, 0.8 / s)}
@@ -239,6 +250,9 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     ) : null}
                     {(p.spineLines ?? []).map((sx) => (
                       <path key={`sp${sx}`} d={`M${sx},2 V${p.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    ))}
+                    {(p.crossLines ?? []).map((cy) => (
+                      <path key={`cr${cy}`} d={`M2,${cy} H${p.w - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
                     ))}
                     {(p.placements ?? []).map((pl) => (
                       <rect
@@ -347,10 +361,15 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     role="img"
                     aria-label={pName}
                   >
-                    <path d={roundedRectPath({ x: mm(0), y: mm(0), w: inspected.w, h: inspected.h }, inspected.radius)} fill="#fff" stroke="var(--ink)" strokeWidth={Math.max(0.5, 1.2 / s)} />
+                    <path
+                      d={inspected.cutPoly && inspected.cutPoly.length >= 3 ? polygonPath(inspected.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath({ x: mm(0), y: mm(0), w: inspected.w, h: inspected.h }, inspected.radius)}
+                      fill="#fff"
+                      stroke="var(--ink)"
+                      strokeWidth={Math.max(0.5, 1.2 / s)}
+                    />
                     {hasSA ? (
                       <path
-                        d={roundedRectPath(inspected.netRect, netRadius)}
+                        d={inspected.poly && inspected.poly.length >= 3 ? polygonPath(inspected.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath(inspected.netRect, netRadius)}
                         fill="none"
                         stroke="var(--ink-3)"
                         strokeWidth={Math.max(0.4, 0.9 / s)}
@@ -374,6 +393,9 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     ) : null}
                     {(inspected.spineLines ?? []).map((sx) => (
                       <path key={`msp${sx}`} d={`M${sx},2 V${inspected.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    ))}
+                    {(inspected.crossLines ?? []).map((cy) => (
+                      <path key={`mcr${cy}`} d={`M2,${cy} H${inspected.w - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
                     ))}
                     {(inspected.placements ?? []).map((pl) => (
                       <g key={`mpl-${pl.label}-${Math.round(pl.rect.x)}-${Math.round(pl.rect.y)}`}>

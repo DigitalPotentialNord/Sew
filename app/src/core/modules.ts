@@ -941,6 +941,8 @@ const M07: ModuleDef = {
   icon: 'strap',
   descriptionKey: 'mod.M07.desc',
   placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'strap',
   tags: ['lasche', 'band', 'verschluss', 'closure', 'klett'],
   defaults: { bandbreite: 25, laenge: 220, anzahl: 2, ueberlappung: 40 },
   // Höhe = min(90, laenge/2): der Höhen-Griff ändert laenge 2:1
@@ -1069,6 +1071,8 @@ const M08: ModuleDef = {
   icon: 'button',
   descriptionKey: 'mod.M08.desc',
   placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'button',
   tags: ['knopf', 'button', 'verschluss', 'closure', 'lasche'],
   defaults: { knopfDurchmesser: 18, laschenLaenge: 90, laschenBreite: 26 },
   fields: [
@@ -2393,6 +2397,8 @@ const M19: ModuleDef = {
   icon: 'tie',
   descriptionKey: 'mod.M19.desc',
   placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'tie',
   tags: ['bindeband', 'schleife', 'satinband', 'köperband', 'wickeln', 'verschluss', 'closure'],
   defaults: { bindeArt: 'knoten', bandbreite: 16, laenge: 240 },
   derivedWidth: true,
@@ -2517,6 +2523,8 @@ const M20: ModuleDef = {
   icon: 'handle',
   descriptionKey: 'mod.M20.desc',
   placement: { kind: 'edge', edge: 'top' },
+  exterior: true,
+  closureRole: 'handle',
   tags: ['tragegriff', 'griff', 'aufhänger', 'schlaufe', 'handle', 'tragen'],
   defaults: { griffArt: 'tragegriff', bandbreite: 22, bogenLaenge: 175, verstaerkt: true },
   derivedWidth: true,
@@ -2800,9 +2808,649 @@ const M21: ModuleDef = {
   summary: (p) => `Einsatz ${Math.round(num(p, 'breite', 150))} × ${Math.round(num(p, 'hoehe', 130))} mm`,
 };
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M22 — Druckknopf-Verschluss (Außenlasche oder Klappen-Druckknopf, KAM/Jersey).
+//       Wird in der Außenkantennaht gefasst oder auf der Überschlagklappe gesetzt.
+// ─────────────────────────────────────────────────────────────────────────────
+const M22: ModuleDef = {
+  id: 'M22',
+  nameKey: 'mod.M22.name',
+  category: 'verschluss',
+  icon: 'snap',
+  descriptionKey: 'mod.M22.desc',
+  placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'snap',
+  tags: ['druckknopf', 'snap', 'kam', 'jersey', 'verschluss', 'closure', 'lasche'],
+  defaults: { kappenDurchmesser: 12, anzahl: 1, laschenLaenge: 72, laschenBreite: 26 },
+  fields: [
+    { key: 'anzahl', labelKey: 'f.anzahl', kind: 'count', role: 'capacity', min: 1, max: 2, step: 1, groupKey: 'g.masse' },
+    { key: 'kappenDurchmesser', labelKey: 'f.druckknopf-dia', kind: 'length', role: 'material', min: 9, max: 18, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'laschenLaenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'dependent', min: 35, max: 180, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'laschenBreite', labelKey: 'f.laschen-breite', kind: 'length', role: 'bounded', min: 16, max: 55, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: () => 3,
+  width: (p) => mm(num(p, 'laschenBreite', 26) + PRACTICE.closureAnchorSeamMm),
+  height: (p) => mm(num(p, 'laschenLaenge', 72)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const lw = num(p, 'laschenBreite', 26);
+    const ll = num(p, 'laschenLaenge', 72);
+    const count = Math.max(1, Math.round(num(p, 'anzahl', 1)));
+    return [
+      base(nz, 'druckknopf-lasche', 'piece.druckknopf-lasche', 2 * lw + 2 * nz, ll + 2 * nz, 'fabric', {
+        count,
+        foldEdge: 'left',
+        role: 'closure',
+        noteKey: 'note.druckknopf-lasche',
+      }),
+      base(0, 'druckknopf-einlage', 'piece.druckknopf-einlage', lw, ll, 'interfacing', {
+        count,
+        role: 'stabilizer',
+        noteKey: 'note.einlage',
+      }),
+    ];
+  },
+  extraMaterials: (p) => {
+    const count = Math.max(1, Math.round(num(p, 'anzahl', 1)));
+    const dia = Math.round(num(p, 'kappenDurchmesser', 12));
+    return [
+      {
+        kind: 'snap',
+        spec: `druckknopf-${dia}mm`,
+        labelKey: 'mat.druckknopf',
+        amount: count,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.druckknopf',
+        basisValues: { anzahl: count },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const count = Math.max(1, Math.round(num(p, 'anzahl', 1)));
+    return [
+      { kind: 'fuse', moduleId: id, dependsOn: [], titleKey: 'op.fuse-closure-tab', values: { anzahl: count } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-snap-tab', values: { anzahl: count } },
+      { kind: 'attach-snap', moduleId: id, dependsOn: [], titleKey: 'op.attach-snap', values: { anzahl: count } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const dia = num(p, 'kappenDurchmesser', 12);
+    const lw = num(p, 'laschenBreite', 26);
+    const ll = num(p, 'laschenLaenge', 72);
+    const minW = Math.ceil(dia + 2 * PRACTICE.snapEdgeMarginMm + 6);
+    const spine = ctx.spineWidthMm ?? 0;
+    const minReach = spine + dia + PRACTICE.buttonTabMarginMm;
+    if (lw < minW) {
+      out.push({
+        ruleId: 'V-M22-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { lasche: Math.round(lw), kappe: Math.round(dia), min: minW },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenBreite', value: minW },
+        dismissible: false,
+      });
+    }
+    if (spine > 0 && ll < minReach) {
+      out.push({
+        ruleId: 'V-M22-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(ll), benoetigt: Math.round(minReach), bund: Math.round(spine) },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenLaenge', value: Math.min(180, Math.round(minReach)) },
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const r = Math.max(3, Math.min(8, num(p, 'kappenDurchmesser', 12) / 2));
+    return [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+      { t: 'circle', cx: w - Math.min(w * 0.35, r + 5), cy: h / 2, r, style: 'snap' },
+      { t: 'line', x1: PRACTICE.closureAnchorSeamMm, y1: 2, x2: PRACTICE.closureAnchorSeamMm, y2: h - 2, style: 'fold' },
+    ];
+  },
+  summary: (p) => `${Math.round(num(p, 'anzahl', 1))}× Druckknopf Ø ${Math.round(num(p, 'kappenDurchmesser', 12))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M23 — Magnetverschluss (verdeckt eingenähter Magnetknopf mit Gegenblech + Vlies).
+// ─────────────────────────────────────────────────────────────────────────────
+const M23: ModuleDef = {
+  id: 'M23',
+  nameKey: 'mod.M23.name',
+  category: 'verschluss',
+  icon: 'magnet',
+  descriptionKey: 'mod.M23.desc',
+  placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'magnet',
+  tags: ['magnet', 'magnetknopf', 'magnetverschluss', 'verdeckt', 'verschluss', 'closure'],
+  defaults: { magnetDurchmesser: 14, bauart: 'verdeckt', laschenLaenge: 74, laschenBreite: 30 },
+  fields: [
+    {
+      key: 'bauart',
+      labelKey: 'f.bauart',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'verdeckt', labelKey: 'v.magnet-verdeckt' },
+        { value: 'nietkappe', labelKey: 'v.magnet-niet' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'magnetDurchmesser', labelKey: 'f.magnet-dia', kind: 'length', role: 'material', min: 12, max: 20, step: 2, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'laschenLaenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'dependent', min: 40, max: 180, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'laschenBreite', labelKey: 'f.laschen-breite', kind: 'length', role: 'bounded', min: 22, max: 56, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: () => 4,
+  width: (p) => mm(num(p, 'laschenBreite', 30) + PRACTICE.closureAnchorSeamMm),
+  height: (p) => mm(num(p, 'laschenLaenge', 74)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const lw = num(p, 'laschenBreite', 30);
+    const ll = num(p, 'laschenLaenge', 74);
+    const padSize = Math.max(28, Math.round(num(p, 'magnetDurchmesser', 14) + 16));
+    return [
+      base(nz, 'magnet-lasche', 'piece.magnet-lasche', 2 * lw + 2 * nz, ll + 2 * nz, 'fabric', {
+        foldEdge: 'left',
+        role: 'closure',
+        noteKey: 'note.magnet-lasche',
+      }),
+      base(0, 'magnet-unterlage', 'piece.magnet-unterlage', padSize, padSize, 'interfacing', {
+        count: 2,
+        role: 'stabilizer',
+        noteKey: 'note.magnet-unterlage',
+      }),
+    ];
+  },
+  extraMaterials: (p) => {
+    const dia = Math.round(num(p, 'magnetDurchmesser', 14));
+    return [
+      {
+        kind: 'magnet',
+        spec: `magnet-${dia}mm`,
+        labelKey: 'mat.magnet',
+        amount: 1,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.magnet',
+        basisValues: { durchmesser: dia },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const dia = Math.round(num(p, 'magnetDurchmesser', 14));
+    return [
+      { kind: 'fuse', moduleId: id, dependsOn: [], titleKey: 'op.fuse-magnet-pads', values: { durchmesser: dia } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-magnet-tab', values: { durchmesser: dia } },
+      { kind: 'attach-snap', moduleId: id, dependsOn: [], titleKey: 'op.mount-magnet', values: { durchmesser: dia } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const dia = num(p, 'magnetDurchmesser', 14);
+    const lw = num(p, 'laschenBreite', 30);
+    const ll = num(p, 'laschenLaenge', 74);
+    const minW = Math.ceil(dia + 12);
+    const spine = ctx.spineWidthMm ?? 0;
+    const minReach = spine + dia + 14;
+    if (lw < minW) {
+      out.push({
+        ruleId: 'V-M23-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { lasche: Math.round(lw), magnet: Math.round(dia), min: minW },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenBreite', value: minW },
+        dismissible: false,
+      });
+    }
+    if (spine > 0 && ll < minReach) {
+      out.push({
+        ruleId: 'V-M23-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(ll), benoetigt: Math.round(minReach), bund: Math.round(spine) },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenLaenge', value: Math.min(180, Math.round(minReach)) },
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const r = Math.max(4, Math.min(9, num(p, 'magnetDurchmesser', 14) / 2));
+    return [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+      { t: 'circle', cx: w - Math.min(w * 0.35, r + 5), cy: h / 2, r, style: 'ring' },
+      { t: 'circle', cx: w - Math.min(w * 0.35, r + 5), cy: h / 2, r: Math.max(2, r * 0.45), style: 'snap' },
+    ];
+  },
+  summary: (p) => `Magnet Ø ${Math.round(num(p, 'magnetDurchmesser', 14))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M24 — Steckverschluss / Steckschloss (Gurtbandlasche + Steckschnalle / Mappe-Schloss).
+// ─────────────────────────────────────────────────────────────────────────────
+const M24: ModuleDef = {
+  id: 'M24',
+  nameKey: 'mod.M24.name',
+  category: 'verschluss',
+  icon: 'strap',
+  descriptionKey: 'mod.M24.desc',
+  placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'toggle',
+  tags: ['steckverschluss', 'steckschnalle', 'klickverschluss', 'steckschloss', 'verschluss', 'closure'],
+  defaults: { bandbreite: 20, laschenLaenge: 85, materialArt: 'metall' },
+  fields: [
+    {
+      key: 'materialArt',
+      labelKey: 'f.beschlag-material',
+      kind: 'enum',
+      role: 'material',
+      options: [
+        { value: 'metall', labelKey: 'v.beschlag-metall' },
+        { value: 'acetal', labelKey: 'v.beschlag-acetal' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 15, max: 32, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'laschenLaenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'dependent', min: 45, max: 200, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: () => 5,
+  width: (p) => mm(num(p, 'bandbreite', 20) + 12),
+  height: (p) => mm(num(p, 'laschenLaenge', 85)),
+  pieces: (p) => {
+    const bw = Math.round(num(p, 'bandbreite', 20));
+    const ll = Math.round(num(p, 'laschenLaenge', 85));
+    return [
+      {
+        ...lengthPiece('steck-band', 'piece.steck-band', ll + 45, 'webbing', 'exact', 'note.steck-band'),
+        role: 'closure',
+      },
+      {
+        ...lengthPiece('steck-gegenhalter', 'piece.steck-gegenhalter', Math.max(45, bw * 2 + 20), 'webbing', 'exact', 'note.steck-gegenhalter'),
+        role: 'closure',
+      },
+    ];
+  },
+  extraMaterials: (p): readonly import('./types').ExtraMaterial[] => {
+    const bw = Math.round(num(p, 'bandbreite', 20));
+    const ll = Math.round(num(p, 'laschenLaenge', 85));
+    const totalWebbing = ll + 45 + Math.max(45, bw * 2 + 20);
+    return [
+      {
+        kind: 'buckle',
+        spec: `steckverschluss-${bw}mm-${str(p, 'materialArt', 'metall')}`,
+        labelKey: 'mat.steckverschluss',
+        amount: 1,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.steckverschluss',
+        basisValues: { breite: bw },
+      },
+      {
+        kind: 'webbing',
+        spec: `gurtband-${bw}mm`,
+        labelKey: 'mat.gurtband',
+        amount: totalWebbing,
+        unit: 'mm',
+        certainty: 'exact',
+        basisKey: 'basis.laenge',
+        basisValues: { laenge: totalWebbing },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const bw = Math.round(num(p, 'bandbreite', 20));
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.prep-toggle-webbing', values: { breite: bw } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-toggle-closure', values: { breite: bw } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const bw = num(p, 'bandbreite', 20);
+    const ll = num(p, 'laschenLaenge', 85);
+    const spine = ctx.spineWidthMm ?? 0;
+    const minReach = spine + 34;
+    if (spine > 0 && ll < minReach) {
+      out.push({
+        ruleId: 'V-M24-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(ll), benoetigt: Math.round(minReach), bund: Math.round(spine) },
+        fix: { kind: 'setParam', moduleId: id, key: 'laschenLaenge', value: Math.min(200, Math.round(minReach)) },
+        dismissible: false,
+      });
+    }
+    if (bw < 15) {
+      out.push({
+        ruleId: 'V-M24-02',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(bw), min: 15 },
+        fix: { kind: 'setParam', moduleId: id, key: 'bandbreite', value: 20 },
+        dismissible: true,
+      });
+    }
+    return out;
+  },
+  draw: (_p, w, h) => [
+    { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+    { t: 'rect', x: Math.max(4, w - 16), y: h * 0.28, w: Math.min(12, w * 0.45), h: h * 0.44, style: 'pocket' },
+    { t: 'line', x1: 4, y1: h / 2, x2: Math.max(6, w - 16), y2: h / 2, style: 'seam' },
+  ],
+  summary: (p) => `Steckverschluss ${Math.round(num(p, 'bandbreite', 20))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M25 — Schnallen-/Riemenverschluss (verstellbarer Riemen mit Dornschnalle / D-Ring).
+// ─────────────────────────────────────────────────────────────────────────────
+const M25: ModuleDef = {
+  id: 'M25',
+  nameKey: 'mod.M25.name',
+  category: 'verschluss',
+  icon: 'strap',
+  descriptionKey: 'mod.M25.desc',
+  placement: { kind: 'edge', edge: 'right' },
+  exterior: true,
+  closureRole: 'buckle',
+  tags: ['schnalle', 'riemen', 'dornschnalle', 'd-ring', 'leiterschnalle', 'verschluss', 'closure'],
+  defaults: { riemenBreite: 20, riemenLaenge: 120, schnallenArt: 'dornschnalle', verstellweg: 35 },
+  fields: [
+    {
+      key: 'schnallenArt',
+      labelKey: 'f.schnallen-art',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'dornschnalle', labelKey: 'v.schnalle-dorn' },
+        { value: 'd-ring', labelKey: 'v.schnalle-dring' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'riemenBreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 14, max: 32, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'riemenLaenge', labelKey: 'f.riemen-laenge', kind: 'length', role: 'dependent', min: 70, max: 320, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+    { key: 'verstellweg', labelKey: 'f.verstellweg', kind: 'length', role: 'bounded', min: 15, max: 90, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: () => 5,
+  width: (p) => mm(num(p, 'riemenBreite', 20) + 12),
+  height: (p) => mm(Math.min(95, Math.max(32, Math.round(num(p, 'riemenLaenge', 120) * 0.55)))),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const bw = num(p, 'riemenBreite', 20);
+    const rl = num(p, 'riemenLaenge', 120);
+    return [
+      base(nz, 'schnallen-riemen', 'piece.schnallen-riemen', 2 * bw + 2 * nz, rl + 2 * nz, 'fabric', {
+        foldEdge: 'left',
+        role: 'closure',
+        noteKey: 'note.schnallen-riemen',
+      }),
+      base(nz, 'schnallen-schlaufe', 'piece.schnallen-schlaufe', 2 * bw + 2 * nz, 56 + 2 * nz, 'fabric', {
+        foldEdge: 'left',
+        role: 'closure',
+        noteKey: 'note.schnallen-schlaufe',
+      }),
+    ];
+  },
+  extraMaterials: (p) => {
+    const bw = Math.round(num(p, 'riemenBreite', 20));
+    const art = str(p, 'schnallenArt', 'dornschnalle');
+    return [
+      {
+        kind: 'buckle',
+        spec: `${art}-${bw}mm`,
+        labelKey: 'mat.schnalle',
+        amount: art === 'd-ring' ? 2 : 1,
+        unit: 'stk',
+        certainty: 'exact',
+        basisKey: 'basis.schnalle',
+        basisValues: { anzahl: art === 'd-ring' ? 2 : 1, breite: bw },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const bw = Math.round(num(p, 'riemenBreite', 20));
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.make-buckle-strap', values: { breite: bw } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-buckle-strap', values: { breite: bw } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const rl = num(p, 'riemenLaenge', 120);
+    const adj = num(p, 'verstellweg', 35);
+    const spine = ctx.spineWidthMm ?? 0;
+    const minReach = spine + adj + 35;
+    if (rl < minReach) {
+      out.push({
+        ruleId: 'V-M25-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(rl), benoetigt: Math.round(minReach), bund: Math.round(spine) },
+        fix: { kind: 'setParam', moduleId: id, key: 'riemenLaenge', value: Math.min(320, Math.round(minReach)) },
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (_p, w, h) => [
+    { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+    { t: 'rect', x: Math.max(3, w * 0.45), y: h * 0.25, w: Math.min(12, w * 0.4), h: h * 0.5, style: 'pocket' },
+    { t: 'circle', cx: w * 0.25, cy: h / 2, r: 2, style: 'hole' },
+  ],
+  summary: (p) => `Riemen ${Math.round(num(p, 'riemenBreite', 20))} × ${Math.round(num(p, 'riemenLaenge', 120))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M26 — Reißverschluss-Zuglasche / Endlasche (Greiflasche an den RV-Enden außen).
+//       Passt genau an die RV-Anker aller Reißverschluss-Grundformen.
+// ─────────────────────────────────────────────────────────────────────────────
+const M26: ModuleDef = {
+  id: 'M26',
+  nameKey: 'mod.M26.name',
+  category: 'verschluss',
+  icon: 'zip',
+  descriptionKey: 'mod.M26.desc',
+  placement: { kind: 'edge', edge: 'top' },
+  exterior: true,
+  closureRole: 'zip-pull',
+  derivedWidth: true,
+  derivedHeight: true,
+  tags: ['zuglasche', 'endlasche', 'reissverschluss', 'griffhilfe', 'lasche', 'rv', 'verschluss'],
+  defaults: { anzahl: 2, breite: 18, laenge: 32 },
+  fields: [
+    { key: 'anzahl', labelKey: 'f.anzahl', kind: 'count', role: 'capacity', min: 1, max: 2, step: 1, groupKey: 'g.masse' },
+    { key: 'breite', labelKey: 'f.bandbreite', kind: 'length', role: 'bounded', min: 12, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'laenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'bounded', min: 20, max: 65, step: 2, unitKey: 'u.mm', groupKey: 'g.masse' },
+  ],
+  bulkMm: () => 2,
+  width: (p) => mm(num(p, 'breite', 18) + 8),
+  height: (p) => mm(num(p, 'laenge', 32)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const bw = num(p, 'breite', 18);
+    const ll = num(p, 'laenge', 32);
+    const count = Math.max(1, Math.round(num(p, 'anzahl', 2)));
+    return [
+      base(nz, 'rv-zuglasche', 'piece.rv-zuglasche', 2 * bw + 2 * nz, 2 * ll + 2 * nz, 'fabric', {
+        count,
+        foldEdge: 'top',
+        role: 'closure',
+        noteKey: 'note.rv-zuglasche',
+      }),
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const count = Math.max(1, Math.round(num(p, 'anzahl', 2)));
+    return [
+      { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.make-zip-pull', values: { anzahl: count } },
+      { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-zip-pull', values: { anzahl: count } },
+    ];
+  },
+  validate: (p, _ctx, id) => {
+    const out: Finding[] = [];
+    const bw = num(p, 'breite', 18);
+    const ll = num(p, 'laenge', 32);
+    if (ll < 20) {
+      out.push({
+        ruleId: 'V-M26-01',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { laenge: Math.round(ll), min: 20 },
+        fix: { kind: 'setParam', moduleId: id, key: 'laenge', value: 28 },
+        dismissible: true,
+      });
+    }
+    if (bw < 12) {
+      out.push({
+        ruleId: 'V-M26-02',
+        severity: 'warn',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(bw), min: 12 },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: 18 },
+        dismissible: true,
+      });
+    }
+    return out;
+  },
+  draw: (_p, w, h) => [
+    { t: 'rect', x: 0, y: 0, w, h, style: 'hatch' },
+    { t: 'line', x1: 3, y1: h / 2, x2: w - 3, y2: h / 2, style: 'fold' },
+  ],
+  summary: (p) => `${Math.round(num(p, 'anzahl', 2))}× RV-Zuglasche ${Math.round(num(p, 'laenge', 32))} mm`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// M27 — Außentasche (aufgesetztes Außen-Steck- oder RV-Fach auf dem Außenstoff).
+//       Konstruktiv vor dem Verstürzen auf `panel-aussen` aufgesteppt.
+// ─────────────────────────────────────────────────────────────────────────────
+const M27: ModuleDef = {
+  id: 'M27',
+  nameKey: 'mod.M27.name',
+  category: 'taschen',
+  icon: 'pocket',
+  descriptionKey: 'mod.M27.desc',
+  placement: { kind: 'row' },
+  tags: ['aussentasche', 'aussenfach', 'vordertasche', 'reissverschluss', 'steckfach', 'exterior'],
+  defaults: { breite: 140, hoehe: 90, verschlussArt: 'steck', gefuettert: true },
+  fields: [
+    {
+      key: 'verschlussArt',
+      labelKey: 'f.verschluss-art',
+      kind: 'enum',
+      role: 'stepped',
+      options: [
+        { value: 'steck', labelKey: 'v.aussen-steck' },
+        { value: 'rv', labelKey: 'v.aussen-rv' },
+      ],
+      groupKey: 'g.konstruktion',
+    },
+    { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'free', min: 70, max: 320, step: 5, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 50, max: 240, step: 5, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'gefuettert', labelKey: 'f.gefuettert', kind: 'bool', role: 'material', groupKey: 'g.konstruktion' },
+  ],
+  bulkMm: (p) => (str(p, 'verschlussArt', 'steck') === 'rv' ? 5 : 3),
+  width: (p) => mm(num(p, 'breite', 140)),
+  height: (p) => mm(num(p, 'hoehe', 90)),
+  pieces: (p, ctx) => {
+    const nz = ctx.seamAllowanceMm;
+    const w = num(p, 'breite', 140);
+    const h = num(p, 'hoehe', 90);
+    const out: PieceSpec[] = [
+      base(nz, 'aussentasche', 'piece.aussentasche', w + 2 * nz, h + 2 * nz, 'fabric', {
+        noteKey: 'note.aussentasche',
+      }),
+    ];
+    if (bool(p, 'gefuettert', true)) {
+      out.push(base(nz, 'aussentasche-futter', 'piece.aussentasche-futter', w + 2 * nz, h + 2 * nz, 'lining', {
+        role: 'lining',
+        noteKey: 'note.aussentasche-futter',
+      }));
+    }
+    return out;
+  },
+  extraMaterials: (p) => {
+    if (str(p, 'verschlussArt', 'steck') !== 'rv') return [];
+    const w = Math.round(num(p, 'breite', 140));
+    return [
+      {
+        kind: 'zipper',
+        spec: 'rv-spiral-3mm',
+        labelKey: 'mat.rv',
+        amount: w + 2 * PRACTICE.zipEndTabMm,
+        unit: 'mm',
+        certainty: 'exact',
+        basisKey: 'basis.rv',
+        basisValues: { oeffnung: w, zugabe: 2 * PRACTICE.zipEndTabMm },
+      },
+    ];
+  },
+  operations: (p, _ctx, id) => {
+    const w = Math.round(num(p, 'breite', 140));
+    const rv = str(p, 'verschlussArt', 'steck') === 'rv';
+    return [
+      ...(rv ? [{ kind: 'install-zip' as const, moduleId: id, dependsOn: [], titleKey: 'op.zip-outer-pocket', values: { breite: w } }] : []),
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.stitch-outer-pocket', values: { breite: w } },
+    ];
+  },
+  validate: (p, ctx, id) => {
+    const out: Finding[] = [];
+    const w = num(p, 'breite', 140);
+    const h = num(p, 'hoehe', 90);
+    const rv = str(p, 'verschlussArt', 'steck') === 'rv';
+    if (rv && w < PRACTICE.minZipMm) {
+      out.push({
+        ruleId: 'V-M27-01',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), min: PRACTICE.minZipMm },
+        fix: { kind: 'setParam', moduleId: id, key: 'breite', value: PRACTICE.minZipMm },
+        dismissible: false,
+      });
+    }
+    if (w > ctx.channelFreeMm) {
+      out.push({
+        ruleId: 'V-M27-02',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        dismissible: false,
+      });
+    }
+    if (h > ctx.rowHeightMm) {
+      out.push({
+        ruleId: 'V-M27-03',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
+        fix: heightFix(ctx, id, 'hoehe', h, 50),
+        dismissible: false,
+      });
+    }
+    return out;
+  },
+  draw: (p, w, h) => {
+    const rv = str(p, 'verschlussArt', 'steck') === 'rv';
+    const prims: Prim[] = [
+      { t: 'rect', x: 0, y: 0, w, h, style: 'pocket' },
+      { t: 'line', x1: 4, y1: rv ? 10 : 8, x2: w - 4, y2: rv ? 10 : 8, style: rv ? 'zip' : 'seam' },
+      { t: 'text', x: w / 2, y: h / 2 + 4, text: 'Außen', anchor: 'middle' },
+    ];
+    return prims;
+  },
+  summary: (p) => `Außentasche ${Math.round(num(p, 'breite', 140))} × ${Math.round(num(p, 'hoehe', 90))} mm`,
+};
+
 export const MODULES: readonly ModuleDef[] = [
   M01, M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M12, M13, M14, M15, M16,
-  M17, M18, M19, M20, M21,
+  M17, M18, M19, M20, M21, M22, M23, M24, M25, M26, M27,
 ];
 
 const registry = new Map<ModuleTypeId, ModuleDef>(MODULES.map((m) => [m.id, m]));

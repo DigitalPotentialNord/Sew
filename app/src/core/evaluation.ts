@@ -122,7 +122,9 @@ export function computeSpineBulk(
   let leftBulk = 0;
   let rightBulk = 0;
   for (const m of modules) {
-    const bulk = moduleDef(m.typeId).bulkMm(m.params);
+    const def = moduleDef(m.typeId);
+    if (def.exterior) continue;
+    const bulk = def.bulkMm(m.params);
     if (m.side === 'left') leftBulk = Math.max(leftBulk, bulk);
     else rightBulk = Math.max(rightBulk, bulk);
   }
@@ -142,6 +144,11 @@ const GEOMETRY_RULES = new Set([
   'V-G-17',
   'V-G-21',
   'V-G-22',
+  'V-G-32',
+  'V-G-33',
+  'V-G-34',
+  'V-G-36',
+  'V-G-37',
 ]);
 
 const SEWABILITY_RULES = new Set([
@@ -154,6 +161,7 @@ const SEWABILITY_RULES = new Set([
   'V-G-24',
   'V-G-25',
   'V-G-26',
+  'V-G-35',
 ]);
 
 const MATERIAL_RULES = new Set(['V-G-12', 'V-G-20']);
@@ -347,7 +355,15 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
     hasRule('V-M08-04', 'error') ||
     hasRule('V-M07-01', 'error') ||
     hasRule('V-M08-01', 'error') ||
-    hasRule('V-M19-01', 'error');
+    hasRule('V-M19-01', 'error') ||
+    hasRule('V-M22-01', 'error') ||
+    hasRule('V-M22-02', 'error') ||
+    hasRule('V-M23-01', 'error') ||
+    hasRule('V-M23-02', 'error') ||
+    hasRule('V-M24-01', 'error') ||
+    hasRule('V-M25-01', 'error') ||
+    hasRule('V-G-35', 'error') ||
+    hasRule('V-G-36', 'error');
   const closureWarn = hasRule('V-G-10') || hasRule('V-G-19');
   const turnErr =
     hasRule('V-G-18', 'error') ||

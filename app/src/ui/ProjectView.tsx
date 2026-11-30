@@ -1,12 +1,14 @@
 /** Projektverwaltung: neu, Vorlagen, speichern, öffnen, duplizieren, import, export. */
 import { useEffect, useRef, useState } from 'react';
+import { FORMS } from '../core/forms';
 import { TEMPLATES } from '../core/project';
 import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { t } from '../i18n/de';
 import { downloadText, fileName, timestampForFile } from '../core/export';
-import { Button, NumberField, Panel, Segmented, Switch } from './parts/primitives';
+import { Button, NumberField, Panel, Segmented } from './parts/primitives';
+import { BaseFormFields } from './Properties';
 import { Icon } from './icons';
 
 function loadNotes(projectId: string): string {
@@ -36,6 +38,7 @@ export function ProjectView(): JSX.Element {
   const duplicateStored = useStore((s) => s.duplicateStored);
   const loadTemplate = useStore((s) => s.loadTemplate);
   const newProject = useStore((s) => s.newProject);
+  const setBaseForm = useStore((s) => s.setBaseForm);
   const importProject = useStore((s) => s.importProject);
   const exportProject = useStore((s) => s.exportProject);
   const setStartOpen = useStore((s) => s.setStartOpen);
@@ -131,6 +134,27 @@ export function ProjectView(): JSX.Element {
           </div>
         </Panel>
 
+        <Panel title={t('form.section')}>
+          <div className="form-picker-grid" data-testid="form-picker-grid">
+            {FORMS.map((f) => {
+              const active = project.base.form === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`form-picker-card${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  data-form-id={f.id}
+                  onClick={() => setBaseForm(f.id)}
+                >
+                  <strong>{t(f.nameKey)}</strong>
+                  <span>{t(f.descKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Panel>
+
         <div className="two-col">
           <Panel title={t('proj.base')}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
@@ -147,49 +171,7 @@ export function ProjectView(): JSX.Element {
                 aria-label={t('proj.name')}
               />
             </div>
-            <NumberField
-              label={t('proj.width')}
-              value={project.base.widthMm}
-              min={LIMITS.baseWidthMm.min}
-              max={LIMITS.baseWidthMm.max}
-              step={5}
-              unit="mm"
-              displayUnit={project.settings.unit}
-              slider
-              onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, widthMm: v } }))}
-            />
-            <NumberField
-              label={t('proj.height')}
-              value={project.base.heightMm}
-              min={LIMITS.baseHeightMm.min}
-              max={LIMITS.baseHeightMm.max}
-              step={5}
-              unit="mm"
-              displayUnit={project.settings.unit}
-              slider
-              onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, heightMm: v } }))}
-            />
-            <NumberField
-              label={t('proj.spine')}
-              value={project.base.spineWidthMm}
-              min={LIMITS.spineWidthMm.min}
-              max={LIMITS.spineWidthMm.max}
-              step={2}
-              unit="mm"
-              displayUnit={project.settings.unit}
-              onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, spineWidthMm: v } }))}
-            />
-            <NumberField
-              label={t('proj.radius')}
-              value={project.base.cornerRadiusMm}
-              min={LIMITS.cornerRadiusMm.min}
-              max={LIMITS.cornerRadiusMm.max}
-              step={2}
-              unit="mm"
-              displayUnit={project.settings.unit}
-              onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, cornerRadiusMm: v } }))}
-            />
-            <Switch label={t('proj.lining')} checked={project.base.hasLining} onChange={(v) => setPar((p) => ({ ...p, base: { ...p.base, hasLining: v } }))} />
+            <BaseFormFields showPresets={false} />
             <Segmented
               label={t('props.unit')}
               value={project.settings.unit}

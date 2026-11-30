@@ -115,6 +115,10 @@ export const PRACTICE = {
   minVerticalReserveMm: 4,
   /** Mindestüberstand einer Knopflasche über Bund + Knopf. [H] */
   buttonTabMarginMm: 10,
+  /** Faltbreite pro Fachblatt im Faltmäppchen (mm). [H] */
+  foldLeafPleatMm: 12,
+  /** Mindest-Einnähzugabe einer Außen-Verschlusslasche in der Kantennaht (mm). */
+  closureAnchorSeamMm: 10,
 } as const;
 
 export const LIMITS = {

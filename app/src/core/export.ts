@@ -90,7 +90,12 @@ function placedPieceSvgGroup(
   }
 
   if (hasSA) {
-    parts.push(`<path d="${roundedRectPath(net, netRadius)}" class="sew" ${STYLE.sew}/>`);
+    if (placed.rotationDeg === 0 && sourcePiece?.poly && sourcePiece.poly.length >= 3) {
+      const shiftedNet = sourcePiece.poly.map((pt) => ({ x: mm(x + pt.x), y: mm(y + pt.y) }));
+      parts.push(`<path d="${polygonPath(shiftedNet)}" class="sew" ${STYLE.sew}/>`);
+    } else {
+      parts.push(`<path d="${roundedRectPath(net, netRadius)}" class="sew" ${STYLE.sew}/>`);
+    }
   }
 
   if (placed.grain === 'crosswise') {
@@ -125,6 +130,11 @@ function placedPieceSvgGroup(
   for (const sx of placed.spineLines ?? []) {
     parts.push(`<path d="M${x + sx},${y + 2} V${y + h - 2}" class="fold" ${STYLE.fold}/>`);
   }
+  if (placed.rotationDeg === 0 && sourcePiece?.crossLines) {
+    for (const cy of sourcePiece.crossLines) {
+      parts.push(`<path d="M${x + 2},${y + cy} H${x + w - 2}" class="fold" ${STYLE.fold}/>`);
+    }
+  }
 
   // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil (inkl. Escaping gegen feindliche Labels)
   const activePlacements =
@@ -149,7 +159,7 @@ function placedPieceSvgGroup(
 
 export function toSvg(c: Construction): string {
   const sheetMargin = 20;
-  const sheetKinds = ['fabric', 'lining', 'interfacing', 'batting', 'vinyl'] as const;
+  const sheetKinds = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl'] as const;
   const activePlans: FabricPlan[] = [];
   for (const kind of sheetKinds) {
     const plan = c.fabricPlans?.[kind];
@@ -495,8 +505,8 @@ export function buildPrintHtml(
           <div class="tilebody">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="${tile.srcRect.x} ${tile.srcRect.y} ${tile.srcRect.w} ${tile.srcRect.h}" preserveAspectRatio="none" style="width:${tile.srcRect.w}mm;height:${tile.srcRect.h}mm">
               <g transform="translate(0,0)">
-                <path d="${roundedRectPath({ x: asMm(0), y: asMm(0), w: piece.w, h: piece.h }, piece.radius)}" fill="none" stroke="#111" stroke-width="0.4"/>
-                ${hasSA ? `<path d="${roundedRectPath(piece.netRect, netRadius)}" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>` : ''}
+                <path d="${piece.cutPoly && piece.cutPoly.length >= 3 ? polygonPath(piece.cutPoly.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) }))) : roundedRectPath({ x: asMm(0), y: asMm(0), w: piece.w, h: piece.h }, piece.radius)}" fill="none" stroke="#111" stroke-width="0.4"/>
+                ${hasSA ? `<path d="${piece.poly && piece.poly.length >= 3 ? polygonPath(piece.poly.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) }))) : roundedRectPath(piece.netRect, netRadius)}" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>` : ''}
                 ${foldLine}
                 ${grainLine}
                 ${(piece.spineLines ?? []).map((sx) => `<path d="M${sx},2 V${piece.h - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`).join('')}

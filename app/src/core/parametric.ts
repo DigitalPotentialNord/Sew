@@ -416,6 +416,40 @@ export const PARAM_RULES: Readonly<Record<ModuleTypeId, readonly ParamRuleSpec[]
     { key: 'kernStaerke', role: 'material', reasonKey: 'prole.reason.insertCore' },
     { key: 'passformSpielMm', role: 'bounded', functionalMin: 4, functionalMax: 20, reasonKey: 'prole.reason.insertClearance' },
   ],
+  M22: [
+    { key: 'anzahl', role: 'capacity', reasonKey: 'prole.reason.closureCount' },
+    { key: 'kappenDurchmesser', role: 'material', reasonKey: 'prole.reason.snapCap' },
+    { key: 'laschenLaenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+    { key: 'laschenBreite', role: 'bounded', reasonKey: 'prole.reason.snapEdge' },
+  ],
+  M23: [
+    { key: 'bauart', role: 'stepped', reasonKey: 'prole.reason.magnetMount' },
+    { key: 'magnetDurchmesser', role: 'material', reasonKey: 'prole.reason.magnetDia' },
+    { key: 'laschenLaenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+    { key: 'laschenBreite', role: 'bounded', reasonKey: 'prole.reason.snapEdge' },
+  ],
+  M24: [
+    { key: 'materialArt', role: 'material', reasonKey: 'prole.reason.buckleMat' },
+    { key: 'bandbreite', role: 'material', reasonKey: 'prole.reason.webbingLoad' },
+    { key: 'laschenLaenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+  ],
+  M25: [
+    { key: 'schnallenArt', role: 'stepped', reasonKey: 'prole.reason.buckleMode' },
+    { key: 'riemenBreite', role: 'material', reasonKey: 'prole.reason.webbingLoad' },
+    { key: 'riemenLaenge', role: 'dependent', reasonKey: 'prole.reason.closureReach' },
+    { key: 'verstellweg', role: 'bounded', functionalMin: 15, functionalMax: 90, reasonKey: 'prole.reason.buckleAdjust' },
+  ],
+  M26: [
+    { key: 'anzahl', role: 'capacity', reasonKey: 'prole.reason.closureCount' },
+    { key: 'breite', role: 'bounded', functionalMin: 12, functionalMax: 30, reasonKey: 'prole.reason.zipPullGrip' },
+    { key: 'laenge', role: 'bounded', functionalMin: 20, functionalMax: 65, reasonKey: 'prole.reason.zipPullGrip' },
+  ],
+  M27: [
+    { key: 'verschlussArt', role: 'stepped', reasonKey: 'prole.reason.outerPocketMode' },
+    { key: 'breite', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'hoehe', role: 'free', reasonKey: 'prole.reason.pocketSize' },
+    { key: 'gefuettert', role: 'material', reasonKey: 'prole.reason.edgeFinish' },
+  ],
 };
 
 export function paramRule(typeId: ModuleTypeId, key: string): ParamRuleSpec | undefined {
@@ -1514,6 +1548,291 @@ export function evaluateModuleParametrics(
         ...(!fits ? { alternativeKey: 'param.alt.insertFit', alternativeValues: { maxW, maxH } } : {}),
       };
     }
+
+    case 'M22': {
+      const count = Math.max(1, Math.round(num(p.anzahl, 1)));
+      const dia = num(p.kappenDurchmesser, 12);
+      const lw = num(p.laschenBreite, 26);
+      const ll = num(p.laschenLaenge, 72);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minW = Math.ceil(dia + 2 * PRACTICE.snapEdgeMarginMm + 6);
+      const minReach = spine > 0 ? spine + dia + PRACTICE.buttonTabMarginMm : 35;
+      const w = lw + PRACTICE.closureAnchorSeamMm;
+      const fits = lw >= minW && ll >= minReach;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: ll,
+        usableWidthMm: lw,
+        usableHeightMm: ll,
+        attachmentZoneXMm: PRACTICE.closureAnchorSeamMm,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: minW + PRACTICE.closureAnchorSeamMm,
+        maxFunctionalWidthMm: 55 + PRACTICE.closureAnchorSeamMm,
+        minFunctionalHeightMm: minReach,
+        maxFunctionalHeightMm: 180,
+        capacity: {
+          current: count,
+          maxAtCurrentSize: 2,
+          absoluteMax: 2,
+          unitKey: 'cap.unit.verschluss',
+          requiredWidthMm: minW + PRACTICE.closureAnchorSeamMm,
+          requiredHeightMm: minReach,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: 3,
+          requiresReinforcement: true,
+          hardwareSummaryKey: count > 1 ? 'hw.snaps2' : 'hw.snap1',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.snapClosure',
+        summaryValues: { anzahl: count, kappe: Math.round(dia), lasche: Math.round(ll) },
+      };
+    }
+
+    case 'M23': {
+      const dia = num(p.magnetDurchmesser, 14);
+      const lw = num(p.laschenBreite, 30);
+      const ll = num(p.laschenLaenge, 74);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minW = Math.ceil(dia + 12);
+      const minReach = spine > 0 ? spine + dia + 14 : 40;
+      const w = lw + PRACTICE.closureAnchorSeamMm;
+      const fits = lw >= minW && ll >= minReach;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: ll,
+        usableWidthMm: lw,
+        usableHeightMm: ll,
+        attachmentZoneXMm: PRACTICE.closureAnchorSeamMm,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: minW + PRACTICE.closureAnchorSeamMm,
+        maxFunctionalWidthMm: 56 + PRACTICE.closureAnchorSeamMm,
+        minFunctionalHeightMm: minReach,
+        maxFunctionalHeightMm: 180,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.verschluss',
+          requiredWidthMm: minW + PRACTICE.closureAnchorSeamMm,
+          requiredHeightMm: minReach,
+          fits,
+        },
+        material: {
+          layerCount: 3,
+          effectiveBulkMm: 4,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.magnet',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.magnetClosure',
+        summaryValues: { magnet: Math.round(dia), lasche: Math.round(ll) },
+      };
+    }
+
+    case 'M24': {
+      const bw = num(p.bandbreite, 20);
+      const ll = num(p.laschenLaenge, 85);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minReach = spine > 0 ? spine + 34 : 45;
+      const w = bw + 12;
+      const fits = bw >= 15 && ll >= minReach;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: ll,
+        usableWidthMm: bw,
+        usableHeightMm: ll,
+        attachmentZoneXMm: 12,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: 27,
+        maxFunctionalWidthMm: 44,
+        minFunctionalHeightMm: minReach,
+        maxFunctionalHeightMm: 200,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.verschluss',
+          requiredWidthMm: 27,
+          requiredHeightMm: minReach,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 5,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.toggleBuckle',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.toggleClosure',
+        summaryValues: { breite: Math.round(bw), lasche: Math.round(ll) },
+      };
+    }
+
+    case 'M25': {
+      const bw = num(p.riemenBreite, 20);
+      const rl = num(p.riemenLaenge, 120);
+      const adj = num(p.verstellweg, 35);
+      const spine = ctx.spineWidthMm ?? 0;
+      const minReach = spine + adj + 35;
+      const w = bw + 12;
+      const h = Math.min(95, Math.max(32, Math.round(rl * 0.55)));
+      const fits = rl >= minReach;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: bw,
+        usableHeightMm: rl,
+        attachmentZoneXMm: 12,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: 26,
+        maxFunctionalWidthMm: 44,
+        minFunctionalHeightMm: 32,
+        maxFunctionalHeightMm: 95,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.verschluss',
+          requiredWidthMm: 26,
+          requiredHeightMm: 32,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 5,
+          requiresReinforcement: true,
+          hardwareSummaryKey: 'hw.buckle',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: true,
+        },
+        summaryKey: 'param.sum.buckleClosure',
+        summaryValues: { breite: Math.round(bw), laenge: Math.round(rl), verstellweg: Math.round(adj) },
+      };
+    }
+
+    case 'M26': {
+      const count = Math.max(1, Math.round(num(p.anzahl, 2)));
+      const bw = num(p.breite, 18);
+      const ll = num(p.laenge, 32);
+      const w = bw + 8;
+      const fits = bw >= 12 && ll >= 20;
+      return {
+        typeId,
+        functionClass: 'closure',
+        outerWidthMm: w,
+        outerHeightMm: ll,
+        usableWidthMm: bw,
+        usableHeightMm: ll,
+        attachmentZoneXMm: 8,
+        attachmentZoneYMm: 6,
+        minFunctionalWidthMm: 20,
+        maxFunctionalWidthMm: 38,
+        minFunctionalHeightMm: 20,
+        maxFunctionalHeightMm: 65,
+        capacity: {
+          current: count,
+          maxAtCurrentSize: 2,
+          absoluteMax: 2,
+          unitKey: 'cap.unit.laschen',
+          requiredWidthMm: 20,
+          requiredHeightMm: 20,
+          fits,
+        },
+        material: {
+          layerCount: 2,
+          effectiveBulkMm: 2,
+          requiresReinforcement: false,
+          hardwareSummaryKey: 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: true,
+          accessClearanceTopMm: 0,
+          detachable: false,
+          hasHardHardware: false,
+        },
+        summaryKey: 'param.sum.zipPull',
+        summaryValues: { anzahl: count, laenge: Math.round(ll) },
+      };
+    }
+
+    case 'M27': {
+      const w = num(p.breite, 140);
+      const h = num(p.hoehe, 90);
+      const rv = str(p.verschlussArt, 'steck') === 'rv';
+      const usableW = Math.max(0, w - (rv ? 2 * PRACTICE.zipEndTabMm : 8));
+      const usableH = Math.max(0, h - (rv ? 18 : 10));
+      const vol = Math.round((usableW * usableH * 8) / 1000);
+      const fits = (!rv || w >= PRACTICE.minZipMm) && w >= 70 && h >= 50;
+      return {
+        typeId,
+        functionClass: 'pocket',
+        outerWidthMm: w,
+        outerHeightMm: h,
+        usableWidthMm: usableW,
+        usableHeightMm: usableH,
+        attachmentZoneXMm: 5,
+        attachmentZoneYMm: 8,
+        minFunctionalWidthMm: rv ? PRACTICE.minZipMm : 70,
+        maxFunctionalWidthMm: 320,
+        minFunctionalHeightMm: 50,
+        maxFunctionalHeightMm: 240,
+        capacity: {
+          current: 1,
+          maxAtCurrentSize: 1,
+          absoluteMax: 1,
+          unitKey: 'cap.unit.fach',
+          requiredWidthMm: rv ? PRACTICE.minZipMm : 70,
+          requiredHeightMm: 50,
+          openingWidthMm: usableW,
+          volumeCm3: vol,
+          fits,
+        },
+        material: {
+          layerCount: bool(p.gefuettert, true) ? 2 : 1,
+          effectiveBulkMm: rv ? 5 : 3,
+          requiresReinforcement: false,
+          hardwareSummaryKey: rv ? 'hw.zipper' : 'hw.none',
+        },
+        compatibility: {
+          foldCrossable: false,
+          accessClearanceTopMm: rv ? 8 : 16,
+          detachable: false,
+          hasHardHardware: rv,
+        },
+        summaryKey: 'param.sum.pocket',
+        summaryValues: { nutzB: usableW, nutzH: usableH, vol },
+      };
+    }
   }
 }
 
@@ -1666,6 +1985,7 @@ export function moduleFunctionClass(typeId: ModuleTypeId): ModuleFunctionClass {
     case 'M14':
     case 'M17':
     case 'M18':
+    case 'M27':
       return 'pocket';
     case 'M09':
     case 'M10':
@@ -1675,6 +1995,11 @@ export function moduleFunctionClass(typeId: ModuleTypeId): ModuleFunctionClass {
     case 'M08':
     case 'M19':
     case 'M20':
+    case 'M22':
+    case 'M23':
+    case 'M24':
+    case 'M25':
+    case 'M26':
       return 'closure';
     case 'M13':
       return 'flap';

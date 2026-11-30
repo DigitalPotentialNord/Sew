@@ -113,7 +113,10 @@ export function Library(): JSX.Element {
                   <ModulePreview typeId={m.id} />
                 </span>
                 <span className="lib-text">
-                  <span className="lib-name">{t(m.nameKey)}</span>
+                  <span className="lib-name">
+                    {t(m.nameKey)}
+                    {def.exterior ? <span className="lib-snap-badge">Snap-on</span> : null}
+                  </span>
                   <span className="lib-sub">{m.summary(params)}</span>
                   <span className="lib-card-add">
                     <Icon name="plus" size={11} />

@@ -18,6 +18,7 @@ export default defineConfig({
       output: {
         manualChunks: (id: string) => {
           if (id.endsWith('/src/core/nesting.ts')) return 'nesting';
+          if (id.endsWith('/src/core/forms.ts') || id.endsWith('/src/core/modules.ts')) return 'catalog';
           if (id.includes('pdf-lib') || id.includes('@pdf-lib') || id.endsWith('/src/core/pdf.ts')) return 'pdf';
           if (
             id.includes('/node_modules/react/') ||
