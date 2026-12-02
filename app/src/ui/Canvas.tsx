@@ -921,17 +921,17 @@ export function Canvas(): JSX.Element {
 
           {dView.zipEdges.map((ze) =>
             ze === 'top' ? (
-              <g key="zip-top" className="form-zip-edge" pointerEvents="none">
+              <g key="zip-top" className="form-zip-edge" data-zip-edge="top" pointerEvents="none">
                 <line x1={6} y1={0} x2={flapW - 6} y2={0} className="zip-line" vectorEffect="non-scaling-stroke" />
                 <line x1={rightOrigin + 6} y1={0} x2={bookW - 6} y2={0} className="zip-line" vectorEffect="non-scaling-stroke" />
               </g>
             ) : ze === 'fore' ? (
-              <g key="zip-fore" className="form-zip-edge" pointerEvents="none">
+              <g key="zip-fore" className="form-zip-edge" data-zip-edge="fore" pointerEvents="none">
                 <line x1={0} y1={6} x2={0} y2={bookH - 6} className="zip-line" vectorEffect="non-scaling-stroke" />
                 <line x1={bookW} y1={6} x2={bookW} y2={bookH - 6} className="zip-line" vectorEffect="non-scaling-stroke" />
               </g>
             ) : ze === 'perimeter' ? (
-              <path key="zip-perim" d={fullPath} fill="none" className="zip-line" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              <path key="zip-perim" data-zip-edge="perimeter" d={fullPath} fill="none" className="zip-line" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             ) : null,
           )}
 
@@ -964,6 +964,14 @@ export function Canvas(): JSX.Element {
           ) : (
             <line x1={flapW} y1={0} x2={flapW} y2={flapH} className="fold-center" vectorEffect="non-scaling-stroke" />
           )}
+
+          {/* RV an der linken Bundkante (Dreiecks-Mäppchen). Liegt auf der Falz und
+              wird deshalb nach dem Bund gezeichnet, damit die Raupe sichtbar bleibt. */}
+          {dView.zipEdges.includes('spine-left') ? (
+            <g className="form-zip-edge" data-zip-edge="spine-left" pointerEvents="none">
+              <line x1={flapW} y1={6} x2={flapW} y2={flapH - 6} className="zip-line" vectorEffect="non-scaling-stroke" />
+            </g>
+          ) : null}
 
           {/* Einladender Hinweis auf leerer Gegenseite (wenn die andere Seite Module trägt) */}
           {leftModCount > 0 && rightModCount === 0 && !activeEval ? (

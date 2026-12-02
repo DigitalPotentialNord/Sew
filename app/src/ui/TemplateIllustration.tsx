@@ -411,12 +411,15 @@ export function TemplateIllustration({
   name,
   variant = 'card',
   showLabels = true,
+  showCaption = true,
 }: {
   readonly templateId: TemplateId;
   /** Anzeigename aus den Vorlagendaten (Single Source of Truth). */
   readonly name: string;
   readonly variant?: 'card' | 'thumb';
   readonly showLabels?: boolean;
+  /** Maßzeile unter der Zeichnung — auf der Landingpage steht sie als Karten-Meta. */
+  readonly showCaption?: boolean;
 }): JSX.Element {
   // construct() ist rein, aber nicht ganz billig; Karten rendern oft
   // (Hover/State), die Vorlage ändert sich dabei nie.
@@ -471,7 +474,7 @@ export function TemplateIllustration({
         />
       </g>
       <OpenView construction={construction} x={openBox.x} y={openBox.y} w={openBox.w} h={openBox.h} />
-      {showLabels ? (
+      {showLabels && showCaption ? (
         <text x={vb.w / 2} y={labelY} textAnchor="middle" fontSize={variant === 'card' ? 9 : 7.5} fill="#7a6f5c">
           {d.closedD > 0
             ? t('landing.illu.caption', { w: d.closedW, h: d.closedH, d: d.closedD })

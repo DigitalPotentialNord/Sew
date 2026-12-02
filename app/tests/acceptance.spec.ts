@@ -11,14 +11,19 @@ import { readFile } from 'node:fs/promises';
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
 
 /** Einstieg: Seit der Landingpage ist die Vorlagengalerie die erste Seite.
- *  Der Helfer wählt dort deterministisch den Schmuck-Organizer und landet
- *  damit direkt in der bestehenden Sandbox (Designfläche). */
+ *  Der Helfer wählt dort deterministisch eine Grundform (Klappmäppchen) und
+ *  lädt anschließend im Projekt-Tab den Schmuck-Organizer, damit die Tests
+ *  unverändert auf dem ausgebauten Schmuck-Organizer arbeiten. */
 async function loadSchmuck(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
+  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.canvas-svg')).toBeVisible();
+  await tab(page, 'Projekt').click();
+  await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
+  await tab(page, 'Designen').click();
+  await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
 }
 
 async function moduleCount(page: Page): Promise<number> {
@@ -26,7 +31,7 @@ async function moduleCount(page: Page): Promise<number> {
 }
 
 test.describe('1 — Start und Vorlage', () => {
-  test('die App lädt, zeigt drei Vorlagen und öffnet den Schmuck-Organizer', async ({ page }) => {
+  test('die App lädt, zeigt zwölf Grundvorlagen und öffnet den Schmuck-Organizer', async ({ page }) => {
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -35,7 +40,9 @@ test.describe('1 — Start und Vorlage', () => {
 
     await page.goto('/');
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
+    // Die Landingpage zeigt alle zwölf Grundvorlagen.
+    await expect(page.locator('.tpl-card')).toHaveCount(12);
+    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
     await tab(page, 'Projekt').click();
 
@@ -55,7 +62,7 @@ test.describe('1 — Start und Vorlage', () => {
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
       await page.goto('/');
       await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-      await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
+      await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
       await expect(page.locator('.topbar')).toBeVisible();
       await tab(page, 'Projekt').click();
       await page.getByRole('button', { name: new RegExp(name) }).first().click();

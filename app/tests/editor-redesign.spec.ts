@@ -16,26 +16,45 @@ async function moduleCount(page: Page): Promise<number> {
 }
 
 test.describe('Starter-Erfahrung', () => {
-  test('Landingpage zeigt alle Vorlagen; Schmuck-Organizer öffnet die Designfläche', async ({ page }) => {
+  test('Landingpage zeigt alle zwölf Grundvorlagen; Schmuck-Organizer öffnet die Designfläche', async ({ page }) => {
     await page.goto('/');
     const landing = page.locator('[data-testid="landing-page"]');
     await expect(landing).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
-    await expect(page.locator('.tpl-card')).toHaveCount(3);
+    await expect(page.locator('.tpl-card')).toHaveCount(12);
 
     // Jede Vorlage hat eine eigene Illustration mit geschlossenem und
     // geöffnetem Zustand — nicht nur ein austauschbares Symbol.
-    for (const id of ['schmuck', 'makeup', 'strick']) {
+    for (const id of [
+      'book',
+      'rect-zip',
+      'flat-pouch',
+      'box-pouch',
+      'round',
+      'triangle',
+      'fold-multi',
+      'roll-up',
+      'zip-around',
+      'flap-snap',
+      'cosmetic',
+      'compartment',
+    ]) {
       const card = page.locator(`.tpl-card[data-template-id="${id}"]`);
-      await expect(card.locator('[data-view="closed"]')).toHaveCount(1);
-      await expect(card.locator('[data-view="open"]')).toHaveCount(1);
+      await expect(card, id).toBeVisible();
+      await expect(card.locator('[data-view="closed"]'), id).toHaveCount(1);
+      await expect(card.locator('[data-view="open"]'), id).toHaveCount(1);
     }
 
-    await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
+    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
     await expect(page.locator('.canvas-svg')).toBeVisible();
-    await expect(page.locator('.design-title-pill')).toContainText(/Mäppchen/i);
-    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
     await expect(page).toHaveURL(/#\/sandbox$/);
+    await expect(page.locator('.design-title-pill')).toContainText(/Mäppchen/i);
+
+    // Der Schmuck-Organizer (Projektvorlage) bleibt im Projekt-Tab verfügbar.
+    await tab(page, 'Projekt').click();
+    await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
+    await tab(page, 'Designen').click();
+    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
   });
 
   test('Direkter Sandbox-Aufruf bleibt möglich und „Vorlagen“ führt zurück', async ({ page }) => {
@@ -54,8 +73,11 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
   async function openSchmuck(page: Page): Promise<void> {
     await page.goto('/');
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
+    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
+    await tab(page, 'Projekt').click();
+    await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
+    await tab(page, 'Designen').click();
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
   }
 
