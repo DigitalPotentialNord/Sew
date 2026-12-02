@@ -10,24 +10,14 @@ import { readFile } from 'node:fs/promises';
 
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
 
-/** Beim Erstbesuch (kein gespeichertes Projekt) öffnet sich die Starter-Begrüßung.
- *  Sie überlagert den Editor — hier übersprungen, damit der Test deterministisch
- *  im Editor landet (mit der schmuck-Vorlage als Hintergrund). */
-async function dismissStarterIfPresent(page: Page): Promise<void> {
-  const start = page.locator('.start-overlay');
-  if (await start.count() > 0) {
-    await start.getByRole('button', { name: /Editor öffnen/ }).first().click();
-    await expect(start).toHaveCount(0);
-  }
-}
-
+/** Einstieg: Seit der Landingpage ist die Vorlagengalerie die erste Seite.
+ *  Der Helfer wählt dort deterministisch den Schmuck-Organizer und landet
+ *  damit direkt in der bestehenden Sandbox (Designfläche). */
 async function loadSchmuck(page: Page): Promise<void> {
   await page.goto('/');
+  await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+  await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
   await expect(page.locator('.topbar')).toBeVisible();
-  await dismissStarterIfPresent(page);
-  await tab(page, 'Projekt').click();
-  await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
-  await tab(page, 'Designen').click();
   await expect(page.locator('.canvas-svg')).toBeVisible();
 }
 
@@ -44,8 +34,9 @@ test.describe('1 — Start und Vorlage', () => {
     page.on('pageerror', (e) => errors.push(e.message));
 
     await page.goto('/');
+    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+    await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
-    await dismissStarterIfPresent(page);
     await tab(page, 'Projekt').click();
 
     const cards = page.locator('.template-card');
@@ -63,8 +54,9 @@ test.describe('1 — Start und Vorlage', () => {
   test('jede Vorlage rendert ohne Fehler-Findings', async ({ page }) => {
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
       await page.goto('/');
+      await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+      await page.locator('.tpl-card[data-template-id="schmuck"] .tpl-card-action').click();
       await expect(page.locator('.topbar')).toBeVisible();
-      await dismissStarterIfPresent(page);
       await tab(page, 'Projekt').click();
       await page.getByRole('button', { name: new RegExp(name) }).first().click();
       // Die Statusleiste nennt die Fehlerzahl; Vorlagen müssen 0 haben.

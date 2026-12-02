@@ -23,6 +23,8 @@ import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
 import { findingKey } from '../core/fixes';
 import { StartScreen } from './StartScreen';
+import { LandingPage } from './LandingPage';
+import { navigate, useRoute } from './navigation';
 import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
@@ -54,6 +56,7 @@ const ProjectView = preloaded<Record<string, never>>(() => import('./ProjectView
 type View = 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
 
 export function App(): JSX.Element {
+  const route = useRoute();
   const view = useStore((s) => s.session.view);
   const setView = useStore((s) => s.setView);
   const c = useStore((s) => s.construction);
@@ -81,6 +84,10 @@ export function App(): JSX.Element {
       const state = useStore.getState();
       const target = e.target as HTMLElement | null;
       const mod = e.metaKey || e.ctrlKey;
+
+      // Auf der Landingpage gelten keine Editor-Kürzel (kein unsichtbares
+      // Löschen/Drehen/Wechseln hinter der Galerie).
+      if (route === 'landing') return;
 
       // Offene Modale / Dialoge fangen Tastaturkürzel ab — nur Escape schließt sie,
       // damit dahinter keine Module gelöscht, gedreht oder Tabs gewechselt werden.
@@ -140,7 +147,15 @@ export function App(): JSX.Element {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, remove, duplicate, save, selectAll, selection, setView, setHelpOpen, view]);
+  }, [undo, redo, remove, duplicate, save, selectAll, selection, setView, setHelpOpen, view, route]);
+
+  if (route === 'landing') {
+    return (
+      <ErrorBoundary>
+        <LandingPage />
+      </ErrorBoundary>
+    );
+  }
 
   return (
     <ErrorBoundary>
@@ -221,11 +236,15 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
       </div>
       <div className="topbar-spacer" />
       <div className="topbar-group mobile-only">
+        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')} ariaLabel={t('landing.backHint')} />
         <Button icon="menu" onClick={() => { setPropsOpen(false); setWarnOpen(false); setLibOpen(!libOpen); }} title={t('mobile.lib')} active={libOpen} />
         <Button icon="sliders" onClick={() => { setLibOpen(false); setWarnOpen(false); setPropsOpen(!propsOpen); }} title={t('mobile.panel')} active={propsOpen} />
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => { setLibOpen(false); setPropsOpen(false); setWarnOpen(!warnOpen); }} active={warnOpen} title={t('warn.title')} />
       </div>
       <div className="topbar-group desktop-only">
+        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')}>
+          {t('landing.back')}
+        </Button>
         <Button icon="sparkle" onClick={() => setStartOpen(true)} title={t('top.wizardHint')}>
           {t('top.wizard')}
         </Button>

@@ -1,7 +1,7 @@
 /** Projektverwaltung: neu, Vorlagen, speichern, öffnen, duplizieren, import, export. */
 import { useEffect, useRef, useState } from 'react';
 import { FORMS } from '../core/forms';
-import { TEMPLATES } from '../core/project';
+import { TEMPLATES, type TemplateId } from '../core/project';
 import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
@@ -10,6 +10,7 @@ import { downloadText, fileName, timestampForFile } from '../core/export';
 import { Button, NumberField, Panel, Segmented } from './parts/primitives';
 import { BaseFormFields } from './Properties';
 import { Icon } from './icons';
+import { TemplateIllustration } from './TemplateIllustration';
 
 function loadNotes(projectId: string): string {
   try {
@@ -116,7 +117,7 @@ export function ProjectView(): JSX.Element {
               return (
                 <button key={tpl.id} className="template-card" onClick={() => loadTemplate(tpl.id)}>
                   <div className="template-thumb">
-                    <TemplateThumb project={p} />
+                    <TemplateThumb project={p} templateId={tpl.id} name={t(tpl.nameKey)} />
                   </div>
                   <h4>{t(tpl.nameKey)}</h4>
                   <p>{t(tpl.descKey)}</p>
@@ -350,51 +351,38 @@ export function ProjectView(): JSX.Element {
   );
 }
 
+/**
+ * Kompakte Vorlagen-Miniatur für den Projekt-Tab.
+ *
+ * Die Zeichnung selbst kommt aus der geteilten `TemplateIllustration` (eine
+ * Quelle für Landingpage und Projekt-Tab). Diese Hülle hält die Seiten-Metadaten
+ * fest: welche Module links/rechts liegen und das aufgeschlagene Gesamtmaß
+ * (2 × Innenfläche + Bund) — dieselbe Prüfung wie zuvor.
+ */
 function TemplateThumb({
   project,
+  templateId,
+  name,
 }: {
-  project: { base: { widthMm: number; heightMm: number; spineWidthMm: number }; modules: readonly { typeId: string; side?: string }[] };
+  project: { base: { widthMm: number; heightMm: number; spineWidthMm: number }; modules: readonly { side?: string }[] };
+  templateId: TemplateId;
+  name: string;
 }): JSX.Element {
   const halfW = project.base.widthMm;
   const spine = project.base.spineWidthMm || 0;
-  const w = 2 * halfW + spine;
-  const h = project.base.heightMm;
-  const s = Math.min(228 / w, 60 / h);
-  // Module je Innenfläche — die Miniatur zeichnet beide Hälften ehrlich
-  // (ein Modul mit side 'right' liegt rechts vom Bund, nicht links).
-  const perSide = (side: 'left' | 'right'): readonly { typeId: string; side?: string }[] =>
+  const w = halfW + spine + halfW;
+  const perSide = (side: 'left' | 'right'): readonly { side?: string }[] =>
     project.modules.filter((m) => (m.side ?? 'left') === side);
-  const leftMods = perSide('left').slice(0, 6);
-  const rightMods = perSide('right').slice(0, 6);
-  const rowsOf = (n: number): number => Math.min(3, Math.max(1, Math.ceil(n / 3)));
-  const cellW = (halfW - 16) / 3;
-  const cell = (side: 'left' | 'right', i: number, rows: number): JSX.Element => {
-    const col = i % 3;
-    const row = Math.floor(i / 3);
-    const cellH = (h - 12) / rows - 4;
-    const x0 = side === 'right' ? halfW + spine : 0;
-    return (
-      <rect
-        key={`${side}-${i}`}
-        x={x0 + 8 + col * (cellW + 2)}
-        y={6 + row * (cellH + 4)}
-        width={cellW}
-        height={Math.max(4, cellH)}
-        rx={2}
-        fill="var(--surface-3)"
-        stroke="var(--line-strong)"
-        strokeWidth={0.8}
-      />
-    );
-  };
+  const leftMods = perSide('left');
+  const rightMods = perSide('right');
   return (
-    <svg width={w * s} height={h * s} viewBox={`0 0 ${w} ${h}`} style={{ margin: '4px auto', display: 'block', maxWidth: '100%' }} aria-hidden="true">
-      <rect x={0} y={0} width={w} height={h} rx={8} fill="#fff" stroke="var(--ink-3)" strokeWidth={1.2} />
-      {spine > 0 ? <rect x={halfW} y={1} width={spine} height={h - 2} fill="var(--surface-3)" /> : null}
-      <line x1={halfW} y1={2} x2={halfW} y2={h - 2} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="3 2" />
-      <line x1={halfW + spine} y1={2} x2={halfW + spine} y2={h - 2} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="3 2" />
-      {leftMods.map((_m, i) => cell('left', i, rowsOf(leftMods.length)))}
-      {rightMods.map((_m, i) => cell('right', i, rowsOf(rightMods.length)))}
-    </svg>
+    <div
+      data-open-size={`${w}×${project.base.heightMm}`}
+      data-modules-left={leftMods.length}
+      data-modules-right={rightMods.length}
+      title={`${leftMods.length} links / ${rightMods.length} rechts`}
+    >
+      <TemplateIllustration templateId={templateId} name={name} variant="thumb" showLabels={false} />
+    </div>
   );
 }
