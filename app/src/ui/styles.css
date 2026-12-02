@@ -2654,6 +2654,8 @@ table.data tbody tr:hover { background: var(--surface-2); }
   .landing-projects { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .landing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
   .tpl-card { padding: var(--s2); gap: 4px; }
+  /* Genug Raum für die Illustration auch bei vollständig sichtbarer Beschreibung. */
+  .tpl-card-illu { min-height: 90px; display: flex; align-items: center; }
   /* Zwei Karten pro Reihe bleiben nur lesbar, wenn der Vorlagenname nicht
      kleiner wird als auf dem Desktop (Design-Token --fs-lg). */
   .tpl-card-name { font-size: var(--fs-lg); }

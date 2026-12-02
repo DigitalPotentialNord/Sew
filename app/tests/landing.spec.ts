@@ -261,6 +261,9 @@ test.describe('Landingpage', () => {
             // echte Überläufe/Clippings bleiben weiterhin ein Fehler.
             return s.width < 1 || s.height < 1 || s.right > r.right + 2 || s.bottom > r.bottom + 2;
           }).length,
+          truncatedDescriptions: Array.from(document.querySelectorAll('.tpl-card-desc')).filter(
+            (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+          ).length,
           actionTooSmall: Array.from(document.querySelectorAll('.tpl-card-action')).filter((el) => {
             const r = el.getBoundingClientRect();
             return r.height < 28 || r.width < 28;
@@ -274,6 +277,7 @@ test.describe('Landingpage', () => {
       expect(metrics.docOverflow, `${vp.label} docOverflow`).toBeLessThanOrEqual(1);
       expect(metrics.cardRightOverflow, `${vp.label} cardRightOverflow`).toBe(0);
       expect(metrics.illuClipped, `${vp.label} illuClipped`).toBe(0);
+      expect(metrics.truncatedDescriptions, `${vp.label} truncatedDescriptions`).toBe(0);
       expect(metrics.actionTooSmall, `${vp.label} actionTooSmall`).toBe(0);
       expect(metrics.actionClipped, `${vp.label} actionClipped`).toBe(0);
       await expect(page.locator('.tpl-card')).toHaveCount(12);
