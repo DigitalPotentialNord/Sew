@@ -380,7 +380,7 @@ function TemplateThumb({
       data-open-size={`${w}×${project.base.heightMm}`}
       data-modules-left={leftMods.length}
       data-modules-right={rightMods.length}
-      title={`${leftMods.length} / ${rightMods.length}`}
+      title={`${leftMods.length} links / ${rightMods.length} rechts`}
     >
       <TemplateIllustration templateId={templateId} name={name} variant="thumb" showLabels={false} />
     </div>

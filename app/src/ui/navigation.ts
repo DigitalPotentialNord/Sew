@@ -16,7 +16,7 @@
  * und kollidiert nicht mit dem in der Architektur vorgesehenen URL-Fragment
  * für geteilte Projektzustände (`docs/engineering/system-architecture.md` §L5).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export type AppRoute = 'landing' | 'sandbox';
 
@@ -74,13 +74,4 @@ export function useRoute(): AppRoute {
 /** Rein funktionaler Helfer für Tests: bekannte Sandbox-Ziele. */
 export function isSandboxRoute(hash: string): boolean {
   return parseRoute(hash) === 'sandbox';
-}
-
-export function useLandingNavigation(): {
-  readonly goToSandbox: () => void;
-  readonly goToLanding: () => void;
-} {
-  const goToSandbox = useCallback(() => navigate('sandbox'), []);
-  const goToLanding = useCallback(() => navigate('landing'), []);
-  return { goToSandbox, goToLanding };
 }

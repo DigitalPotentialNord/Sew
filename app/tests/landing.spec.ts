@@ -151,7 +151,9 @@ test.describe('Landingpage', () => {
             const svg = el.querySelector('svg');
             if (!svg) return true;
             const s = svg.getBoundingClientRect();
-            return s.width < 1 || s.height < 1 || s.right > r.right + 1 || s.bottom > r.bottom + 1;
+            // 2px Toleranz gegen Subpixel-Rundung der SVG-Skalierung;
+            // echte Überläufe/Clippings bleiben weiterhin ein Fehler.
+            return s.width < 1 || s.height < 1 || s.right > r.right + 2 || s.bottom > r.bottom + 2;
           }).length,
           actionTooSmall: Array.from(document.querySelectorAll('.tpl-card-action')).filter((el) => {
             const r = el.getBoundingClientRect();

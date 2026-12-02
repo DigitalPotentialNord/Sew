@@ -10,6 +10,7 @@
  * eine zweite Sandbox.
  */
 import { useCallback, useEffect, useRef, type MouseEvent } from 'react';
+import { designView, normalizeBase } from '../core/forms';
 import { TEMPLATES, buildTemplate, type TemplateId } from '../core/project';
 import { t } from '../i18n/de';
 import { useStore } from '../state/store';
@@ -23,6 +24,9 @@ export function LandingPage(): JSX.Element {
   const pendingDiscard = useStore((s) => s.pendingDiscard);
   const confirmPendingDiscard = useStore((s) => s.confirmPendingDiscard);
   const cancelPendingDiscard = useStore((s) => s.cancelPendingDiscard);
+  // Nur eine aus DIESER Galerie ausgelöste Vorlagenwahl gehört zur Landingpage.
+  // Andere Rückfragen (Import/Projekt laden/zurücksetzen) gehören zur Sandbox.
+  const templatePending = pendingDiscard?.kind === 'template' ? pendingDiscard : null;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Beim Betreten der Landingpage ist der Titel der sinnvolle Fokus-Anker
@@ -33,7 +37,7 @@ export function LandingPage(): JSX.Element {
 
   // Escape bricht eine offene Verwerfen-Rückfrage ab — wie in der Sandbox.
   useEffect(() => {
-    if (!pendingDiscard) return;
+    if (!templatePending) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -42,7 +46,12 @@ export function LandingPage(): JSX.Element {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pendingDiscard, cancelPendingDiscard]);
+  }, [templatePending, cancelPendingDiscard]);
+
+  // Eine offene Verwerfen-Rückfrage ist flüchtig: Verlässt man die Galerie
+  // (z. B. über „Direkt zur Sandbox“), wird sie abgebrochen statt später
+  // unerwartet im Editor wieder aufzutauchen.
+  useEffect(() => () => cancelPendingDiscard(), [cancelPendingDiscard]);
 
   const choose = useCallback(
     (id: TemplateId): void => {
@@ -96,6 +105,7 @@ export function LandingPage(): JSX.Element {
           <ul className="landing-grid">
             {TEMPLATES.map((tpl) => {
               const p = buildTemplate(tpl.id);
+              const d = designView(normalizeBase(p.base));
               const name = t(tpl.nameKey);
               const desc = t(tpl.descKey);
               return (
@@ -117,13 +127,13 @@ export function LandingPage(): JSX.Element {
                       <span>{t('tpl.modules', { n: p.modules.length })}</span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {p.base.widthMm} × {p.base.heightMm} mm
+                        {d.closedW} × {d.closedH} mm
                       </span>
                     </p>
                     <button
                       type="button"
                       className="tpl-card-action"
-                      aria-label={t('landing.useTemplate', { name })}
+                      aria-label={`${t('landing.use')} – ${name}`}
                       onClick={() => choose(tpl.id)}
                     >
                       <span>{t('landing.use')}</span>
@@ -139,7 +149,7 @@ export function LandingPage(): JSX.Element {
         <p className="landing-foot">{t('landing.foot')}</p>
       </main>
 
-      {pendingDiscard ? (
+      {templatePending ? (
         <div className="landing-discard" role="alertdialog" aria-modal="false" aria-label={t('proj.discardUnsaved')}>
           <span className="discard-icon" aria-hidden="true">
             <Icon name="alert" size={15} />

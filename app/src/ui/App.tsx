@@ -236,6 +236,7 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
       </div>
       <div className="topbar-spacer" />
       <div className="topbar-group mobile-only">
+        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')} ariaLabel={t('landing.backHint')} />
         <Button icon="menu" onClick={() => { setPropsOpen(false); setWarnOpen(false); setLibOpen(!libOpen); }} title={t('mobile.lib')} active={libOpen} />
         <Button icon="sliders" onClick={() => { setLibOpen(false); setWarnOpen(false); setPropsOpen(!propsOpen); }} title={t('mobile.panel')} active={propsOpen} />
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => { setLibOpen(false); setPropsOpen(false); setWarnOpen(!warnOpen); }} active={warnOpen} title={t('warn.title')} />

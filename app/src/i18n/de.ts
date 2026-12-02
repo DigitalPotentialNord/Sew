@@ -648,12 +648,12 @@ export const de = {
   'landing.subtitle': 'Wähle eine Grundform. In der Sandbox gestaltest du sie anschließend individuell — mit Modulen, Maßen und Materialien.',
   'landing.galleryLabel': 'Verfügbare Nähvorlagen',
   'landing.use': 'Vorlage verwenden',
-  'landing.useTemplate': '{name} verwenden und in der Sandbox gestalten',
   'landing.openEditor': 'Direkt zur Sandbox',
   'landing.foot': 'Alle Vorlagen sind geprüfte Ausgangspunkte — du kannst jede Grundform und jedes Modul später anpassen.',
   'landing.illu.closed': 'Geschlossen',
   'landing.illu.open': 'Geöffnet',
   'landing.illu.caption': '{w} × {h} mm · geschlossen',
+  'landing.illu.captionFlat': '{w} × {h} mm · flach',
   'landing.illu.label': 'Vorlage {name}: geschlossene und geöffnete Form',
 
   // ── Toast / Feedback ───────────────────────────────────────────────────────

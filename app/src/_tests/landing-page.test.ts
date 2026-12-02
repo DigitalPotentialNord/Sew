@@ -99,7 +99,7 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
       'landing.subtitle',
       'landing.galleryLabel',
       'landing.use',
-      'landing.useTemplate',
+      'landing.illu.captionFlat',
       'landing.openEditor',
       'landing.back',
       'landing.backHint',

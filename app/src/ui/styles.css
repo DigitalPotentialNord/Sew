@@ -2516,7 +2516,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .landing-intro { max-width: 620px; margin: 0 auto; text-align: center; padding: var(--s4) 0 var(--s6); }
 .landing-eyebrow {
   margin: 0 0 var(--s2); font-size: var(--fs-xs); font-weight: 600;
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--terracotta);
+  letter-spacing: 0.14em; text-transform: uppercase; color: #9a5a43;
 }
 .landing-title {
   font-size: clamp(26px, 4.2vw, 38px); letter-spacing: -0.035em; line-height: 1.12;

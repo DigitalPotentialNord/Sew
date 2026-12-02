@@ -15,11 +15,11 @@
  * Die Grafik ist reines SVG, ohne externe Assets; Farben kommen aus den
  * Design-Tokens und bleiben damit konsistent zum übrigen Atelier-Stil.
  */
-import type { JSX } from 'react';
+import { useMemo, type JSX } from 'react';
 import { construct, type Construction, type PlacedModule } from '../core/construction';
 import { designView, normalizeBase, type DesignView } from '../core/forms';
 import { buildTemplate, type TemplateId } from '../core/project';
-import type { Prim } from '../core/types';
+import type { ModuleTypeId, Prim } from '../core/types';
 import { t } from '../i18n/de';
 
 const INK = '#6f6555';
@@ -141,7 +141,7 @@ function ClosedSilhouette({
   readonly w: number;
   readonly h: number;
   /** Tatsächliche Außen-/Verschlussmodule der Vorlage (keine erfundenen Details). */
-  readonly closureTypeIds: readonly string[];
+  readonly closureTypeIds: readonly ModuleTypeId[];
 }): JSX.Element {
   const radius = Math.min(w, h) * 0.07;
   const spineW = Math.max(4, Math.min(w * 0.18, (d.closedD / Math.max(1, d.closedW)) * w));
@@ -170,8 +170,10 @@ function ClosedSilhouette({
       // tatsächlich als Modul enthält (M07 Band, M08 Knopf, M13 Klappe).
       const frontX = x + spineW;
       const frontW = Math.max(1, w - spineW);
-      const hasStrap = closureTypeIds.includes('M07');
-      const hasButton = closureTypeIds.includes('M08');
+      // M07 Bandlasche, M19 Bindeband, M24/M25 Bandverschlüsse; M08 Knopf;
+      // M13 Klappe; M03/M17/M26 Reißverschluss. Nur echte Module zeichnen.
+      const hasStrap = closureTypeIds.some((id) => id === 'M07' || id === 'M19' || id === 'M24' || id === 'M25');
+      const hasButton = closureTypeIds.some((id) => id === 'M08' || id === 'M22' || id === 'M23');
       const hasFlap = closureTypeIds.includes('M13');
       return (
         <g>
@@ -416,9 +418,12 @@ export function TemplateIllustration({
   readonly variant?: 'card' | 'thumb';
   readonly showLabels?: boolean;
 }): JSX.Element {
-  const project = buildTemplate(templateId);
-  const construction = construct(project);
-  const d = designView(normalizeBase(project.base));
+  // construct() ist rein, aber nicht ganz billig; Karten rendern oft
+  // (Hover/State), die Vorlage ändert sich dabei nie.
+  const { construction, d } = useMemo(() => {
+    const project = buildTemplate(templateId);
+    return { construction: construct(project), d: designView(normalizeBase(project.base)) };
+  }, [templateId]);
   const vb = variant === 'card' ? { w: 340, h: 188 } : { w: 240, h: 118 };
   const closedBox = variant === 'card' ? { x: 12, y: 30, w: 112, h: 132 } : { x: 8, y: 24, w: 86, h: 84 };
   const openBox = variant === 'card' ? { x: 150, y: 12, w: 178, h: 164 } : { x: 110, y: 8, w: 122, h: 102 };
@@ -447,10 +452,10 @@ export function TemplateIllustration({
       <rect x={0.5} y={0.5} width={vb.w - 1} height={vb.h - 1} rx={variant === 'card' ? 10 : 6} fill="#f8f1e3" />
       {showLabels ? (
         <>
-          <text x={closedBox.x + closedBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#8a7d67" fontWeight={600} letterSpacing="0.06em">
+          <text x={closedBox.x + closedBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#6f6555" fontWeight={600} letterSpacing="0.06em">
             {t('landing.illu.closed').toUpperCase()}
           </text>
-          <text x={openBox.x + openBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#8a7d67" fontWeight={600} letterSpacing="0.06em">
+          <text x={openBox.x + openBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#6f6555" fontWeight={600} letterSpacing="0.06em">
             {t('landing.illu.open').toUpperCase()}
           </text>
         </>
@@ -467,8 +472,10 @@ export function TemplateIllustration({
       </g>
       <OpenView construction={construction} x={openBox.x} y={openBox.y} w={openBox.w} h={openBox.h} />
       {showLabels ? (
-        <text x={vb.w / 2} y={labelY} textAnchor="middle" fontSize={variant === 'card' ? 9 : 7.5} fill="#a2937b">
-          {t('landing.illu.caption', { w: d.closedW, h: d.closedH })}
+        <text x={vb.w / 2} y={labelY} textAnchor="middle" fontSize={variant === 'card' ? 9 : 7.5} fill="#7a6f5c">
+          {d.closedD > 0
+            ? t('landing.illu.caption', { w: d.closedW, h: d.closedH, d: d.closedD })
+            : t('landing.illu.captionFlat', { w: d.closedW, h: d.closedH })}
         </text>
       ) : null}
     </svg>
