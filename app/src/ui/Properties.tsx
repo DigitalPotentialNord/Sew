@@ -639,8 +639,11 @@ export function fixLabel(finding: Finding): string {
       return t('fix.relocateModule');
     case 'moveModuleFree':
       return t('fix.moveModuleFree', { xMm: Math.round(fix.xMm), yMm: Math.round(fix.yMm) });
-    case 'setParam':
-      return t('fix.setParam', { key: t(paramLabelKey(fix.key)), value: String(fix.value) });
+    case 'setParam': {
+      const key = paramLabelKey(fix.key);
+      const label = t(key);
+      return t('fix.setParam', { key: label === key ? t('fix.parameter') : label, value: String(fix.value) });
+    }
     case 'removeModule':
       return t('fix.removeModule');
     case 'addModule':

@@ -984,11 +984,12 @@ const M07: ModuleDef = {
         certainty: 'exact',
         basisKey: 'basis.klett',
         basisValues: { anzahl },
+        totalLengthMm: anzahl * 2 * num(p, 'ueberlappung', 40),
       },
     ];
   },
   operations: (p, _ctx, id) => [
-    { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.make-strap', values: { anzahl: Math.round(num(p, 'anzahl', 1)) } },
+    { kind: 'press', moduleId: id, dependsOn: [], titleKey: Math.round(num(p, 'anzahl', 1)) === 1 ? 'op.make-strap-one' : 'op.make-strap', values: { anzahl: Math.round(num(p, 'anzahl', 1)) } },
     { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-strap', values: { ueberlappung: Math.round(num(p, 'ueberlappung', 40)) } },
   ],
   validate: (p, ctx, id) => {
@@ -1999,7 +2000,7 @@ const M15: ModuleDef = {
     const nz = ctx.seamAllowanceMm;
     return [base(nz, 'massband-fach', 'piece.massband-fach', num(p, 'breite', 60) + 2 * nz, num(p, 'hoehe', 40) + 2 * nz, 'fabric', { noteKey: 'note.massband' })];
   },
-  operations: (_p, _ctx, id) => [{ kind: 'baste', moduleId: id, dependsOn: [], titleKey: 'op.baste-pocket', values: { hoehe: 40 } }],
+  operations: (p, _ctx, id) => [{ kind: 'baste', moduleId: id, dependsOn: [], titleKey: 'op.baste-pocket', values: { hoehe: Math.round(num(p, 'hoehe', 40)) } }],
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     if (num(p, 'breite', 60) > ctx.channelFreeMm) {
@@ -2704,9 +2705,11 @@ const M21: ModuleDef = {
             labelKey: 'mat.klett',
             amount: 2,
             unit: 'stk',
-            certainty: 'exact',
+            certainty: 'estimated',
             basisKey: 'basis.klett',
             basisValues: { anzahl: 1 },
+            // Geschätzte quadratische Klettstücke passend zur 25-mm-Bandbreite.
+            totalLengthMm: 2 * 25,
           },
         ]
       : [

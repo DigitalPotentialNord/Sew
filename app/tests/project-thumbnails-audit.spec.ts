@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test';
+
+test('Projektvorlagen sind vollständig sichtbar und die Ansicht scrollt nur einmal', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+  await page.getByRole('tab', { name: /Projekt/ }).click();
+  const cards = page.locator('.template-thumb').filter({ has: page.locator('svg.tpl-illu') });
+  await expect(cards).toHaveCount(3);
+  for (const card of await cards.all()) {
+    const box = await card.boundingBox(), svg = await card.locator('svg.tpl-illu').boundingBox();
+    expect(svg!.y).toBeGreaterThanOrEqual(box!.y - 0.1);
+    expect(svg!.y + svg!.height).toBeLessThanOrEqual(box!.y + box!.height + 0.1);
+  }
+  const scrolls = await page.locator('.workspace.full *').evaluateAll((els) => els.filter((el) => {
+    const css = getComputedStyle(el);
+    return ['auto', 'scroll'].includes(css.overflowY) && el.scrollHeight > el.clientHeight + 1;
+  }).map((el) => el.className));
+  expect(scrolls).toEqual(['view-scroll']);
+});

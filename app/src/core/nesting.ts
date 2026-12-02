@@ -2359,12 +2359,6 @@ function computeFoldSegment(
   }
 }
 
-function truncateLabel(text: string, maxChars: number): string {
-  if (maxChars <= 3) return text.slice(0, Math.max(1, maxChars));
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
-}
-
 function computeSafePieceLabel(
   placed: PlacedFabricPiece,
   badgeNumber: number,
@@ -2395,8 +2389,8 @@ function computeSafePieceLabel(
       orientation,
       centerX,
       centerY,
-      primaryText: truncateLabel(fullName, maxChars),
-      secondaryText: spanAcross >= fontSizeMm * 2.35 ? truncateLabel(fullDims, maxDimChars) : null,
+      primaryText: fullName.length <= maxChars ? fullName : String(badgeNumber),
+      secondaryText: spanAcross >= fontSizeMm * 2.35 && fullDims.length <= maxDimChars ? fullDims : null,
       fontSizeMm: round2(fontSizeMm),
       secondaryFontSizeMm: round2(secondaryFontSizeMm),
       badgeNumber,
@@ -2411,7 +2405,7 @@ function computeSafePieceLabel(
       orientation,
       centerX,
       centerY,
-      primaryText: truncateLabel(`${badgeNumber}. ${title}`, maxChars),
+      primaryText: `${badgeNumber}. ${title}`.length <= maxChars ? `${badgeNumber}. ${title}` : String(badgeNumber),
       secondaryText: null,
       fontSizeMm: round2(fontSizeMm),
       secondaryFontSizeMm: round2(fontSizeMm * 0.85),

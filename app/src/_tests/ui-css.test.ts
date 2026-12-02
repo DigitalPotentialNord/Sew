@@ -24,6 +24,69 @@ const ruleBody = (selector: string): string => {
   return css.slice(idx, end);
 };
 
+describe('Issue #38: Sheets bleiben im Viewport', () => {
+  it('begrenzt das Sheet und hält breite Inhalte im scrollbaren Body', () => {
+    expect(ruleBody('.sheet')).toContain('max-width: 100vw');
+    expect(ruleBody('.sheet')).toContain('width: 100%');
+    expect(ruleBody('.sheet-body')).toContain('overflow: auto');
+    expect(ruleBody('.sheet-head .btn')).toContain('flex: none');
+  });
+});
+
+describe('Issue #39: mobile Navigation und Tabellen', () => {
+  it('begrenzt Tabellen und erlaubt den Bestätigungsaktionen umzubrechen', () => {
+    expect(ruleBody('.table-scroll')).toContain('max-width: 100%');
+    expect(ruleBody('.table-scroll')).toContain('overflow-x: auto');
+    expect(ruleBody('.project-delete-confirm')).toContain('flex-wrap: wrap');
+    expect(css).toContain('.topbar .project-name { min-width: 0');
+  });
+});
+
+describe('Issue #40: Canvas-Werkzeuge', () => {
+  it('lässt Werkzeuge innerhalb der verfügbaren Breite umbrechen', () => {
+    expect(ruleBody('.canvas-tools')).toContain('flex-wrap: wrap');
+    expect(ruleBody('.canvas-tools')).toContain('max-width: calc(100% - 20px)');
+    expect(ruleBody('.canvas-tools')).not.toContain('overflow-x: auto');
+  });
+});
+
+describe('Issue #41: Eigenschaften-Sheet', () => {
+  it('zeigt das Sheet nur mobil und löscht beim Schließen nicht die Auswahl', () => {
+    expect(APP).toContain('isMobile && propsOpen');
+    expect(APP).toContain("<Sheet title={t('mobile.panel')} onClose={() => setPropsOpen(false)}>");
+    expect(APP).not.toContain('setPropsOpen(false); select([])');
+  });
+});
+
+describe('Issue #43: Toasts', () => {
+  it('platziert Toasts oberhalb der Werkzeuge und hinter Sheets', () => {
+    const body = ruleBody('.toasts');
+    expect(body).toContain('top:');
+    expect(body).toContain('pointer-events: none');
+    expect(body).toContain('z-index: 39');
+  });
+});
+
+describe('Issue #42: Warnungen in allen Ansichten', () => {
+  it('rendert das Warnungs-Sheet außerhalb des Editor-Arbeitsbereichs', () => {
+    expect(APP.indexOf("{warnOpen ? <Sheet title={t('warn.title')}" )).toBeLessThan(APP.indexOf('function EditorWorkspace'));
+  });
+});
+
+describe('Issue #51: Canvas-Beschriftung', () => {
+  it('setzt Zeilenbeschriftungen außerhalb der Maßlinie und lässt Pills umbrechen', () => {
+    expect(CANVAS).toContain('x={-30 - 8 / session.zoom}');
+    expect(css).toContain('.design-chrome { flex-wrap: wrap;');
+  });
+});
+
+describe('Issue #50: Projekt-Miniaturen', () => {
+  it('passt den SVG-Container in beide Dimensionen ein', () => {
+    expect(css).toContain('.template-thumb > div { width: 100%; height: 100%');
+    expect(css).toContain('object-fit: contain');
+  });
+});
+
 describe('Issue #21: Modulkarten-Text sichtbar', () => {
   it('.lib-text belegt keine eingeschlossene Höhe (kein flex: 1 1 0)', () => {
     const body = ruleBody('.lib-text');

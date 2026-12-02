@@ -29,6 +29,7 @@ import { navigate, useRoute } from './navigation';
 import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
+import { operationLabel } from './operationLabel';
 
 /** Code-gesplitteter Tab mit sofortigem Hintergrund-Preload: hält das Haupt-Bundle schlank, rendert aber ohne Suspense-Flackern synchron. */
 function preloaded<P extends object>(loader: () => Promise<{ default: (props: P) => JSX.Element }>): (props: P) => JSX.Element {
@@ -64,6 +65,8 @@ export function App(): JSX.Element {
   const project = useStore((s) => s.project);
   const saved = useStore((s) => s.saved);
   const toasts = useStore((s) => s.toasts);
+  const warnOpen = useStore((s) => s.session.warnOpen);
+  const setWarnOpen = useStore((s) => s.setWarnOpen);
 
   const errors = c.findings.filter((f) => f.severity === 'error').length;
   const warns = c.findings.filter((f) => f.severity === 'warn').length;
@@ -190,6 +193,7 @@ export function App(): JSX.Element {
           ) : null}
         </main>
         <Statusbar />
+        {warnOpen ? <Sheet title={t('warn.title')} onClose={() => setWarnOpen(false)}><Warnings /></Sheet> : null}
         <DiscardConfirm />
         <div className="toasts" aria-live="polite">
           {toasts.map((toast) => (
@@ -252,6 +256,7 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => { setLibOpen(false); setPropsOpen(false); setWarnOpen(!warnOpen); }} active={warnOpen} title={t('warn.title')} />
       </div>
       <div className="topbar-group desktop-only">
+        <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => setWarnOpen(!warnOpen)} active={warnOpen} title={t('warn.title')} />
         <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')}>
           {t('landing.back')}
         </Button>
@@ -363,7 +368,7 @@ function PrintButton({ errors }: { errors: number }): JSX.Element {
         instructions: c.operations.map((op) => ({
           index: op.index,
           phase: t(`phase.${op.phase}`),
-          text: t(op.titleKey, op.values),
+          text: operationLabel(op, project),
         })),
         piece: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
         footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash}`,
@@ -449,13 +454,13 @@ function Tabbar({
 function EditorWorkspace(): JSX.Element {
   const libOpen = useStore((s) => s.session.libOpen);
   const setLibOpen = useStore((s) => s.setLibOpen);
-  const warnOpen = useStore((s) => s.session.warnOpen);
-  const setWarnOpen = useStore((s) => s.setWarnOpen);
   const propsOpen = useStore((s) => s.session.propsOpen);
   const setPropsOpen = useStore((s) => s.setPropsOpen);
   const selection = useStore((s) => s.session.selection);
-  const select = useStore((s) => s.select);
   const isMobile = useIsMobile();
+  useEffect(() => {
+    if (isMobile && selection.length > 0) setPropsOpen(true);
+  }, [isMobile, selection, setPropsOpen]);
 
   return (
     <>
@@ -481,15 +486,9 @@ function EditorWorkspace(): JSX.Element {
           <Library />
         </Sheet>
       ) : null}
-      {warnOpen ? (
-        <Sheet title={t('warn.title')} onClose={() => setWarnOpen(false)}>
-          <Warnings />
-        </Sheet>
-      ) : null}
-
       {/* Tablet/Smartphone: Eigenschaften als Sheet (Button-gesteuert oder bei Auswahl). */}
-      {isMobile && (propsOpen || selection.length > 0) ? (
-        <Sheet title={t('mobile.panel')} onClose={() => { setPropsOpen(false); select([]); }}>
+      {isMobile && propsOpen ? (
+        <Sheet title={t('mobile.panel')} onClose={() => setPropsOpen(false)}>
           <Properties />
         </Sheet>
       ) : null}
@@ -576,7 +575,7 @@ function Statusbar(): JSX.Element {
       </span>
       <span className="status-sep">·</span>
       <span>
-        {c.metrics.moduleCount} Module · {t(c.metrics.cutPieceCount === 1 ? 'pattern.piece' : 'pattern.pieces', { n: c.metrics.cutPieceCount })}
+        {t(c.metrics.moduleCount === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: c.metrics.moduleCount })} · {t(c.metrics.cutPieceCount === 1 ? 'pattern.piece' : 'pattern.pieces', { n: c.metrics.cutPieceCount })}
       </span>
       <span className="status-sep">·</span>
       <span>
@@ -644,7 +643,7 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     return {
       index: op.index,
       phase: t(`phase.${op.phase}`),
-      text: `${t(op.titleKey, op.values)}${isoTag}`,
+      text: `${operationLabel(op, project)}${isoTag}`,
     };
   });
 

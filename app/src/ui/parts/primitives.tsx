@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 're
 import { clamp } from '../../core/geometry';
 import { t } from '../../i18n/de';
 import { Icon, type IconName } from '../icons';
+import { parseNumberDraft } from './numberInput';
 
 export function Button({
   children,
@@ -125,6 +126,7 @@ export function NumberField({
 
   const [draft, setDraft] = useState(() => fmt(value));
   const [editing, setEditing] = useState(false);
+  const [rounded, setRounded] = useState(false);
   const inputId = useId();
 
   useEffect(() => {
@@ -149,12 +151,15 @@ export function NumberField({
   };
 
   const commit = (raw: string): void => {
-    const n = Number(raw.replace(',', '.'));
-    if (!Number.isFinite(n)) {
+    const next = parseNumberDraft(raw, isCm, min, max);
+    if (next === null) {
+      setRounded(false);
       setDraft(fmt(value));
       return;
     }
-    commitMm(isCm ? n * 10 : n);
+    const inputMm = Number(raw.replace(',', '.')) * (isCm ? 10 : 1);
+    setRounded(Math.abs(inputMm - Math.round(inputMm)) > 1e-8);
+    commitMm(next);
   };
 
   return (
@@ -193,6 +198,7 @@ export function NumberField({
             aria-label={onChange && !disabled ? label : `${label} (berechnet)`}
             onChange={(e) => {
               setEditing(true);
+              setRounded(false);
               setDraft(e.target.value);
             }}
             onBlur={(e) => {
@@ -216,6 +222,7 @@ export function NumberField({
           {shownUnit ? <span className="unit">{shownUnit}</span> : null}
         </div>
       </div>
+      {rounded ? <span className="hint" role="status">{t('props.roundedMm')}</span> : null}
       {slider && onChange && !disabled ? (
         <div style={{ marginTop: 6 }}>
           <input

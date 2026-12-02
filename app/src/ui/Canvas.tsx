@@ -194,6 +194,9 @@ export function Canvas(): JSX.Element {
   const fit = useCallback(
     (user = false) => {
       const margin = 76;
+      // Links brauchen Maßlinie und Zeilennamen auch bei eingepasster Ansicht Platz.
+      const leftMargin = Math.min(150, size.w * 0.4);
+      const rightMargin = 24;
       let minX = 0;
       let minY = normBaseLocalTop(project.base, c.design);
       let maxX = Number(c.book.w);
@@ -206,11 +209,11 @@ export function Canvas(): JSX.Element {
       }
       const spanW = Math.max(1, maxX - minX);
       const spanH = Math.max(1, maxY - minY);
-      const sx = (size.w - margin * 2) / spanW;
+      const sx = (size.w - leftMargin - rightMargin) / spanW;
       const sy = (size.h - margin * 2) / spanH;
       const z = clamp(Math.min(sx, sy), 0.35, 3.6);
       setZoom(z, { user });
-      setPan((size.w - spanW * z) / 2 - minX * z, (size.h - spanH * z) / 2 - minY * z);
+      setPan(leftMargin + (size.w - leftMargin - rightMargin - spanW * z) / 2 - minX * z, (size.h - spanH * z) / 2 - minY * z);
     },
     [size, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
   );
@@ -736,11 +739,16 @@ export function Canvas(): JSX.Element {
       onDrop={onDrop}
     >
       {/* Ruhiger Studio-Titel oben links + Qualitäts-Abzeichen oben rechts */}
-      <div className="design-title-pill" aria-hidden="true">
-        <span>{session.folded ? t('folded.title') : normBase.form === 'book' ? t('design.openBook') : t(fDef.nameKey)}</span>
-        <span className="pill-dim">
-          {unit === 'cm' ? `${fmtMm(flapW, 'cm')} × ${fmtMm(flapH, 'cm')}` : `${flapW} × ${flapH} mm`}
-        </span>
+      <div className="design-chrome">
+        <div className="design-title-pill" aria-hidden="true">
+          <span>{session.folded ? t('folded.title') : normBase.form === 'book' ? t('design.openBook') : t(fDef.nameKey)}</span>
+          <span className="pill-dim">
+            {unit === 'cm' ? `${fmtMm(flapW, 'cm')} × ${fmtMm(flapH, 'cm')}` : `${flapW} × ${flapH} mm`}
+          </span>
+        </div>
+        <div className="canvas-top-hud">
+          <QualityBadge evaluation={c.evaluation} onClick={() => setWarnOpen(!session.warnOpen)} />
+        </div>
       </div>
       {!session.folded ? (
         <div className="canvas-legend-pill" aria-hidden="true">
@@ -758,9 +766,6 @@ export function Canvas(): JSX.Element {
           </span>
         </div>
       ) : null}
-      <div className="canvas-top-hud">
-        <QualityBadge evaluation={c.evaluation} onClick={() => setWarnOpen(!session.warnOpen)} />
-      </div>
 
       {session.folded ? (
         <Suspense fallback={null}>
@@ -870,10 +875,10 @@ export function Canvas(): JSX.Element {
 
           {/* Beschriftung der beiden Innenflächen oben außerhalb des Stoffes */}
           <text x={flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {normBase.form === 'book' ? t('design.leftFace') : t(dView.faceLeftKey)}
+            {size.w <= 560 ? t('side.left') : normBase.form === 'book' ? t('design.leftFace') : t(dView.faceLeftKey)}
           </text>
           <text x={rightOrigin + flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {normBase.form === 'book' ? t('design.rightFace') : t(dView.faceRightKey)}
+            {size.w <= 560 ? t('side.right') : normBase.form === 'book' ? t('design.rightFace') : t(dView.faceRightKey)}
           </text>
 
           {/* Formspezifische Konstruktions-Elemente: Stirndeckel (Zylinder/Prisma), Klappe (Überschlag), Trennwände, RV-Raupen */}
@@ -1085,7 +1090,7 @@ export function Canvas(): JSX.Element {
                       className={`row-cap-bar ${r.fillRightPct > 100 ? 'err' : r.fillRightPct > 95 ? 'warn' : 'ok'}`}
                     />
                   ) : null}
-                  <text x={seamMargin - 4} y={r.rect.y + 10 / session.zoom} textAnchor="end" className="row-label" style={{ fontSize: 8.5 / session.zoom }}>
+                  <text x={-30 - 8 / session.zoom} y={r.rect.y + 10 / session.zoom} textAnchor="end" className="row-label" style={{ fontSize: 8.5 / session.zoom }}>
                     {r.name}
                   </text>
                 </g>

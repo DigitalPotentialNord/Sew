@@ -103,7 +103,7 @@ export function FabricPlanDiagram({
                   aria-pressed={activePlan.fabricWidthMm === w}
                   onClick={() => onChangeFabricWidth(w)}
                 >
-                  {w / 10} cm
+                  {fmtMm(w, unit)}
                 </button>
               ))}
             </div>

@@ -11,6 +11,7 @@ import { Button, NumberField, Panel, Segmented } from './parts/primitives';
 import { BaseFormFields } from './Properties';
 import { Icon } from './icons';
 import { TemplateIllustration } from './TemplateIllustration';
+import { projectSavedLabel } from './projectSavedLabel';
 
 function loadNotes(projectId: string): string {
   try {
@@ -69,7 +70,7 @@ export function ProjectView(): JSX.Element {
           <div>
             <h2 className="doc-title">{t('proj.title')}</h2>
             <p className="doc-sub">
-              {project.name} · zuletzt gespeichert {new Date(project.updatedAt).toLocaleString('de-DE')}
+              {project.name} · {projectSavedLabel(library.find((item) => item.id === project.id)?.updatedAt)}
             </p>
           </div>
           <div className="doc-actions">
@@ -121,7 +122,7 @@ export function ProjectView(): JSX.Element {
                   </div>
                   <h4>{t(tpl.nameKey)}</h4>
                   <p>{t(tpl.descKey)}</p>
-                  <p style={{ marginTop: 6, color: 'var(--ink-3)' }}>{t('tpl.modules', { n: p.modules.length })}</p>
+                  <p style={{ marginTop: 6, color: 'var(--ink-3)' }}>{t(p.modules.length === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: p.modules.length })}</p>
                 </button>
               );
             })}
@@ -285,6 +286,7 @@ export function ProjectView(): JSX.Element {
               {t('proj.noProjects')}
             </p>
           ) : (
+            <>
             <div className="table-scroll">
               <table className="data">
                 <thead>
@@ -310,31 +312,23 @@ export function ProjectView(): JSX.Element {
                         >
                           {t('proj.duplicate')}
                         </Button>{' '}
-                        {confirmId === s.id ? (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              onClick={() => {
-                                removeStored(s.id);
-                                setConfirmId(null);
-                              }}
-                            >
-                              {t('proj.confirmDelete')}
-                            </Button>
-                            <Button size="sm" onClick={() => setConfirmId(null)}>
-                              ✕
-                            </Button>
-                          </>
-                        ) : (
-                          <Button size="sm" variant="danger" icon="trash" onClick={() => setConfirmId(s.id)} ariaLabel={t('proj.confirmDelete')} title={t('proj.confirmDelete')} />
-                        )}
+                        <Button size="sm" variant="danger" icon="trash" onClick={() => setConfirmId(s.id)} ariaLabel={t('proj.confirmDelete')} title={t('proj.confirmDelete')} />
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {confirmId ? (
+              <div className="project-delete-confirm">
+                <span>{library.find((item) => item.id === confirmId)?.name}</span>
+                <Button size="sm" variant="danger" onClick={() => { removeStored(confirmId); setConfirmId(null); }}>
+                  {t('proj.confirmDelete')}
+                </Button>
+                <Button size="sm" onClick={() => setConfirmId(null)} ariaLabel={t('mobile.close')}>✕</Button>
+              </div>
+            ) : null}
+            </>
           )}
         </Panel>
 
