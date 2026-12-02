@@ -64,11 +64,19 @@ function rrect(x: number, y: number, w: number, h: number, r: number): string {
   ].join(' ');
 }
 
-/** Reißverschluss: gestrichelte Raupe in der Farbe der RV-Materialien. */
-function Zip({ d }: { readonly d: string }): JSX.Element {
+/**
+ * Reißverschluss: gestrichelte Raupe in der Farbe der RV-Materialien.
+ * `data-part`/`data-edge` bzw. `data-side` machen die gezeichnete Lage für
+ * Tests prüfbar (offene Ansicht: Konstruktionskante, geschlossene Ansicht:
+ * Seite der Außenform).
+ */
+function Zip({ d, edge, side }: { readonly d: string; readonly edge?: string; readonly side?: string }): JSX.Element {
   return (
     <path
       d={d}
+      data-part="zip"
+      data-edge={edge}
+      data-side={side}
       fill="none"
       stroke={ZIP}
       strokeWidth={1.7}
@@ -81,12 +89,12 @@ function Zip({ d }: { readonly d: string }): JSX.Element {
 
 /** RV-Zugabe: kleiner Schieber am Ende der Raupe. */
 function ZipPull({ x, y }: { readonly x: number; readonly y: number }): JSX.Element {
-  return <circle cx={x} cy={y} r={3.2} fill={ZIP} stroke={INK} strokeWidth={FINE} vectorEffect={VE} />;
+  return <circle data-part="zip-pull" cx={x} cy={y} r={3.2} fill={ZIP} stroke={INK} strokeWidth={FINE} vectorEffect={VE} />;
 }
 
 /** Gesteppte Kante (Futter-/Absteppnaht) als feine Strichlinie. */
 function Stitch({ d }: { readonly d: string }): JSX.Element {
-  return <path d={d} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />;
+  return <path data-part="stitch" d={d} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />;
 }
 
 // ─── Geöffnete Ansicht ───────────────────────────────────────────────────────
@@ -148,29 +156,29 @@ function OpenForm({ base, d }: { readonly base: ProjectBase; readonly d: DesignV
       data-dividers={dividers}
     >
       {/* Grundfläche (Futter) */}
-      <path d={rrect(0, 0, bookW, bookH, cornerR)} fill={LINING} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <path data-part="book" d={rrect(0, 0, bookW, bookH, cornerR)} fill={LINING} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
       {/* Mittelzone: Bund, Boden oder Falz */}
       {spineW > 0 ? (
         <>
-          <rect x={faceW} y={0} width={spineW} height={bookH} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+          <rect data-part="spine" x={faceW} y={0} width={spineW} height={bookH} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
           <line x1={faceW} y1={1} x2={faceW} y2={bookH - 1} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
           <line x1={rightOrigin} y1={1} x2={rightOrigin} y2={bookH - 1} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
           {Array.from({ length: dividers }, (_, i) => {
             const x = faceW + ((i + 1) * spineW) / (dividers + 1);
-            return <line key={i} x1={x} y1={4} x2={x} y2={bookH - 4} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />;
+            return <line key={i} data-part="divider" x1={x} y1={4} x2={x} y2={bookH - 4} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />;
           })}
         </>
       ) : (
-        <line x1={faceW} y1={1} x2={faceW} y2={bookH - 1} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
+        <line data-part="spine" x1={faceW} y1={1} x2={faceW} y2={bookH - 1} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
       )}
       {/* Nutzflächen beider Innenflächen (Randabstand wie in der Konstruktion) */}
-      <path d={rrect(margin, margin, faceW - 2 * margin, bookH - 2 * margin, Math.max(0, cornerR - margin))} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />
-      <path d={rrect(rightOrigin + margin, margin, faceW - 2 * margin, bookH - 2 * margin, Math.max(0, cornerR - margin))} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />
-      {/* Reißverschlusskanten der Grundform */}
-      {zip.includes('top') ? <Zip d={`M ${zipEnd} 0 H ${faceW - zipEnd} M ${rightOrigin + zipEnd} 0 H ${bookW - zipEnd}`} /> : null}
-      {zip.includes('fore') ? <Zip d={`M 0 ${zipEnd} V ${bookH - zipEnd} M ${bookW} ${zipEnd} V ${bookH - zipEnd}`} /> : null}
-      {zip.includes('spine-left') ? <Zip d={`M ${faceW} 6 V ${bookH - 6}`} /> : null}
-      {zip.includes('perimeter') ? <Zip d={rrect(0, 0, bookW, bookH, cornerR)} /> : null}
+      <path data-part="usable" d={rrect(margin, margin, faceW - 2 * margin, bookH - 2 * margin, Math.max(0, cornerR - margin))} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />
+      <path data-part="usable" d={rrect(rightOrigin + margin, margin, faceW - 2 * margin, bookH - 2 * margin, Math.max(0, cornerR - margin))} fill="none" stroke={STITCH} strokeWidth={FINE} strokeDasharray="2.4 2" vectorEffect={VE} />
+      {/* Reißverschlusskanten der Grundform — dieselben Kanten wie im Canvas */}
+      {zip.includes('top') ? <Zip edge="top" d={`M ${zipEnd} 0 H ${faceW - zipEnd} M ${rightOrigin + zipEnd} 0 H ${bookW - zipEnd}`} /> : null}
+      {zip.includes('fore') ? <Zip edge="fore" d={`M 0 ${zipEnd} V ${bookH - zipEnd} M ${bookW} ${zipEnd} V ${bookH - zipEnd}`} /> : null}
+      {zip.includes('spine-left') ? <Zip edge="spine-left" d={`M ${faceW} 6 V ${bookH - 6}`} /> : null}
+      {zip.includes('perimeter') ? <Zip edge="perimeter" d={rrect(0, 0, bookW, bookH, cornerR)} /> : null}
       {/* Stirndeckel (Kreisboden / Dreiecks-Stirnwand) */}
       {d.caps.flatMap((cap, ci) => {
         // `count` Deckel: je einer links und rechts der Fläche (wie in der Konstruktion).
@@ -180,10 +188,13 @@ function OpenForm({ base, d }: { readonly base: ProjectBase; readonly d: DesignV
           const cx = side === 0 ? -cap.w / 2 - 18 : bookW + cap.w / 2 + 18;
           const key = `${ci}-${side}`;
           return cap.shape === 'circle' ? (
-            <circle key={key} cx={cx} cy={cy} r={cap.w / 2} fill={FABRIC} stroke={INK} strokeWidth={DETAIL} strokeDasharray="3 2" vectorEffect={VE} />
+            <circle key={key} data-part="cap" data-cap-shape={cap.shape} data-side={side === 0 ? 'left' : 'right'} cx={cx} cy={cy} r={cap.w / 2} fill={FABRIC} stroke={INK} strokeWidth={DETAIL} strokeDasharray="3 2" vectorEffect={VE} />
           ) : (
             <polygon
               key={key}
+              data-part="cap"
+              data-cap-shape={cap.shape}
+              data-side={side === 0 ? 'left' : 'right'}
               points={`${cx},${cy - cap.h / 2} ${cx + cap.w / 2},${cy + cap.h / 2} ${cx - cap.w / 2},${cy + cap.h / 2}`}
               fill={FABRIC}
               stroke={INK}
@@ -198,7 +209,7 @@ function OpenForm({ base, d }: { readonly base: ProjectBase; readonly d: DesignV
       {/* Klappe des Überschlag-Etuis */}
       {flap ? (
         <>
-          <path d={flap.path} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+          <path data-part="flap" d={flap.path} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
           <line x1={0} y1={0} x2={faceW} y2={0} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
         </>
       ) : null}
@@ -226,6 +237,7 @@ function BookClosed({ base, d }: ClosedProps): JSX.Element {
   return (
     <>
       <path
+        data-part="spine"
         d={`M ${sp} 0 H ${r} A ${r} ${r} 0 0 0 0 ${r} V ${H - r} A ${r} ${r} 0 0 0 ${r} ${H} H ${sp} Z`}
         fill={FABRIC_EDGE}
         stroke={INK}
@@ -233,6 +245,7 @@ function BookClosed({ base, d }: ClosedProps): JSX.Element {
         vectorEffect={VE}
       />
       <path
+        data-part="cover"
         d={`M ${sp} 0 H ${sp + W - coverR} A ${coverR} ${coverR} 0 0 1 ${sp + W} ${coverR} V ${H - coverR} A ${coverR} ${coverR} 0 0 1 ${sp + W - coverR} ${H} H ${sp} Z`}
         fill={FABRIC}
         stroke={INK}
@@ -243,38 +256,50 @@ function BookClosed({ base, d }: ClosedProps): JSX.Element {
       <line x1={sp} y1={2} x2={sp} y2={H - 2} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
       {Array.from({ length: leaves }, (_, i) => {
         const x = (sp * (i + 1)) / (leaves + 1);
-        return <line key={i} x1={x} y1={5} x2={x} y2={H - 5} stroke={INK} strokeWidth={FINE} vectorEffect={VE} />;
+        return <line key={i} data-part="leaf" x1={x} y1={5} x2={x} y2={H - 5} stroke={INK} strokeWidth={FINE} vectorEffect={VE} />;
       })}
     </>
   );
 }
 
-/** Flache Etuis: Reißverschluss oben, dreiseitig oder rundum. */
+/**
+ * Flache Etuis: Reißverschluss an der Oberkante, zusätzlich an der Kante
+ * gegenüber dem Scharnier oder rundum.
+ *
+ * Geschlossen liegt das Scharnier (die Falz zwischen beiden Flächen) links:
+ * `top` aus den Konstruktionsdaten ist die Oberkante, `fore` die rechte Seite.
+ * Der dreiseitige RV läuft deshalb über Oberkante und rechte Seite — links
+ * bleibt das Stoffscharnier, die Unterkante wird vernäht.
+ */
 function FlatClosed({ base, d }: ClosedProps): JSX.Element {
   const { closedW: W, closedH: H } = d;
   const r = clamp(base.cornerRadiusMm, 0, Math.min(W / 2, H / 2));
   const zip = d.zipEdges;
   const perimeter = zip.includes('perimeter');
-  const threeSided = !perimeter && zip.includes('fore') && zip.includes('top');
-  const topOnly = !perimeter && !threeSided && (zip.includes('fore') || zip.includes('top'));
+  const topAndFore = !perimeter && zip.includes('fore') && zip.includes('top');
+  const topOnly = !perimeter && !topAndFore && (zip.includes('fore') || zip.includes('top'));
   // Absteppnaht und RV-Raupe liegen bewusst getrennt, damit beides lesbar bleibt.
   const stitchInset = 7;
   const zipInset = 2.5;
   const si = Math.max(0, r - stitchInset);
   const zi = Math.max(0, r - zipInset);
   const zipFrom = Math.max(4, r);
+  const pullAt = Math.max(7, zipFrom + 3);
   return (
     <>
-      <rect x={0} y={0} width={W} height={H} rx={r} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <rect data-part="outline" x={0} y={0} width={W} height={H} rx={r} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
       <Stitch d={rrect(stitchInset, stitchInset, W - 2 * stitchInset, H - 2 * stitchInset, si)} />
-      {perimeter ? <Zip d={rrect(zipInset, zipInset, W - 2 * zipInset, H - 2 * zipInset, zi)} /> : null}
-      {threeSided ? (
-        <Zip
-          d={`M ${zipInset} ${H - zipInset} V ${zipInset + zi} A ${zi} ${zi} 0 0 1 ${zipInset + zi} ${zipInset} H ${W - zipInset - zi} A ${zi} ${zi} 0 0 1 ${W - zipInset} ${zipInset + zi} V ${H - zipInset}`}
-        />
+      {perimeter ? <Zip side="perimeter" d={rrect(zipInset, zipInset, W - 2 * zipInset, H - 2 * zipInset, zi)} /> : null}
+      {topAndFore ? (
+        <>
+          <line data-part="hinge" x1={zipInset} y1={zipFrom} x2={zipInset} y2={H - zipFrom} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} />
+          <Zip side="top" d={`M ${zipInset} ${zipInset} H ${W - zipInset - zi}`} />
+          <Zip side="right" d={`M ${W - zipInset - zi} ${zipInset} A ${zi} ${zi} 0 0 1 ${W - zipInset} ${zipInset + zi} V ${H - zipInset}`} />
+        </>
       ) : null}
-      {topOnly ? <Zip d={`M ${zipFrom} ${zipInset} H ${W - zipFrom}`} /> : null}
-      {perimeter || threeSided || topOnly ? <ZipPull x={W - Math.max(7, zipFrom + 3)} y={zipInset} /> : null}
+      {topOnly ? <Zip side="top" d={`M ${zipFrom} ${zipInset} H ${W - zipFrom}`} /> : null}
+      {topAndFore ? <ZipPull x={W - zipInset} y={H - pullAt} /> : null}
+      {!topAndFore && (perimeter || topOnly) ? <ZipPull x={W - pullAt} y={zipInset} /> : null}
     </>
   );
 }
@@ -296,17 +321,17 @@ function BoxClosed({ base, d }: ClosedProps): JSX.Element {
   return (
     <>
       {/* Rückseiten-Kontur und Mantelflächen (Tiefe) */}
-      <path d={front} transform={`translate(${dx} ${-dy})`} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
-      <path d={`M 0 0 L ${dx} ${-dy} H ${W + dx} V ${yRight - dy} L ${W} ${yRight} Z`} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} strokeLinejoin="round" vectorEffect={VE} />
+      <path data-part="depth" d={front} transform={`translate(${dx} ${-dy})`} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <path data-part="depth" d={`M 0 0 L ${dx} ${-dy} H ${W + dx} V ${yRight - dy} L ${W} ${yRight} Z`} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} strokeLinejoin="round" vectorEffect={VE} />
       {!isD ? <line x1={W} y1={yRight} x2={W + dx} y2={yRight - dy} stroke={INK_SOFT} strokeWidth={DETAIL} vectorEffect={VE} /> : null}
       {Array.from({ length: dividers }, (_, i) => {
         const x = (W * (i + 1)) / (dividers + 1);
-        return <line key={i} x1={x} y1={0} x2={x + dx} y2={-dy} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />;
+        return <line key={i} data-part="divider" x1={x} y1={0} x2={x + dx} y2={-dy} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />;
       })}
       {/* Front */}
-      <path d={front} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <path data-part="front" d={front} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
       {isD ? <Stitch d={`M 8 8 H ${W - 8}`} /> : <Stitch d={rrect(7, 7, W - 14, H - 14, Math.max(0, rt - 7))} />}
-      {zipTop ? <Zip d={`M 4 2.5 H ${W - 4}`} /> : null}
+      {zipTop ? <Zip side="top" d={`M 4 2.5 H ${W - 4}`} /> : null}
       {zipTop ? <ZipPull x={W - 7} y={2.5} /> : null}
     </>
   );
@@ -320,14 +345,15 @@ function CylinderClosed({ d }: ClosedProps): JSX.Element {
   return (
     <>
       <path
+        data-part="body"
         d={`M ${ex} 0 H ${W} A ${ex} ${H / 2} 0 0 1 ${W} ${H} H ${ex} A ${ex} ${H / 2} 0 0 1 ${ex} 0 Z`}
         fill={FABRIC}
         stroke={INK}
         strokeWidth={OUTLINE}
         vectorEffect={VE}
       />
-      <ellipse cx={W} cy={H / 2} rx={ex} ry={H / 2} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
-      {around ? <Zip d={`M ${W - ex - 12} 1.5 V ${H - 1.5}`} /> : <Zip d={`M ${ex + 4} 2.5 H ${W - 7}`} />}
+      <ellipse data-part="cap" cx={W} cy={H / 2} rx={ex} ry={H / 2} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      {around ? <Zip side="around" d={`M ${W - ex - 12} 1.5 V ${H - 1.5}`} /> : <Zip side="top" d={`M ${ex + 4} 2.5 H ${W - 7}`} />}
       {around ? null : <ZipPull x={W - 7} y={2.5} />}
       <Stitch d={`M ${ex + 4} ${H - 2.5} H ${W - ex - 4}`} />
     </>
@@ -342,6 +368,7 @@ function PrismClosed({ d }: ClosedProps): JSX.Element {
   return (
     <>
       <polygon
+        data-part="cap"
         points={`${W},${H} ${W + dx},${H - dy} ${W + dx / 2},${-dy / 2}`}
         fill={FABRIC_EDGE}
         stroke={INK}
@@ -350,6 +377,7 @@ function PrismClosed({ d }: ClosedProps): JSX.Element {
         vectorEffect={VE}
       />
       <polygon
+        data-part="body"
         points={`0,${H} ${W},${H} ${W + dx / 2},${-dy / 2} ${dx / 2},${-dy / 2}`}
         fill={FABRIC}
         stroke={INK}
@@ -357,7 +385,7 @@ function PrismClosed({ d }: ClosedProps): JSX.Element {
         strokeLinejoin="round"
         vectorEffect={VE}
       />
-      <Zip d={`M 3 ${H - 2.5} H ${W - 4}`} />
+      <Zip side="bottom" d={`M 3 ${H - 2.5} H ${W - 4}`} />
       <ZipPull x={W - 7} y={H - 2.5} />
     </>
   );
@@ -371,16 +399,17 @@ function RollClosed({ d }: ClosedProps): JSX.Element {
   return (
     <>
       <path
+        data-part="body"
         d={`M ${ex} 0 H ${W} A ${ex} ${H / 2} 0 0 1 ${W} ${H} H ${ex} A ${ex} ${H / 2} 0 0 1 ${ex} 0 Z`}
         fill={FABRIC}
         stroke={INK}
         strokeWidth={OUTLINE}
         vectorEffect={VE}
       />
-      <ellipse cx={W} cy={H / 2} rx={ex} ry={H / 2} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
-      <ellipse cx={W} cy={H / 2} rx={ex * 0.62} ry={H * 0.31} fill="none" stroke={INK_SOFT} strokeWidth={FINE} vectorEffect={VE} />
-      <ellipse cx={W} cy={H / 2} rx={ex * 0.28} ry={H * 0.14} fill="none" stroke={INK_SOFT} strokeWidth={FINE} vectorEffect={VE} />
-      <rect x={W / 2 - bandW / 2} y={-2} width={bandW} height={H + 4} rx={1.5} fill={LINING} stroke={INK} strokeWidth={DETAIL} strokeDasharray="2.5 2" vectorEffect={VE} />
+      <ellipse data-part="cap" cx={W} cy={H / 2} rx={ex} ry={H / 2} fill={FABRIC_EDGE} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <ellipse data-part="spiral" cx={W} cy={H / 2} rx={ex * 0.62} ry={H * 0.31} fill="none" stroke={INK_SOFT} strokeWidth={FINE} vectorEffect={VE} />
+      <ellipse data-part="spiral" cx={W} cy={H / 2} rx={ex * 0.28} ry={H * 0.14} fill="none" stroke={INK_SOFT} strokeWidth={FINE} vectorEffect={VE} />
+      <rect data-part="band" x={W / 2 - bandW / 2} y={-2} width={bandW} height={H + 4} rx={1.5} fill={LINING} stroke={INK} strokeWidth={DETAIL} strokeDasharray="2.5 2" vectorEffect={VE} />
       <path
         d={`M ${W / 2} ${-2} l ${-bandW * 0.7} ${-H * 0.26} M ${W / 2} ${-2} l ${bandW * 0.7} ${-H * 0.26}`}
         fill="none"
@@ -410,10 +439,10 @@ function EnvelopeClosed({ base, d }: ClosedProps): JSX.Element {
   const snapY = Math.max(12, Math.round(fh - 18));
   return (
     <>
-      <rect x={0} y={0} width={W} height={H} rx={r} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <rect data-part="body" x={0} y={0} width={W} height={H} rx={r} fill={FABRIC} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
       <Stitch d={rrect(3.2, 3.2, W - 6.4, H - 6.4, Math.max(0, r - 2))} />
-      <path d={flap} fill={LINING} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
-      <circle cx={W / 2} cy={snapY} r={Math.max(3, H * 0.035)} fill={SNAP} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />
+      <path data-part="flap" d={flap} fill={LINING} stroke={INK} strokeWidth={OUTLINE} vectorEffect={VE} />
+      <circle data-part="snap" cx={W / 2} cy={snapY} r={Math.max(3, H * 0.035)} fill={SNAP} stroke={INK} strokeWidth={DETAIL} vectorEffect={VE} />
     </>
   );
 }
@@ -501,18 +530,24 @@ export function FormIllustration({
   formId,
   name,
   showLabels = true,
+  base: baseProp,
 }: {
   readonly formId: BaseFormId;
   /** Anzeigename aus den Vorlagendaten (Single Source of Truth). */
   readonly name: string;
   readonly showLabels?: boolean;
+  /**
+   * Abweichende Grundform (z. B. andere Optionen). Ohne Angabe gelten die
+   * Standardmaße der Form — dieselben, mit denen die Sandbox startet.
+   */
+  readonly base?: ProjectBase;
 }): JSX.Element {
   // `defaultDimsFor` ist rein, aber nicht ganz billig; Karten rendern oft
   // (Hover/State), die Grundform ändert sich dabei nie.
   const { base, d } = useMemo(() => {
-    const b = defaultDimsFor(formId);
+    const b = baseProp ?? defaultDimsFor(formId);
     return { base: b, d: designView(b) };
-  }, [formId]);
+  }, [formId, baseProp]);
 
   return (
     <svg

@@ -161,7 +161,7 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
       if (d.spineW > 0) {
         expect(html, form.id).toContain(`x="${d.faceW}" y="0" width="${d.spineW}" height="${d.bookH}"`);
       } else {
-        expect(html, form.id).toContain(`<line x1="${d.faceW}" y1="1" x2="${d.faceW}" y2="${d.bookH - 1}"`);
+        expect(html, form.id).toContain(`<line data-part="spine" x1="${d.faceW}" y1="1" x2="${d.faceW}" y2="${d.bookH - 1}"`);
       }
       expect(html, form.id).toContain(`data-book-size="${d.bookW}x${d.bookH}"`);
       // Die Zeichenfläche der geöffneten Ansicht trägt die volle aufgeschlagene Breite.
@@ -193,7 +193,7 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
     for (const key of [
       'landing.title',
       'landing.subtitle',
-      'landing.galleryLabel',
+      'landing.forms.title',
       'landing.use',
       'landing.illu.captionFlat',
       'landing.openEditor',
@@ -222,7 +222,7 @@ describe('Auswahl: jede der zwölf Karten ist anklickbar und übergibt ihre echt
     const labels = [...html.matchAll(/aria-label="Vorlage verwenden – ([^"]+)"/g)].map((m) => unescapeHtml(m[1] ?? ''));
     expect(ids).toEqual(FORMS.map((f) => f.id));
     expect(labels).toEqual(FORMS.map((f) => t(f.nameKey)));
-    expect(html.match(/class="tpl-card-action"/g) ?? []).toHaveLength(12);
+    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(12);
   });
 
   it('die Auswahl jeder Vorlage initialisiert genau ein Projekt mit dieser Grundform', () => {

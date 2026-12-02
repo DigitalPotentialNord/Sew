@@ -23,6 +23,7 @@ import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
 import { findingKey } from '../core/fixes';
 import { StartScreen } from './StartScreen';
+import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
 import { navigate, useRoute } from './navigation';
 import { QualityBadge } from './QualityCard';
@@ -78,6 +79,14 @@ export function App(): JSX.Element {
   const save = useStore((s) => s.save);
   const selectAll = useStore((s) => s.selectAll);
   const selection = useStore((s) => s.session.selection);
+
+  // Eine offene Verwerfen-Rückfrage ist flüchtig: Wechselt die Route (Zurück-
+  // Knopf, „Direkt zur Sandbox“, Browser-Zurück), wird sie abgebrochen statt
+  // später unerwartet auf der anderen Seite wieder aufzutauchen. Die
+  // ungespeicherte Arbeit bleibt dabei unverändert erhalten.
+  useEffect(() => {
+    useStore.getState().cancelPendingDiscard();
+  }, [route]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -153,6 +162,7 @@ export function App(): JSX.Element {
     return (
       <ErrorBoundary>
         <LandingPage />
+        <DiscardConfirm variant="landing" />
       </ErrorBoundary>
     );
   }
@@ -668,50 +678,6 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
   };
   if (w.document.readyState === 'complete') setTimeout(tryPrint, 250);
   else w.onload = () => setTimeout(tryPrint, 250);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-/**
- * Rückfrage für destruktive Aktionen mit ungespeicherten Änderungen.
- * Inline unter der Topbar (kein window.confirm → keyboard-/screenreader-freundlich,
- * funktioniert in eingebetteten Vorschauen, e2e-steuerbar).
- */
-function DiscardConfirm(): JSX.Element | null {
-  const pending = useStore((s) => s.pendingDiscard);
-  const confirm = useStore((s) => s.confirmPendingDiscard);
-  const cancel = useStore((s) => s.cancelPendingDiscard);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (pending) confirmRef.current?.focus();
-  }, [pending]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') cancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [pending, cancel]);
-
-  if (!pending) return null;
-  return (
-    <div className="discard-bar" role="alertdialog" aria-modal="false" aria-label={t('proj.discardUnsaved')}>
-      <span className="discard-icon" aria-hidden="true">
-        <Icon name="alert" size={15} />
-      </span>
-      <span className="discard-text">{t('proj.discardUnsaved')}</span>
-      <span className="discard-actions">
-        <Button ref={confirmRef} size="sm" variant="danger" onClick={confirm}>
-          {t('proj.discard')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={cancel}>
-          {t('proj.cancel')}
-        </Button>
-      </span>
-    </div>
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

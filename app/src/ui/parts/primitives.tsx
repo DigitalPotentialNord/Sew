@@ -15,6 +15,7 @@ export function Button({
   title,
   ariaLabel,
   block,
+  className,
   type = 'button',
   ref,
 }: {
@@ -29,9 +30,11 @@ export function Button({
   title?: string;
   ariaLabel?: string;
   block?: boolean;
+  /** Zusätzliche Klasse für ortsfeste Gestaltungen (z. B. Aktionsknöpfe in Karten). */
+  className?: string;
   type?: 'button' | 'submit';
 }): JSX.Element {
-  const cls = ['btn', variant !== 'ghost' ? variant : '', size === 'sm' ? 'sm' : '', !children ? 'icon' : '', block ? 'block' : '', active ? 'on' : '']
+  const cls = ['btn', variant !== 'ghost' ? variant : '', size === 'sm' ? 'sm' : '', !children ? 'icon' : '', block ? 'block' : '', active ? 'on' : '', className ?? '']
     .filter(Boolean)
     .join(' ');
   return (

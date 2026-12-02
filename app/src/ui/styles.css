@@ -2486,7 +2486,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
   stroke-width: 1.6px;
 }
 
-/* ── Landingpage: Vorlagengalerie als Einstieg ───────────────────────────────
+/* ── Landingpage: Einstieg mit fertigen Projekten und Grundformen ───────────
    Ruhige, hochwertige Galerie im Atelier-Stil. Die Illustrationen tragen die
    Unterscheidung; Texte bleiben bewusst knapp. Kein Verwaltungsdashboard. */
 .landing {
@@ -2523,8 +2523,54 @@ table.data tbody tr:hover { background: var(--surface-2); }
   outline: none; /* Fokus liegt auf dem Titel für Screenreader, kein sichtbarer Ring */
 }
 .landing-sub { margin: var(--s3) auto 0; font-size: var(--fs-lg); color: var(--ink-2); line-height: 1.55; max-width: 52ch; }
-/* Galerie: kompakte, gleich große Karten. Desktop 4 Spalten, Tablet 3,
-   Smartphone 2 — die Illustration trägt die Unterscheidung, Text bleibt knapp. */
+
+/* Zwei Abschnitte mit eigener Überschrift: fertige Projekte (mit Innenleben)
+   und leere Grundformen. Die Überschrift trägt den Unterschied, die Karten
+   zeigen ihn zusätzlich (Modulzahl bzw. leere Fläche). */
+.landing-section { margin-top: var(--s5); }
+.landing-section-head {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin-bottom: var(--s3);
+}
+.landing-section-title { font-size: var(--fs-xl); letter-spacing: -0.02em; }
+.landing-section-hint { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+
+/* Fertige Projekte: kompakte Querkarten — Zeichnung links, Text und Aktion
+   rechts. So bleiben die Grundformen darüber sichtbar. */
+.landing-projects {
+  list-style: none; margin: 0; padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+}
+.proj-card {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+.proj-card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transform: translateY(-2px); }
+.proj-card:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-2); }
+.proj-card-illu { border-radius: var(--r-md); overflow: hidden; background: #f8f1e3; }
+.proj-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.proj-card-name { font-size: var(--fs-lg); letter-spacing: -0.015em; line-height: 1.25; }
+.proj-card-desc { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
+.proj-card-meta {
+  margin: 0; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.proj-card-action { align-self: flex-start; margin-top: 4px; }
+
+/* Galerie der Grundformen: kompakte, gleich große Karten. Desktop 4 Spalten,
+   Tablet 3, Smartphone 2 — die Illustration trägt die Unterscheidung. */
 .landing-grid {
   list-style: none; margin: 0; padding: 0;
   display: grid;
@@ -2552,10 +2598,9 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .tpl-card-name { font-size: var(--fs-lg); letter-spacing: -0.015em; line-height: 1.25; }
 .tpl-card-illu { border-radius: var(--r-md); overflow: hidden; background: #f8f1e3; }
 .tpl-illu { display: block; width: 100%; height: auto; }
-.tpl-card-desc {
-  margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-}
+/* Die Beschreibung steht vollständig in der Karte — kein Abschneiden, kein
+   title-Tooltip (auf Touch-Geräten und mit der Tastatur nicht erreichbar). */
+.tpl-card-desc { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
 .tpl-card-meta {
   margin: 0; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
@@ -2581,29 +2626,32 @@ table.data tbody tr:hover { background: var(--surface-2); }
   margin: var(--s6) auto 0; max-width: 60ch; text-align: center;
   font-size: var(--fs-sm); color: var(--ink-3); line-height: 1.55;
 }
-/* Verwerfen-Rückfrage auch auf der Landingpage (nicht nur in der Sandbox) */
-.landing-discard {
-  position: fixed; left: 50%; bottom: calc(var(--s5) + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  z-index: 70;
-  display: flex; align-items: center; gap: var(--s3);
-  background: var(--warn-soft); border: 1px solid var(--warn);
-  border-radius: var(--r-md); padding: 8px 12px; box-shadow: var(--shadow-2);
-  max-width: min(94vw, 560px); animation: slideDown 140ms ease;
+/* Verwerfen-Rückfrage auf der Landingpage: dieselbe Leiste wie in der Sandbox,
+   nur unten statt unter der Topbar. */
+.discard-bar.landing-discard {
+  top: auto;
+  bottom: calc(var(--s5) + env(safe-area-inset-bottom, 0px));
+  max-width: min(94vw, 560px);
 }
 
 @media (max-width: 1179px) {
   .landing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .landing-projects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (pointer: coarse), (max-width: 720px) {
   .tpl-card-action { min-height: 44px; padding: 0 var(--s4); }
-  .landing-head .btn { min-height: 38px; }
+  .proj-card-action { min-height: 44px; }
+  .landing-head .btn { min-height: 44px; }
+  .landing-discard .btn { min-height: 44px; min-width: 44px; }
 }
 @media (max-width: 719px) {
   .landing-head { padding: var(--s3) var(--s3); }
   .landing-main { padding: var(--s2) var(--s3) var(--s6); }
   .landing-intro { padding: var(--s3) 0 var(--s4); text-align: left; margin: 0; }
   .landing-sub { font-size: var(--fs-md); }
+  .landing-section { margin-top: var(--s4); }
+  .landing-section-head { margin-bottom: var(--s2); }
+  .landing-projects { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .landing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
   .tpl-card { padding: var(--s2); gap: 4px; }
   /* Zwei Karten pro Reihe bleiben nur lesbar, wenn der Vorlagenname nicht
@@ -2617,6 +2665,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 }
 @media (max-width: 359px) {
   .landing-grid { grid-template-columns: minmax(0, 1fr); }
+  .proj-card { grid-template-columns: 104px minmax(0, 1fr); gap: var(--s2); }
 }
 
 /* Kompakte Vorlagenkarte im Projekt-Tab: dieselbe Illustration wie auf der
