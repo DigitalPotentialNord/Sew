@@ -293,9 +293,9 @@ export function compute(p: Project): Construction {
 }
 
 function initialProject(): Project | null {
-  // Erstsbesuch: kein gespeichertes Projekt → null signalisiert „Starter öffnen".
-  // Die konkrete Vorlage (schmuck) wird als Hintergrund geladen, damit der
-  // Editor hinter dem Starter nicht leer ist.
+  // Erstsbesuch: kein gespeichertes Projekt → null signalisiert den Einstieg
+  // über die Landingpage. Die konkrete Vorlage (schmuck) wird nur als
+  // Hintergrund geladen, damit ein direkter Sandbox-Aufruf nicht leer ist.
   return typeof localStorage !== 'undefined' ? loadCurrent() : null;
 }
 
@@ -306,7 +306,10 @@ export const useStore = create<StoreState>((set, get) => {
   const project = storedOnEntry ?? buildTemplate('schmuck');
   // Erster Besuch ohne gespeichertes Projekt → Starter öffnen. Wer schon ein
   // Projekt hat, landet direkt im Editor (kein again-and-again-Dialog).
-  const initialSession: EditorSession = { ...emptySession, startOpen: storedOnEntry === null };
+  // Erster Besuch ohne gespeichertes Projekt → Landingpage ist der Einstieg
+  // (App rendert sie über die Route). `startOpen` bleibt aus: die alte
+  // Starter-Überlagerung würde den neuen Einstieg sonst doppelt zeigen.
+  const initialSession: EditorSession = { ...emptySession };
   // Dirty = seit dem Laden/Speichern wurde editiert UND der Stand ist nicht gespeichert:
   // `past` trägt die zurücknehmbaren Bearbeitungen, `saved` wird von jeder
   // Bearbeitung gelöscht und nur von save()/applyFreshProject gesetzt. Nach save()

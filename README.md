@@ -54,8 +54,8 @@ Browser; Projekte liegen im `localStorage`, Exporte sind Dateien.
 | `npm run build` | Typen prüfen + Produktionsbuild nach `dist/` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint 9 (flat config) |
-| `npm test` | 370 Unit-Tests (Vitest, `src/_tests/`) |
-| `npm run e2e` | 30 Abnahmetests (Playwright, `tests/`) |
+| `npm test` | 588 Unit-Tests (Vitest, `src/_tests/`) |
+| `npm run e2e` | 71 Abnahmetests (Playwright, `tests/`) |
 | `npm run check` | typecheck + lint + test — **vor jedem Commit** |
 
 Voraussetzungen: Node ≥ 20, kein weiteres Tooling. Für die E2E-Tests einmalig
@@ -92,7 +92,7 @@ app/
 
 **Die eine Regel, die den ganzen Aufbau erklärt:** `src/core/` kennt weder React
 noch `localStorage` noch `Date.now()`. Der Kern ist eine Funktion
-`Project → Construction`. Deshalb ist er in Node testbar (370 Tests laufen in
+`Project → Construction`. Deshalb ist er in Node testbar (588 Tests laufen in
 ~2 s), deterministisch und für ein zweites Frontend wiederverwendbar.
 
 ---
