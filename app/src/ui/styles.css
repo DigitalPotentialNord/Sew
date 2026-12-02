@@ -2512,8 +2512,8 @@ table.data tbody tr:hover { background: var(--surface-2); }
   border-radius: var(--r-sm); font-size: 10px; font-weight: 700; letter-spacing: -0.02em;
 }
 .landing-brand-name { font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.01em; }
-.landing-main { width: min(1240px, 100%); margin: 0 auto; padding: var(--s4) var(--s5) var(--s8); }
-.landing-intro { max-width: 620px; margin: 0 auto; text-align: center; padding: var(--s4) 0 var(--s6); }
+.landing-main { width: min(1240px, 100%); margin: 0 auto; padding: var(--s3) var(--s5) var(--s6); }
+.landing-intro { max-width: 620px; margin: 0 auto; text-align: center; padding: var(--s2) 0 var(--s5); }
 .landing-eyebrow {
   margin: 0 0 var(--s2); font-size: var(--fs-xs); font-weight: 600;
   letter-spacing: 0.14em; text-transform: uppercase; color: #9a5a43;
@@ -2523,20 +2523,25 @@ table.data tbody tr:hover { background: var(--surface-2); }
   outline: none; /* Fokus liegt auf dem Titel für Screenreader, kein sichtbarer Ring */
 }
 .landing-sub { margin: var(--s3) auto 0; font-size: var(--fs-lg); color: var(--ink-2); line-height: 1.55; max-width: 52ch; }
+/* Galerie: kompakte, gleich große Karten. Desktop 4 Spalten, Tablet 3,
+   Smartphone 2 — die Illustration trägt die Unterscheidung, Text bleibt knapp. */
 .landing-grid {
   list-style: none; margin: 0; padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--s5);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Alle Reihen gleich hoch: die Karten sind damit in jeder Reihe und
+     insgesamt gleich groß (die jeweils höchste Karte bestimmt die Höhe). */
+  grid-auto-rows: 1fr;
+  gap: var(--s3);
 }
 .landing-item { min-width: 0; display: flex; }
 .tpl-card {
   position: relative;
-  display: flex; flex-direction: column; gap: var(--s2);
+  display: flex; flex-direction: column; gap: 6px;
   width: 100%;
-  padding: var(--s5);
+  padding: var(--s3);
   border: 1px solid var(--line);
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--shadow-1);
   cursor: pointer;
@@ -2544,26 +2549,29 @@ table.data tbody tr:hover { background: var(--surface-2); }
 }
 .tpl-card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transform: translateY(-2px); }
 .tpl-card:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-2); }
-.tpl-card-name { font-size: var(--fs-xl); letter-spacing: -0.02em; line-height: 1.2; }
-.tpl-card-illu { margin: var(--s1) 0 var(--s1); border-radius: var(--r-lg); overflow: hidden; }
+.tpl-card-name { font-size: var(--fs-lg); letter-spacing: -0.015em; line-height: 1.25; }
+.tpl-card-illu { border-radius: var(--r-md); overflow: hidden; background: #f8f1e3; }
 .tpl-illu { display: block; width: 100%; height: auto; }
-.tpl-card-desc { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
+.tpl-card-desc {
+  margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
 .tpl-card-meta {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   margin: 0; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
 .tpl-card-action {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   align-self: flex-start;
-  min-height: 38px;
-  margin-top: var(--s2);
-  padding: 0 var(--s4);
+  min-height: 30px;
+  margin-top: auto;
+  padding: 0 var(--s3);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-full);
   background: transparent;
-  color: var(--ink);
+  color: var(--ink-2);
   font-size: var(--fs-sm);
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -2584,21 +2592,31 @@ table.data tbody tr:hover { background: var(--surface-2); }
   max-width: min(94vw, 560px); animation: slideDown 140ms ease;
 }
 
-@media (max-width: 1024px) {
-  .landing-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s4); }
+@media (max-width: 1179px) {
+  .landing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 720px) {
+@media (pointer: coarse), (max-width: 720px) {
+  .tpl-card-action { min-height: 44px; padding: 0 var(--s4); }
+  .landing-head .btn { min-height: 38px; }
+}
+@media (max-width: 719px) {
   .landing-head { padding: var(--s3) var(--s3); }
   .landing-main { padding: var(--s2) var(--s3) var(--s6); }
   .landing-intro { padding: var(--s3) 0 var(--s4); text-align: left; margin: 0; }
   .landing-sub { font-size: var(--fs-md); }
-  .landing-grid { grid-template-columns: 1fr; gap: var(--s3); }
-  .tpl-card { padding: var(--s4); }
+  .landing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .tpl-card { padding: var(--s2); gap: 4px; }
+  /* Zwei Karten pro Reihe bleiben nur lesbar, wenn der Vorlagenname nicht
+     kleiner wird als auf dem Desktop (Design-Token --fs-lg). */
+  .tpl-card-name { font-size: var(--fs-lg); }
+  /* Auf dem Smartphone tragen die Formen selbst die Unterscheidung; die
+     Beschriftung wäre in der halben Kartenbreite nicht mehr lesbar. */
+  .tpl-illu-label { display: none; }
+  .tpl-card-action { align-self: stretch; padding: 0 var(--s2); }
   .landing-foot { text-align: left; margin-top: var(--s5); }
 }
-@media (pointer: coarse), (max-width: 720px) {
-  .tpl-card-action { min-height: 44px; padding: 0 var(--s5); }
-  .landing-head .btn { min-height: 38px; }
+@media (max-width: 359px) {
+  .landing-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Kompakte Vorlagenkarte im Projekt-Tab: dieselbe Illustration wie auf der
