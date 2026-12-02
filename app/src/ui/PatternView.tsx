@@ -12,6 +12,7 @@ import { QualityBadge } from './QualityCard';
 import { Button, Panel, Switch } from './parts/primitives';
 
 const SEAM_PRESETS = [7, 10, 12, 15] as const;
+const pieceKey = (piece: ComputedPiece): string => `${piece.sourceModuleId ?? 'base'}:${piece.id}`;
 
 function escXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -74,11 +75,12 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
   const toast = useStore((s) => s.toast);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [showTiles, setShowTiles] = useState(true);
+  const [previewZoom, setPreviewZoom] = useState(1);
   const cut = c.pieces.filter((p) => p.kind === 'cut');
   const errors = c.findings.filter((f) => f.severity === 'error');
   const eligibility = canExport(c);
   const unit = project.settings.unit;
-  const inspected = inspectId ? cut.find((p) => p.id === inspectId) ?? null : null;
+  const inspected = inspectId ? cut.find((p) => pieceKey(p) === inspectId) ?? null : null;
 
   const exportSvg = (): void => {
     if (!eligibility.ok) {
@@ -181,7 +183,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                 {cut.map((p) => {
                   const tiles = tilePiece(p);
                   return (
-                    <tr key={p.id}>
+                    <tr key={pieceKey(p)}>
                       <td style={{ fontWeight: 500 }}>{t(p.nameKey)}</td>
                       <td className="num">
                         {fmtMm(p.w, unit)} × {fmtMm(p.h, unit)}
@@ -211,7 +213,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
             const srcMod = p.sourceModuleId ? c.modules.find((m) => m.instanceId === p.sourceModuleId) : undefined;
             const srcSpec = srcMod ? industrialSpec(srcMod.typeId) : undefined;
             return (
-              <div className="piece-card" key={p.id}>
+              <div className="piece-card" key={pieceKey(p)}>
                 <div className="piece-card-head">
                   <span className="piece-card-name">{t(p.nameKey)}</span>
                   <span className="badge solid">{p.count}×</span>
@@ -297,7 +299,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                   <button
                     type="button"
                     className="piece-inspect-btn"
-                    onClick={() => setInspectId(p.id)}
+                    onClick={() => { setPreviewZoom(1); setInspectId(pieceKey(p)); }}
                   >
                     {t('pattern.inspect')}
                   </button>
@@ -353,10 +355,15 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                   <Button size="sm" icon="close" onClick={() => setInspectId(null)} ariaLabel={t('shortcuts.close')} />
                 </div>
 
+                <div className="piece-zoom-controls">
+                  <Button icon="zoomOut" onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.25))} title={t('canvas.zoomOut')} />
+                  <Button onClick={() => setPreviewZoom(1)} title={t('pattern.zoomReset')}>{Math.round(previewZoom * 100)} %</Button>
+                  <Button icon="zoomIn" onClick={() => setPreviewZoom((z) => Math.min(3, z + 0.25))} title={t('canvas.zoomIn')} />
+                </div>
                 <div className="piece-modal-svg">
                   <svg
-                    width={Math.max(60, inspected.w * s)}
-                    height={Math.max(60, inspected.h * s)}
+                    width={Math.max(60, inspected.w * s) * previewZoom}
+                    height={Math.max(60, inspected.h * s) * previewZoom}
                     viewBox={`0 0 ${inspected.w} ${inspected.h}`}
                     role="img"
                     aria-label={pName}
@@ -409,15 +416,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                           strokeWidth={Math.max(0.3, 0.8 / s)}
                           strokeDasharray={`${3 / s} ${2 / s}`}
                         />
-                        <text
-                          x={pl.rect.x + pl.rect.w / 2}
-                          y={pl.rect.y + pl.rect.h / 2 + 3 / s}
-                          textAnchor="middle"
-                          fontSize={9 / s}
-                          fill="var(--ink-2)"
-                        >
-                          {pl.label}
-                        </text>
+                        <title>{pl.label}</title>
                       </g>
                     ))}
                     {showTiles ? tiles.map((tile) => (

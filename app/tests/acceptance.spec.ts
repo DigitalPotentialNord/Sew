@@ -226,7 +226,7 @@ test.describe('4 — Regelwerk und Warnungen', () => {
     await width.blur();
 
     // Warnungsleiste aufklappen und den vom Regelwerk angebotenen Fix anwenden
-    await page.getByRole('button', { name: /Warnungen/i }).first().click();
+    await page.locator('.pane.right').getByRole('button', { name: /Warnungen/i }).first().click();
     const pane = page.locator('.pane.right');
     await expect(pane).toContainText(/verbreitern/);
     // Die Außenkante der linken Innenfläche (.atelier-edge) hat die Breite der
@@ -435,7 +435,7 @@ test.describe('9 — PDF-Datei und Drehung', () => {
     await loadSchmuck(page);
     await page.locator('.canvas-svg g.mod').first().click({ force: true });
     await page.keyboard.press('r');
-    await page.getByRole('button', { name: /Warnungen/i }).first().click();
+    await page.locator('.pane.right').getByRole('button', { name: /Warnungen/i }).first().click();
     // V-G-13 (Gesamtüberlauf) + 3× V-G-14 (Zeilenraum-Überlauf der 3 Innen-Module;
     // M07 sitzt als echtes Außen-Snap-on-Modul an der Außenkante und belegt keinen Innenzeilen-Raum) +
     // V-M03-04/V-M09-01/V-M11-03 (Höhen-/Platzfehler der Innen-Module nach der Drehung) = 7.

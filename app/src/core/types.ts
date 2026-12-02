@@ -485,4 +485,6 @@ export interface ExtraMaterial {
   readonly basisKey: LocalizedKey;
   readonly basisValues: Readonly<Record<string, number | string>>;
   readonly purchaseHintKey?: LocalizedKey;
+  /** Gesamtlänge aller Stücke, wenn Stückzahl und Länge beide relevant sind. */
+  readonly totalLengthMm?: number;
 }

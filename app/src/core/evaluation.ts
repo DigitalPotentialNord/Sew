@@ -463,7 +463,7 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
       category: 'readiness',
       status: errors.length > 0 ? 'fail' : modules.length === 0 || warns.length > 0 ? 'warn' : 'pass',
       labelKey: 'eval.check.export',
-      detailKey: errors.length > 0 ? 'eval.check.export.fail' : 'eval.check.export.ok',
+      detailKey: errors.length === 1 ? 'eval.check.export.failOne' : errors.length > 0 ? 'eval.check.export.fail' : 'eval.check.export.ok',
       values: { fehler: errors.length, hinweise: warns.length },
     },
   ];

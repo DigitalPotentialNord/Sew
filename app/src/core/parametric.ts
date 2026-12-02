@@ -761,7 +761,7 @@ export function evaluateModuleParametrics(
           detachable: false,
           hasHardHardware: false,
         },
-        summaryKey: 'param.sum.needle',
+        summaryKey: paare === 1 ? 'param.sum.needleOne' : 'param.sum.needle',
         summaryValues: { paare, staerke, breite: w },
       };
     }

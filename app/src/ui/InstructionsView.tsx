@@ -7,7 +7,7 @@ import { moduleDef } from '../core/modules';
 import type { ModuleTypeId } from '../core/types';
 import { t } from '../i18n/de';
 import { Button, Panel } from './parts/primitives';
-import { Icon } from './icons';
+import { operationLabel } from './operationLabel';
 
 function loadDoneSteps(projectId: string): Set<string> {
   try {
@@ -138,8 +138,10 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
         </Panel>
 
         <Panel title={`${t('pattern.calibration')}`}>
-          <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <Icon name="ruler" size={22} />
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+            <svg width="50mm" height="50mm" viewBox="0 0 50 50" style={{ border: '1px solid var(--ink)', flex: 'none' }} role="img" aria-label={t('pattern.calibration')}>
+              <path d="M0,0 h50 v50 h-50 Z" fill="none" stroke="var(--ink)" strokeWidth={0.4} />
+            </svg>
             <p className="hint" style={{ margin: 0 }}>
               {t('pattern.calibrationHint')}
             </p>
@@ -203,7 +205,7 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
                         />
                         <span className="step-phase">{op.index}</span>
                         <span className="step-text">
-                          {t(op.titleKey, op.values)}
+                          {operationLabel(op, project)}
                           {spec ? (
                             <span className="step-ind-meta">
                               <span className="ind-badge">{spec.isoStitch}</span>
@@ -224,7 +226,7 @@ export function InstructionsView({ onPrint }: { onPrint: () => void }): JSX.Elem
         {c.operations.length === 0 ? <p className="hint">{t('instr.empty')}</p> : null}
 
         <p className="hint" style={{ marginTop: 16 }}>
-          Projekt: {project.name} · Nahtzugabe {project.settings.seamAllowanceMm} mm · {c.metrics.moduleCount} Module · Praxiswerte{' '}
+          Projekt: {project.name} · Nahtzugabe {project.settings.seamAllowanceMm} mm · {t(c.metrics.moduleCount === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: c.metrics.moduleCount })} · Praxiswerte{' '}
           {c.practiceVersion}
         </p>
       </div>

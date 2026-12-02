@@ -193,6 +193,8 @@ export interface MaterialLine {
    * Meterware („0,39 m“), nicht eine Zahl mit falscher Einheit.
    */
   readonly display?: string;
+  /** Gesamtlänge bei stückweise ausgewiesener Meterware. */
+  readonly totalLengthMm?: number;
   /** Kaufhinweis in Metern bei Meterware (Fläche ÷ Stoffbreite). */
   readonly meters?: number;
   readonly certainty: Certainty;
@@ -1659,6 +1661,11 @@ function buildMaterials(
       prev.amount += e.amount;
       prev.parts += 1;
       for (const s of e.sources) if (!prev.sources.includes(s)) prev.sources.push(s);
+      extraGroups.set(key, {
+        ...prev,
+        certainty: prev.certainty === 'estimated' || e.certainty === 'estimated' ? 'estimated' : 'exact',
+        ...(e.totalLengthMm !== undefined ? { totalLengthMm: (prev.totalLengthMm ?? 0) + e.totalLengthMm } : {}),
+      });
     } else {
       extraGroups.set(key, { ...e, parts: 1, sources: [...e.sources] });
     }
@@ -1672,8 +1679,9 @@ function buildMaterials(
       amount: e.unit === 'mm' ? Math.round(e.amount) : e.amount,
       unit: e.unit,
       certainty: e.certainty,
-      basisKey: partial ? 'basis.summe' : e.basisKey,
-      basisValues: partial ? { teile: e.parts, summe: Math.round(e.amount) } : e.basisValues,
+      basisKey: partial ? 'basis.summe' : e.basisKey === 'basis.druckknopf' && e.amount !== 1 ? 'basis.druckknopfMany' : e.basisKey,
+      basisValues: partial ? { teile: e.parts, summe: Math.round(e.amount) } : e.basisKey === 'basis.druckknopf' ? { ...e.basisValues, anzahl: e.amount } : e.basisValues,
+      ...(e.totalLengthMm !== undefined ? { totalLengthMm: e.totalLengthMm } : {}),
       ...(e.purchaseHintKey ? { purchaseHintKey: e.purchaseHintKey } : {}),
       sources: e.sources,
     });

@@ -4,7 +4,7 @@ import { mm } from '../core/geometry';
 import { downloadText, fileName } from '../core/export';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
-import { fmtMm, t } from '../i18n/de';
+import { fmtMm, materialSpec, t } from '../i18n/de';
 import type { MaterialLine } from '../core/construction';
 import { FabricPlanDiagram } from './FabricPlanDiagram';
 import { Button, Panel } from './parts/primitives';
@@ -94,7 +94,8 @@ export function MaterialsView(): JSX.Element {
       ...sorted.map((m) => {
         const mark = checked.has(itemKey(m)) ? '[x]' : '[ ]';
         const amt = m.display ?? formatAmount(m.amount, m.unit);
-        return `${mark} ${labelOf(m)} (${m.spec}): ${amt}`;
+        const length = m.totalLengthMm !== undefined ? ` · ${t('mat.lengthTotal', { length: m.totalLengthMm })}` : '';
+        return `${mark} ${labelOf(m)} (${materialSpec(m.spec, m.labelKey)}): ${amt}${length}`;
       }),
     ];
     return lines.join('\n');
@@ -117,7 +118,7 @@ export function MaterialsView(): JSX.Element {
           <div>
             <h2 className="doc-title">{t('mat.tab.title')}</h2>
             <p className="doc-sub">
-              {project.name} · {c.metrics.moduleCount} Module · {fmtMm(project.settings.fabricWidthMm, unit)} Stoffbreite
+              {project.name} · {t(c.metrics.moduleCount === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: c.metrics.moduleCount })} · {fmtMm(project.settings.fabricWidthMm, unit)} Stoffbreite
               {sorted.length > 0 ? ` · ${t('mat.checked', { done: doneCount, total: sorted.length })}` : ''}
             </p>
           </div>
@@ -174,17 +175,22 @@ export function MaterialsView(): JSX.Element {
                       </td>
                       <td>
                         <div className="check-label-main" style={{ fontWeight: 500 }}>{labelOf(m)}</div>
-                        <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{m.spec}</div>
+                        <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{materialSpec(m.spec, m.labelKey)}</div>
                       </td>
                       <td className="num" style={{ fontWeight: 600 }}>
                         {m.display ?? formatAmount(m.amount, m.unit)}
+                        {m.totalLengthMm !== undefined ? <div>{t('mat.lengthTotal', { length: m.totalLengthMm })}</div> : null}
                       </td>
                       <td>
                         <span className={`badge ${m.certainty === 'exact' ? 'exact' : 'est'}`}>
                           {m.certainty === 'exact' ? t('mat.tab.exact') : t('mat.tab.estimated')}
                         </span>
                       </td>
-                      <td style={{ color: 'var(--ink-2)', fontSize: 11.5 }}>{t(m.basisKey, m.basisValues)}</td>
+                      <td style={{ color: 'var(--ink-2)', fontSize: 11.5 }}>
+                        {(m.basisKey === 'basis.flaeche' || m.basisKey === 'basis.flaecheOne') && typeof m.basisValues.breite === 'number'
+                          ? t(`${m.basisKey}Display`, { ...m.basisValues, breite: fmtMm(m.basisValues.breite, unit) })
+                          : t(m.basisKey, m.basisValues)}
+                      </td>
                     </tr>
                   );
                 })}

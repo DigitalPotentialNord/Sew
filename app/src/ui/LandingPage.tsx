@@ -156,7 +156,7 @@ export function LandingPage(): JSX.Element {
                     </h3>
                     <p className="proj-card-desc">{desc}</p>
                     <p className="proj-card-meta">
-                      {size} · {t('tpl.modules', { n: modules })}
+                      {size} · {t(modules === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: modules })}
                     </p>
                     <Button
                       className="proj-card-action"

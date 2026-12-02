@@ -108,6 +108,8 @@ export const de = {
   'f.anzahl': 'Anzahl',
   'f.umfang': 'Umfang',
   'f.lasche-laenge': 'Länge',
+  'f.laenge': 'Länge',
+  'fix.parameter': 'Wert',
   'f.laschen-laenge': 'Länge',
   'f.laschen-breite': 'Breite',
   'f.knopf': 'Knopf ⌀',
@@ -285,6 +287,8 @@ export const de = {
 
   'basis.flaeche': '{teile} Teile · {flaeche} dm² · Zuschnitt auf {breite} mm · {verschnitt} % Verschnitt',
   'basis.flaecheOne': '{teile} Teil · {flaeche} dm² · Zuschnitt auf {breite} mm · {verschnitt} % Verschnitt',
+  'basis.flaecheDisplay': '{teile} Teile · {flaeche} dm² · Zuschnitt auf {breite} · {verschnitt} % Verschnitt',
+  'basis.flaecheOneDisplay': '{teile} Teil · {flaeche} dm² · Zuschnitt auf {breite} · {verschnitt} % Verschnitt',
   'basis.laenge': 'Exakt aus der Konstruktion: {laenge} mm',
   'basis.elastik': '{loops} Schlaufen × {loop} mm + {reserve} mm Reserve',
   'basis.gurtband': '{anzahl} × Umfang {umfang} mm + 2 × {nz} mm Nahtzugabe',
@@ -294,6 +298,19 @@ export const de = {
   'basis.klett': 'Klett, {anzahl}-fach',
   'basis.knopf': '⌀ {durchmesser} mm',
   'basis.druckknopf': '{anzahl} Druckknopf',
+  'basis.druckknopfMany': '{anzahl} Druckknöpfe',
+  'mat.lengthTotal': 'insgesamt {length} mm',
+  'mat.spec.canvas-240g': 'Canvas (ca. 240 g/m²)',
+  'mat.spec.canvas-kontrast-240g': 'Kontrast-Canvas (ca. 240 g/m²)',
+  'mat.spec.popeline': 'Popeline',
+  'mat.spec.h250': 'Vlieseline H250',
+  'mat.spec.vlies-80g': 'Vlies (ca. 80 g/m²)',
+  'mat.spec.vinyl-03mm': 'Vinyl (0,3 mm)',
+  'mat.spec.allnadel-40': 'Nähgarn Stärke 40',
+  'mat.spec.rv-endlos-4mm': 'Endlosreißverschluss, 4 mm',
+  'mat.spec.rv-trennbar-4mm': 'Teilbarer Reißverschluss, 4 mm',
+  'mat.spec.rv-spiral-3mm': 'Spiralreißverschluss, 3 mm',
+  'mat.spec.dimension': '{name} · {size} mm',
   'basis.verstaerkung': '{breite} × {hoehe} mm ohne Nahtzugabe',
   'basis.garn': 'Nahtlänge {naht} mm × Faktor {faktor}',
 
@@ -308,6 +325,7 @@ export const de = {
   'rule.V-G-01.detail': '{zeile} ({seite}) ist überfüllt: {belegt} mm belegt, {verfuegbar} mm verfügbar — {fehlt} mm fehlen.',
   'rule.V-G-03.title': 'Noch kein Innenleben',
   'rule.V-G-03.detail': 'Das Etui ist {breite} × {hoehe} mm groß und hat {module} Module.',
+  'rule.V-G-03.detailOne': 'Das Etui ist {breite} × {hoehe} mm groß und hat 1 Modul.',
   'rule.V-G-05.title': 'Eckenradius zu klein',
   'rule.V-G-05.detail': 'Radius {radius} mm ist kleiner als Nahtzugabe {nz} mm + 2 mm — die Naht franst an der Ecke.',
   'rule.V-G-07.title': 'Zeile kaum gefüllt',
@@ -501,7 +519,13 @@ export const de = {
   'op.baste-channel': 'Kanal mit der Unterkante auf das Panel heften (Höhe {hoehe} mm).',
   'op.stitch-divider-one': '1 Trennnaht von unten nach oben steppen und oben verriegeln (Kanalhöhe {hoehe} mm).',
   'op.stitch-dividers': '{naehte} Trennnähte von unten nach oben steppen und oben verriegeln (Kanalhöhe {hoehe} mm).',
-  'op.make-strap': '{anzahl} Lasche(n) längs falten, beide Kanten zur Mitte, erneut falten und die Längskanten steppen.',
+  'op.make-strap-one': '1 Lasche längs falten, beide Kanten zur Mitte, erneut falten und die Längskanten steppen.',
+  'op.make-strap': '{anzahl} Laschen längs falten, beide Kanten zur Mitte, erneut falten und die Längskanten steppen.',
+  'instr.moduleContext': 'Modul {nr} · {side} · Nadelstärke {strength} mm',
+  'pattern.zoomReset': 'Zoom auf 100 % zurücksetzen',
+  'props.roundedMm': 'Auf ganze Millimeter gerundet.',
+  'proj.neverSaved': 'Noch nicht gespeichert',
+  'proj.lastSaved': 'zuletzt gespeichert {date}',
   'op.attach-strap': 'Lasche in die Panelnaht einlegen — {ueberlappung} mm Überlappung, Enden zeigen nach innen.',
   'op.attach-button-tab': 'Klapplasche in die Panelnaht einlegen — {laenge} mm Laschenlänge, Knopfloch zeigt nach außen.',
   'op.make-button-tab': 'Laschenstreifen ({laenge} mm) längs falten, Knopfloch am Ende nähen.',
@@ -524,8 +548,9 @@ export const de = {
   'op.thread-drawstring': 'Kordelzug ({laenge} mm Gummi) durch den Tunnel ziehen und verknoten.',
   'op.fuse-scissors': 'Scherenfach auf halber Höhe ({hoehe} mm) verstärken.',
   'op.close-panel': 'Panelnaht schließen: außen und Futter rechts auf rechts, alle Modulzulagen ({module} Module) mitfassen, Nahtzugabe {nz} mm.',
+  'op.close-panel.one': 'Panelnaht schließen: außen und Futter rechts auf rechts, die Modulzulage (1 Modul) mitfassen, Nahtzugabe {nz} mm.',
   'op.turn-panel': 'Panel durch die Wendeöffnung wenden (Nahtzugabe {nz} mm), Ecken ausformen.',
-  'op.topstitch-edge': 'Knappkantig ({nz} mm) umlaufend absteppen und die Wendeöffnung schließen.',
+  'op.topstitch-edge': 'Knappkantig (2–3 mm) umlaufend absteppen und die Wendeöffnung schließen.',
   'op.final-check': 'Fertigstellung prüfen: alle Zuschnittteile, alle Fächer erreichbar, Verschluss schließt.',
 
   // ── Materialtab ────────────────────────────────────────────────────────────
@@ -540,7 +565,7 @@ export const de = {
   'mat.tab.empty': 'Noch keine Teile — füge ein Modul hinzu.',
   'mat.tab.rows': '{rows} Reihen · {height} mm Stoffhöhe',
   'mat.tab.row': '{rows} Reihe · {height} mm Stoffhöhe',
-  'mat.tab.legend': 'exakt = aus der Konstruktion gerechnet · geschätzt = mit Verschnitt und Stoffbreite geschätzt',
+  'mat.tab.legend': 'exakt = aus der Konstruktion gerechnet · geschätzt = mit Verschnitt und Stoffbreite geschätzt.',
   'mat.tab.threadNote': 'Garn ist immer geschätzt.',
 
   // ── Schnittmuster-Tab ──────────────────────────────────────────────────────
@@ -844,6 +869,7 @@ export const de = {
   'eval.check.export': 'Fertigungs- & Exportfreigabe',
   'eval.check.export.ok': '0 Fehler · {hinweise} Hinweise',
   'eval.check.export.fail': '{fehler} harte Fehler blockieren den Export',
+  'eval.check.export.failOne': '1 harter Fehler blockiert den Export',
 
   // ── Fehlende Kernfunktionen: Zeilen, Struktur, Mehrfachauswahl, Zugeklappt, Näh-Workflow ──
   'top.wizard': 'Assistent',
@@ -1287,6 +1313,8 @@ export const de = {
   'param.sum.elastic': '{loops} von max. {max} Schlaufen · {dehnung} % Banddehnung',
   'param.sum.webbingLoop': '{anzahl} Gurtbandschlaufen für Ø ca. {dia} mm (Umfang {umfang} mm)',
   'param.sum.needle': '{paare} Kanäle für {staerke} mm Nadeln · exakte Breite {breite} mm',
+  'param.sum.needleOne': '1 Kanal für {staerke} mm Nadeln · exakte Breite {breite} mm',
+  'tpl.moduleOne': '1 Modul',
   'param.sum.velcro': '{anzahl} Klettlaschen ({laenge} mm) · {haft} cm² Haftfläche',
   'param.sum.button': 'Knopf Ø {knopf} mm · Knopfloch {loch} mm · Lasche {lasche} mm',
   'param.sum.rings': '{ringe} von max. {max} Ringen · Größe {groesse} (Ø {durchmesser} mm) · Band {laenge} × {band} mm',
@@ -1876,12 +1904,25 @@ export const de = {
 export type StringKey = keyof typeof de;
 
 export function t(key: string, values?: Readonly<Record<string, number | string | undefined>>): string {
-  const raw = (de as Record<string, string>)[key] ?? key;
+  const pluralKey = values?.module === 1 && key === 'rule.V-G-03.detail' ? 'rule.V-G-03.detailOne'
+    : values?.module === 1 && key === 'op.close-panel' ? 'op.close-panel.one'
+      : key;
+  const raw = (de as Record<string, string>)[pluralKey] ?? key;
   if (!values) return raw;
   return raw.replace(/\{(\w+)\}/g, (m, name: string) => {
     const v = values[name];
     return v === undefined ? m : String(v);
   });
+}
+
+/** Material-Spezifikationen bleiben intern maschinenlesbar, erscheinen aber nie als Slug. */
+export function materialSpec(spec: string, labelKey: string): string {
+  const key = `mat.spec.${spec}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  const size = /-(\d+(?:-\d+)?)mm(?:-|$)/.exec(spec)?.[1]?.replace('-', ',');
+  const label = t(labelKey);
+  return size ? t('mat.spec.dimension', { name: label, size }) : label;
 }
 
 /** Zahl + Einheit, schön formatiert (deutsche Schreibweise). */
