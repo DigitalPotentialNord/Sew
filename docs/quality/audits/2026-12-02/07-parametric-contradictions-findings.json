@@ -1,0 +1,2700 @@
+{
+  "schemaVersion": 1,
+  "audit": "07/08 additive forensic verification",
+  "repository": "DigitalPotentialNord/Sew",
+  "baseCommit": "d9c1fb549b5ebed6e7c430b0c1350cf6b9750444",
+  "branch": "arena/48690e92-sew",
+  "date": "2026-12-03",
+  "mode": "audit-only; production, existing tests and existing docs unchanged",
+  "baseline": {
+    "vitestFiles": 36,
+    "vitestTests": 613,
+    "vitestFailed": 0,
+    "buildCheck": "green",
+    "playwright": "111/112 (known landing subpixel assertion)"
+  },
+  "publications": {
+    "122": {
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/122",
+      "owns": [
+        "M02 rounded pitch vs V-M02-01",
+        "M12 rounded pitch/14-vs-15 threshold vs V-M12-01"
+      ],
+      "action": "created and refined"
+    },
+    "89": {
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/89",
+      "commentId": 7375148134,
+      "commentUrl": "https://github.com/DigitalPotentialNord/Sew/issues/89#issuecomment-7375148134",
+      "owns": [
+        "M01 capacity height vs V-M01-04",
+        "M04 capacity vs V-M04-01",
+        "M07/M08 parametric divergence"
+      ],
+      "action": "comment added"
+    },
+    "60": {
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/60",
+      "commentId": 7375028915,
+      "commentUrl": "https://github.com/DigitalPotentialNord/Sew/issues/60#issuecomment-7375028915",
+      "owns": [
+        "M01/M03 inhaltTiefe footprint-vs-net overlap"
+      ],
+      "action": "comment added"
+    },
+    "123": {
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/123",
+      "owns": [
+        "M17 fensterMaterial=netz produces vinyl-03mm material"
+      ],
+      "action": "created"
+    }
+  },
+  "findings": [
+    {
+      "id": "M02-M12-ROUNDED-PITCH",
+      "issue": 122,
+      "severity": "P1",
+      "mechanism": {
+        "M02": {
+          "capacity": "round((w-(n-1)*steg)/n), fits=pitch>=15; default steg=4",
+          "validation": "unrounded (w-(n-1)*steg)/sections < 15; default steg=0"
+        },
+        "M12": {
+          "capacity": "round(w/n), fits=pitch>=14 and height condition",
+          "validation": "unrounded w/sections < 15"
+        }
+      },
+      "cases": [
+        {
+          "id": "M02-A",
+          "parameters": {
+            "breite": 31,
+            "hoehe": 69,
+            "sections": 2,
+            "steg": 2
+          },
+          "nz": 10,
+          "hash": "000da40c",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 31,
+            "h": 69
+          },
+          "capacity": {
+            "current": 2,
+            "maxAtCurrentSize": 1,
+            "absoluteMax": 12,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 32,
+            "requiredHeightMm": 35,
+            "slotPitchMm": 15,
+            "openingWidthMm": 13,
+            "fits": true
+          },
+          "usableMm": [
+            23,
+            55
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-M02-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15,
+                "sections": 2
+              },
+              "fix": {
+                "kind": "setParam",
+                "moduleId": "m_c3a8e72921962",
+                "key": "sections",
+                "value": 2
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-M02-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15,
+                "sections": 2
+              }
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 14,
+                "belegt": 31,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 1,
+          "score": 49,
+          "verdict": "blocked",
+          "canExport": {
+            "ok": false,
+            "errorCount": 1,
+            "warnCount": 1,
+            "score": 49,
+            "grade": "F"
+          }
+        },
+        {
+          "id": "M02-B",
+          "parameters": {
+            "breite": 58,
+            "hoehe": 80,
+            "sections": 4,
+            "steg": 0
+          },
+          "nz": 10,
+          "hash": "ec3dee0e",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 58,
+            "h": 80
+          },
+          "capacity": {
+            "current": 4,
+            "maxAtCurrentSize": 3,
+            "absoluteMax": 12,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 60,
+            "requiredHeightMm": 35,
+            "slotPitchMm": 15,
+            "openingWidthMm": 13,
+            "fits": true
+          },
+          "usableMm": [
+            52,
+            66
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-M02-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15,
+                "sections": 4
+              },
+              "fix": {
+                "kind": "setParam",
+                "moduleId": "m_b1b490c6eddc4",
+                "key": "sections",
+                "value": 3
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-M02-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15,
+                "sections": 4
+              }
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 26,
+                "belegt": 58,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 1,
+          "score": 49,
+          "verdict": "blocked",
+          "canExport": {
+            "ok": false,
+            "errorCount": 1,
+            "warnCount": 1,
+            "score": 49,
+            "grade": "F"
+          }
+        },
+        {
+          "id": "M12-A",
+          "parameters": {
+            "breite": 59,
+            "hoehe": 68,
+            "sections": 4,
+            "schraeg": true
+          },
+          "nz": 10,
+          "hash": "536d6912",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 59,
+            "h": 68
+          },
+          "capacity": {
+            "current": 4,
+            "maxAtCurrentSize": 4,
+            "absoluteMax": 6,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 56,
+            "requiredHeightMm": 55,
+            "slotPitchMm": 15,
+            "fits": true
+          },
+          "usableMm": [
+            53,
+            49
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-M12-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15
+              },
+              "fix": {
+                "kind": "setParam",
+                "moduleId": "m_5c14676734846",
+                "key": "sections",
+                "value": 3
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-M12-01",
+              "severity": "error",
+              "values": {
+                "teil": 15,
+                "min": 15
+              }
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 27,
+                "belegt": 59,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 1,
+          "score": 49,
+          "verdict": "blocked",
+          "canExport": {
+            "ok": false,
+            "errorCount": 1,
+            "warnCount": 1,
+            "score": 49,
+            "grade": "F"
+          }
+        },
+        {
+          "id": "M12-B",
+          "parameters": {
+            "breite": 54,
+            "hoehe": 120,
+            "sections": 4,
+            "schraeg": true
+          },
+          "nz": 10,
+          "hash": "cdb896fe",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 54,
+            "h": 120
+          },
+          "capacity": {
+            "current": 4,
+            "maxAtCurrentSize": 3,
+            "absoluteMax": 6,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 56,
+            "requiredHeightMm": 55,
+            "slotPitchMm": 14,
+            "fits": true
+          },
+          "usableMm": [
+            48,
+            86
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-M12-01",
+              "severity": "error",
+              "values": {
+                "teil": 14,
+                "min": 15
+              },
+              "fix": {
+                "kind": "setParam",
+                "moduleId": "m_d36b2302174d8",
+                "key": "sections",
+                "value": 3
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-M12-01",
+              "severity": "error",
+              "values": {
+                "teil": 14,
+                "min": 15
+              }
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 25,
+                "belegt": 54,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 1,
+          "score": 49,
+          "verdict": "blocked",
+          "canExport": {
+            "ok": false,
+            "errorCount": 1,
+            "warnCount": 1,
+            "score": 49,
+            "grade": "F"
+          }
+        }
+      ],
+      "controls": [
+        {
+          "id": "M02-control",
+          "parameters": {
+            "breite": 60,
+            "hoehe": 80,
+            "sections": 4,
+            "steg": 0
+          },
+          "nz": 10,
+          "hash": "d20f7c49",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 60,
+            "h": 80
+          },
+          "capacity": {
+            "current": 4,
+            "maxAtCurrentSize": 4,
+            "absoluteMax": 12,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 60,
+            "requiredHeightMm": 35,
+            "slotPitchMm": 15,
+            "openingWidthMm": 13,
+            "fits": true
+          },
+          "usableMm": [
+            54,
+            66
+          ],
+          "moduleFindings": [],
+          "allFindings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 27,
+                "belegt": 60,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "canExport": {
+            "ok": true,
+            "errorCount": 0,
+            "warnCount": 1,
+            "score": 89,
+            "grade": "B"
+          }
+        },
+        {
+          "id": "M12-control",
+          "parameters": {
+            "breite": 60,
+            "hoehe": 120,
+            "sections": 4,
+            "schraeg": true
+          },
+          "nz": 10,
+          "hash": "c69efccb",
+          "footprint": {
+            "x": 10,
+            "y": 10,
+            "w": 60,
+            "h": 120
+          },
+          "capacity": {
+            "current": 4,
+            "maxAtCurrentSize": 4,
+            "absoluteMax": 6,
+            "unitKey": "cap.unit.faecher",
+            "requiredWidthMm": 56,
+            "requiredHeightMm": 55,
+            "slotPitchMm": 15,
+            "fits": true
+          },
+          "usableMm": [
+            54,
+            86
+          ],
+          "moduleFindings": [],
+          "allFindings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn",
+              "values": {
+                "hoehe": 200
+              }
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info",
+              "values": {
+                "zeile": "Zeile 1",
+                "pct": 27,
+                "belegt": 60,
+                "verfuegbar": 220
+              }
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "canExport": {
+            "ok": true,
+            "errorCount": 0,
+            "warnCount": 1,
+            "score": 89,
+            "grade": "B"
+          }
+        }
+      ],
+      "systematicSweeps": {
+        "context": {
+          "channelFreeMm": 480,
+          "rowHeightMm": 480,
+          "nz": 10
+        },
+        "M02": {
+          "parameters": "steg=0,h=80,w=30..80,sections=1..12",
+          "count": 5,
+          "states": [
+            {
+              "w": 44,
+              "n": 3,
+              "pitch": 15,
+              "actual": 14.666666666666666,
+              "req": 45,
+              "usable": 38,
+              "errs": [
+                "V-M02-01"
+              ]
+            },
+            {
+              "w": 58,
+              "n": 4,
+              "pitch": 15,
+              "actual": 14.5,
+              "req": 60,
+              "usable": 52,
+              "errs": [
+                "V-M02-01"
+              ]
+            },
+            {
+              "w": 59,
+              "n": 4,
+              "pitch": 15,
+              "actual": 14.75,
+              "req": 60,
+              "usable": 53,
+              "errs": [
+                "V-M02-01"
+              ]
+            },
+            {
+              "w": 73,
+              "n": 5,
+              "pitch": 15,
+              "actual": 14.6,
+              "req": 75,
+              "usable": 67,
+              "errs": [
+                "V-M02-01"
+              ]
+            },
+            {
+              "w": 74,
+              "n": 5,
+              "pitch": 15,
+              "actual": 14.8,
+              "req": 75,
+              "usable": 68,
+              "errs": [
+                "V-M02-01"
+              ]
+            }
+          ]
+        },
+        "M12": {
+          "parameters": "h=120,schraeg=true,w=30..80,sections=1..6",
+          "count": 17,
+          "states": [
+            {
+              "w": 41,
+              "n": 3,
+              "pitch": 14,
+              "actual": 13.666666666666666,
+              "req": 42,
+              "usable": 35,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 42,
+              "n": 3,
+              "pitch": 14,
+              "actual": 14,
+              "req": 42,
+              "usable": 36,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 43,
+              "n": 3,
+              "pitch": 14,
+              "actual": 14.333333333333334,
+              "req": 42,
+              "usable": 37,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 44,
+              "n": 3,
+              "pitch": 15,
+              "actual": 14.666666666666666,
+              "req": 42,
+              "usable": 38,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 54,
+              "n": 4,
+              "pitch": 14,
+              "actual": 13.5,
+              "req": 56,
+              "usable": 48,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 55,
+              "n": 4,
+              "pitch": 14,
+              "actual": 13.75,
+              "req": 56,
+              "usable": 49,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 56,
+              "n": 4,
+              "pitch": 14,
+              "actual": 14,
+              "req": 56,
+              "usable": 50,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 57,
+              "n": 4,
+              "pitch": 14,
+              "actual": 14.25,
+              "req": 56,
+              "usable": 51,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 58,
+              "n": 4,
+              "pitch": 15,
+              "actual": 14.5,
+              "req": 56,
+              "usable": 52,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 59,
+              "n": 4,
+              "pitch": 15,
+              "actual": 14.75,
+              "req": 56,
+              "usable": 53,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 68,
+              "n": 5,
+              "pitch": 14,
+              "actual": 13.6,
+              "req": 70,
+              "usable": 62,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 69,
+              "n": 5,
+              "pitch": 14,
+              "actual": 13.8,
+              "req": 70,
+              "usable": 63,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 70,
+              "n": 5,
+              "pitch": 14,
+              "actual": 14,
+              "req": 70,
+              "usable": 64,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 71,
+              "n": 5,
+              "pitch": 14,
+              "actual": 14.2,
+              "req": 70,
+              "usable": 65,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 72,
+              "n": 5,
+              "pitch": 14,
+              "actual": 14.4,
+              "req": 70,
+              "usable": 66,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 73,
+              "n": 5,
+              "pitch": 15,
+              "actual": 14.6,
+              "req": 70,
+              "usable": 67,
+              "errs": [
+                "V-M12-01"
+              ]
+            },
+            {
+              "w": 74,
+              "n": 5,
+              "pitch": 15,
+              "actual": 14.8,
+              "req": 70,
+              "usable": 68,
+              "errs": [
+                "V-M12-01"
+              ]
+            }
+          ]
+        }
+      },
+      "t8RandomCensus": {
+        "seed": 20261205,
+        "samplesPerModule": 1200,
+        "fitsErr": {
+          "M02": 16,
+          "M12": 14
+        },
+        "falseNoErr": {
+          "M01": 220,
+          "M02": 0,
+          "M04": 11,
+          "M12": 94
+        },
+        "note": "Separate samples; do not add sweep and random counts. falseNoErr is not independently a defect."
+      },
+      "importantAcceptanceCorrection": "Do not impose fits => requiredWidthMm <= usableWidthMm: valid exact-15mm controls violate it (M02 60>54, M12 56>54). Align or redefine fields first."
+    },
+    {
+      "id": "M01-CAPACITY-HEIGHT-VS-RULE",
+      "issue": 89,
+      "commentId": 7375148134,
+      "severity": "P1-family",
+      "mechanism": {
+        "capacity": "h >= saumbreite + 16",
+        "validation": "V-M01-04 when saum=einschlag and saumbreite > h/2, i.e. h >= 2*saumbreite required"
+      },
+      "cases": {
+        "contradiction": {
+          "params": {
+            "breite": 24,
+            "hoehe": 44,
+            "saum": "einschlag",
+            "saumbreite": 25,
+            "inhaltTiefe": 4
+          },
+          "hash": "470c7bfc",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 24,
+            "h": 44
+          },
+          "capacity": {
+            "current": 1,
+            "maxAtCurrentSize": 1,
+            "absoluteMax": 1,
+            "unitKey": "cap.unit.fach",
+            "requiredWidthMm": 30,
+            "requiredHeightMm": 41,
+            "openingWidthMm": 16,
+            "volumeCm3": 1,
+            "fits": true
+          },
+          "usable": [
+            16,
+            15
+          ],
+          "minFunctional": [
+            30,
+            41
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-M01-04",
+              "severity": "error",
+              "values": {
+                "saum": 25,
+                "hoehe": 44
+              }
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn",
+              "values": {
+                "typ": "M01",
+                "ueberstand": 15,
+                "nz": 10
+              }
+            },
+            {
+              "ruleId": "V-M01-02",
+              "severity": "warn",
+              "values": {
+                "breite": 24,
+                "min": 30
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-M01-04",
+              "severity": "error"
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-M01-02",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info"
+            }
+          ],
+          "errors": 1,
+          "warns": 3,
+          "score": 49,
+          "verdict": "blocked",
+          "canExport": {
+            "ok": false,
+            "errorCount": 1,
+            "warnCount": 3,
+            "score": 49,
+            "grade": "F"
+          }
+        },
+        "half-control": {
+          "params": {
+            "breite": 24,
+            "hoehe": 44,
+            "saum": "einschlag",
+            "saumbreite": 22,
+            "inhaltTiefe": 4
+          },
+          "hash": "3e113b7f",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 24,
+            "h": 44
+          },
+          "capacity": {
+            "current": 1,
+            "maxAtCurrentSize": 1,
+            "absoluteMax": 1,
+            "unitKey": "cap.unit.fach",
+            "requiredWidthMm": 30,
+            "requiredHeightMm": 38,
+            "openingWidthMm": 16,
+            "volumeCm3": 2,
+            "fits": true
+          },
+          "usable": [
+            16,
+            18
+          ],
+          "minFunctional": [
+            30,
+            38
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn",
+              "values": {
+                "typ": "M01",
+                "ueberstand": 12,
+                "nz": 10
+              }
+            },
+            {
+              "ruleId": "V-M01-02",
+              "severity": "warn",
+              "values": {
+                "breite": 24,
+                "min": 30
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-M01-02",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info"
+            }
+          ],
+          "errors": 0,
+          "warns": 3,
+          "score": 82,
+          "verdict": "caution",
+          "canExport": {
+            "ok": true,
+            "errorCount": 0,
+            "warnCount": 3,
+            "score": 82,
+            "grade": "C"
+          }
+        },
+        "valid-control": {
+          "params": {
+            "breite": 70,
+            "hoehe": 70,
+            "saum": "einschlag",
+            "saumbreite": 10,
+            "inhaltTiefe": 4
+          },
+          "hash": "1214acb4",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 70,
+            "h": 70
+          },
+          "capacity": {
+            "current": 1,
+            "maxAtCurrentSize": 1,
+            "absoluteMax": 1,
+            "unitKey": "cap.unit.fach",
+            "requiredWidthMm": 30,
+            "requiredHeightMm": 30,
+            "openingWidthMm": 62,
+            "volumeCm3": 21,
+            "fits": true
+          },
+          "usable": [
+            62,
+            56
+          ],
+          "minFunctional": [
+            30,
+            30
+          ],
+          "moduleFindings": [],
+          "allFindings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info"
+            }
+          ],
+          "errors": 0,
+          "warns": 1,
+          "score": 89,
+          "verdict": "caution",
+          "canExport": {
+            "ok": true,
+            "errorCount": 0,
+            "warnCount": 1,
+            "score": 89,
+            "grade": "B"
+          }
+        },
+        "wide-half-control": {
+          "params": {
+            "breite": 30,
+            "hoehe": 50,
+            "saum": "einschlag",
+            "saumbreite": 25,
+            "inhaltTiefe": 0
+          },
+          "hash": "d8173262",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 30,
+            "h": 50
+          },
+          "capacity": {
+            "current": 1,
+            "maxAtCurrentSize": 1,
+            "absoluteMax": 1,
+            "unitKey": "cap.unit.fach",
+            "requiredWidthMm": 30,
+            "requiredHeightMm": 41,
+            "openingWidthMm": 22,
+            "volumeCm3": 4,
+            "fits": true
+          },
+          "usable": [
+            22,
+            21
+          ],
+          "minFunctional": [
+            30,
+            41
+          ],
+          "moduleFindings": [
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn",
+              "values": {
+                "typ": "M01",
+                "ueberstand": 15,
+                "nz": 10
+              }
+            }
+          ],
+          "allFindings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-07",
+              "severity": "info"
+            }
+          ],
+          "errors": 0,
+          "warns": 2,
+          "score": 87,
+          "verdict": "caution",
+          "canExport": {
+            "ok": true,
+            "errorCount": 0,
+            "warnCount": 2,
+            "score": 87,
+            "grade": "C"
+          }
+        }
+      },
+      "t8RandomCensus": {
+        "samples": 1200,
+        "fitsErr": 1,
+        "falseNoErr": 220
+      }
+    },
+    {
+      "id": "M03-DEPTH-FOOTPRINT-NET-OVERLAP",
+      "issue": 60,
+      "commentId": 7375028915,
+      "severity": "P0-family",
+      "mechanism": "width() reserves only breite; pieces rv-beutel/rv-futter use w+inhaltTiefe",
+      "primaryCase": {
+        "rects": [
+          {
+            "id": "m_c2706b4b8a7ah",
+            "rect": {
+              "x": 10,
+              "y": 10,
+              "w": 90,
+              "h": 70
+            }
+          },
+          {
+            "id": "m_157524f1d57ei",
+            "rect": {
+              "x": 100,
+              "y": 10,
+              "w": 90,
+              "h": 70
+            }
+          }
+        ],
+        "pieces": [
+          {
+            "id": "rv-beutel",
+            "net": [
+              115,
+              70
+            ],
+            "cut": [
+              135,
+              90
+            ],
+            "netRect": {
+              "x": 10,
+              "y": 10,
+              "w": 115,
+              "h": 70
+            }
+          },
+          {
+            "id": "rv-futter",
+            "net": [
+              115,
+              70
+            ],
+            "cut": [
+              135,
+              90
+            ],
+            "netRect": {
+              "x": 10,
+              "y": 10,
+              "w": 115,
+              "h": 70
+            }
+          }
+        ],
+        "findings": [
+          {
+            "id": "V-G-10",
+            "s": "warn"
+          }
+        ],
+        "errorCount": 0,
+        "warnCount": 1,
+        "score": 89,
+        "verdict": "caution",
+        "exportAllowed": true
+      },
+      "matrix": [
+        {
+          "case": "nz4w90d0",
+          "rects": [
+            {
+              "id": "m_fca47a0599e02",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_f179b3a9dc573",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                98,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                98,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz4w90d25",
+          "rects": [
+            {
+              "id": "m_5833b1f3aba05",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_063c5222be3f6",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                123,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 115,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                123,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 115,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz4w160d0",
+          "rects": [
+            {
+              "id": "m_f194a0ed10088",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_6d4d3a5d31559",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                168,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                168,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz4w160d25",
+          "rects": [
+            {
+              "id": "m_debb8fedf5c8b",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_60d74e7f0634c",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                193,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 185,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                193,
+                78
+              ],
+              "netRect": {
+                "x": 4,
+                "y": 4,
+                "w": 185,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz10w90d0",
+          "rects": [
+            {
+              "id": "m_ce5ffa1b4d82e",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_57282f20edabf",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                110,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                110,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz10w90d25",
+          "rects": [
+            {
+              "id": "m_c2706b4b8a7ah",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_157524f1d57ei",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                135,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 115,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                135,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 115,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz10w160d0",
+          "rects": [
+            {
+              "id": "m_190ec73622fck",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_6f3c92485bf0l",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                180,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                180,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz10w160d25",
+          "rects": [
+            {
+              "id": "m_6c08ff2de3e6n",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_c364058da656o",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                205,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 185,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                205,
+                90
+              ],
+              "netRect": {
+                "x": 10,
+                "y": 10,
+                "w": 185,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "warnCount": 1,
+          "score": 89,
+          "verdict": "caution",
+          "exportAllowed": true
+        },
+        {
+          "case": "nz20w90d0",
+          "rects": [
+            {
+              "id": "m_61b98f2455deq",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_29d91c9ce292r",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                130,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                90,
+                70
+              ],
+              "cut": [
+                130,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-05",
+              "s": "error"
+            },
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 3,
+          "score": 49,
+          "verdict": "blocked",
+          "exportAllowed": false
+        },
+        {
+          "case": "nz20w90d25",
+          "rects": [
+            {
+              "id": "m_5d8e6ae4ead4t",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_59143b14cbefu",
+              "rect": {
+                "x": 100,
+                "y": 10,
+                "w": 90,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                155,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 115,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                115,
+                70
+              ],
+              "cut": [
+                155,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 115,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-05",
+              "s": "error"
+            },
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 3,
+          "score": 49,
+          "verdict": "blocked",
+          "exportAllowed": false
+        },
+        {
+          "case": "nz20w160d0",
+          "rects": [
+            {
+              "id": "m_33399ea064a3w",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_d6ce12c16bc8x",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                200,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                160,
+                70
+              ],
+              "cut": [
+                200,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-05",
+              "s": "error"
+            },
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 3,
+          "score": 49,
+          "verdict": "blocked",
+          "exportAllowed": false
+        },
+        {
+          "case": "nz20w160d25",
+          "rects": [
+            {
+              "id": "m_1f709564bf5dz",
+              "rect": {
+                "x": 10,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            },
+            {
+              "id": "m_560b3cfc2ed310",
+              "rect": {
+                "x": 170,
+                "y": 10,
+                "w": 160,
+                "h": 70
+              }
+            }
+          ],
+          "pieces": [
+            {
+              "id": "rv-beutel",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                225,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 185,
+                "h": 70
+              }
+            },
+            {
+              "id": "rv-futter",
+              "net": [
+                185,
+                70
+              ],
+              "cut": [
+                225,
+                110
+              ],
+              "netRect": {
+                "x": 20,
+                "y": 20,
+                "w": 185,
+                "h": 70
+              }
+            }
+          ],
+          "findings": [
+            {
+              "id": "V-G-05",
+              "s": "error"
+            },
+            {
+              "id": "V-G-10",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            },
+            {
+              "id": "V-G-24",
+              "s": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "warnCount": 3,
+          "score": 49,
+          "verdict": "blocked",
+          "exportAllowed": false
+        }
+      ],
+      "negativeControls": [
+        "depth=0 keeps net width equal to footprint",
+        "NZ20 has independent V-G-05 error; not counted as collision detection",
+        "70mm width variant is width-invalid and excluded"
+      ]
+    },
+    {
+      "id": "M17-NET-SELECTION-PRODUCES-VINYL-MATERIAL",
+      "issue": 123,
+      "severity": "P2",
+      "mechanism": "fensterMaterial selects summary/hardware/noteKey but pieces hard-code material='vinyl'; buildMaterials assigns spec='vinyl-03mm'",
+      "cases": [
+        {
+          "selectedMaterial": "vinyl",
+          "nz": 4,
+          "summary": "Vinyl-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipVinyl",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-vinyl",
+            "w": 188,
+            "h": 82,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.2777,
+              "unit": "m2",
+              "display": "0,38 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2612,
+              "unit": "m2",
+              "display": "0,38 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 20713,
+              "unit": "mm",
+              "display": "20,71 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0154,
+              "unit": "m2",
+              "display": "0,11 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "exportOk": true,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": false,
+            "vinylSummary": true,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        },
+        {
+          "selectedMaterial": "vinyl",
+          "nz": 10,
+          "summary": "Vinyl-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipVinyl",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-vinyl",
+            "w": 200,
+            "h": 94,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.2976,
+              "unit": "m2",
+              "display": "0,40 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2752,
+              "unit": "m2",
+              "display": "0,40 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 21529,
+              "unit": "mm",
+              "display": "21,53 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0188,
+              "unit": "m2",
+              "display": "0,12 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "exportOk": true,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": false,
+            "vinylSummary": true,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        },
+        {
+          "selectedMaterial": "vinyl",
+          "nz": 20,
+          "summary": "Vinyl-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipVinyl",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-vinyl",
+            "w": 220,
+            "h": 114,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.3326,
+              "unit": "m2",
+              "display": "0,42 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2992,
+              "unit": "m2",
+              "display": "0,42 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 22889,
+              "unit": "mm",
+              "display": "22,89 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0251,
+              "unit": "m2",
+              "display": "0,14 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-05",
+              "severity": "error"
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "exportOk": false,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": false,
+            "vinylSummary": true,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        },
+        {
+          "selectedMaterial": "netz",
+          "nz": 4,
+          "summary": "Netz-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipMesh",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-netz",
+            "w": 188,
+            "h": 82,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.2777,
+              "unit": "m2",
+              "display": "0,38 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2612,
+              "unit": "m2",
+              "display": "0,38 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 20713,
+              "unit": "mm",
+              "display": "20,71 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0154,
+              "unit": "m2",
+              "display": "0,11 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "exportOk": true,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": true,
+            "vinylSummary": false,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        },
+        {
+          "selectedMaterial": "netz",
+          "nz": 10,
+          "summary": "Netz-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipMesh",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-netz",
+            "w": 200,
+            "h": 94,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.2976,
+              "unit": "m2",
+              "display": "0,40 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2752,
+              "unit": "m2",
+              "display": "0,40 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 21529,
+              "unit": "mm",
+              "display": "21,53 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0188,
+              "unit": "m2",
+              "display": "0,12 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 0,
+          "exportOk": true,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": true,
+            "vinylSummary": false,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        },
+        {
+          "selectedMaterial": "netz",
+          "nz": 20,
+          "summary": "Netz-RV 180 mm",
+          "hardwareSummaryKey": "hw.zipMesh",
+          "windowPiece": {
+            "id": "sicht-fenster",
+            "nameKey": "piece.sicht-fenster",
+            "material": "vinyl",
+            "noteKey": "note.sicht-netz",
+            "w": 220,
+            "h": 114,
+            "netW": 180,
+            "netH": 74,
+            "count": 1
+          },
+          "materials": [
+            {
+              "kind": "fabric",
+              "spec": "canvas-240g",
+              "labelKey": "mat.fabric",
+              "amount": 0.3326,
+              "unit": "m2",
+              "display": "0,42 m Meterware",
+              "sources": [
+                "panel-aussen",
+                "sicht-blende"
+              ]
+            },
+            {
+              "kind": "lining",
+              "spec": "popeline",
+              "labelKey": "mat.lining",
+              "amount": 0.2992,
+              "unit": "m2",
+              "display": "0,42 m Meterware",
+              "sources": [
+                "panel-futter"
+              ]
+            },
+            {
+              "kind": "thread",
+              "spec": "allnadel-40",
+              "labelKey": "mat.thread",
+              "amount": 22889,
+              "unit": "mm",
+              "display": "22,89 m",
+              "sources": []
+            },
+            {
+              "kind": "vinyl",
+              "spec": "vinyl-03mm",
+              "labelKey": "mat.vinyl",
+              "amount": 0.0251,
+              "unit": "m2",
+              "display": "0,14 m Meterware",
+              "sources": [
+                "sicht-fenster"
+              ]
+            },
+            {
+              "kind": "zipper",
+              "spec": "rv-endlos-4mm",
+              "labelKey": "mat.rv",
+              "amount": 200,
+              "unit": "mm",
+              "display": "200 mm",
+              "sources": [
+                "rv-band"
+              ]
+            }
+          ],
+          "findings": [
+            {
+              "ruleId": "V-G-05",
+              "severity": "error"
+            },
+            {
+              "ruleId": "V-G-10",
+              "severity": "warn"
+            },
+            {
+              "ruleId": "V-G-24",
+              "severity": "warn"
+            }
+          ],
+          "errorCount": 1,
+          "exportOk": false,
+          "htmlContains": {
+            "vinyl03": false,
+            "vinylLabel": false,
+            "netzSummary": true,
+            "vinylSummary": false,
+            "meshNote": false,
+            "vinylNote": false
+          }
+        }
+      ],
+      "comparison": {
+        "nz": [
+          4,
+          10
+        ],
+        "piecesDifferOnlyIn": [
+          "noteKey"
+        ],
+        "materialsStructurallyIdentical": true,
+        "exportAllowedForNz4And10": true
+      }
+    }
+  ],
+  "negativeControlsAndNonFindings": [
+    "M02/M12 exact-pitch-15 controls have zero module findings and canExport=true; they also prove required<=usable is not a valid universal assertion.",
+    "M01 saumbreite=h/2 is a valid boundary control; standard 70x70/saum10 control has no module findings.",
+    "M03 depth=0 controls match footprint and do not overlap.",
+    "capacity.fits=false without a corresponding hard rule is not alone a defect.",
+    "M06 fixed 10mm top hem and zero-NZ vinyl label treated as design, not defect without domain evidence.",
+    "M17 V-M17-04 cramped-window cases are blocked; six stored T-1 cases are not export-allowed contradictions.",
+    "BOX_POUCH cutouts metadata has no separate consumer, but cutPoly carries corner cutouts into SVG/PDF/nesting.",
+    "M02/M12 steg-in-cut is #92, fix revalidation is #66, M04/M07/M08 param divergence is #89, M04 row collision is #61."
+  ],
+  "limits": [
+    "No physical sewing test",
+    "No physical print measurement",
+    "No domain decision on correct minimum section width"
+  ]
+}
