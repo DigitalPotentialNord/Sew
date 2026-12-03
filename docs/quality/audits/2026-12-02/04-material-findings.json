@@ -1,0 +1,212 @@
+{
+  "audit": "04-material-nesting",
+  "date": "2026-12-02",
+  "repository": "DigitalPotentialNord/Sew",
+  "baseCommit": "d9c1fb549b5ebed6e7c430b0c1350cf6b9750444",
+  "branch": "arena/d5601274-sew",
+  "type": "audit-only",
+  "scope": [
+    "app/src/core/nesting.ts",
+    "app/src/core/construction.ts",
+    "app/src/core/modules.ts",
+    "app/src/core/forms.ts",
+    "app/src/core/geometry.ts",
+    "app/src/core/export.ts",
+    "app/src/core/pdf.ts",
+    "app/src/core/evaluation.ts",
+    "app/src/core/invariants.ts",
+    "app/src/core/practice.ts",
+    "app/src/core/project.ts",
+    "app/src/ui/MaterialsView.tsx",
+    "app/src/ui/FabricPlanDiagram.tsx",
+    "app/src/i18n/de.ts",
+    "app/src/_tests/*",
+    "docs/engineering/material-calculation.md"
+  ],
+  "baseline": { "vitest": "613/613 green", "testFiles": 36, "githubIssuesOpen": 0, "githubIssuesClosed": 25 },
+  "harness": {
+    "location": "/home/user/audit04-harness (outside repository, not committed)",
+    "runtime": "node 22 --experimental-strip-types --loader ./register-loader.mjs",
+    "probes": [
+      "probe-materials.ts",
+      "probe-merge.ts",
+      "probe-nesting.ts",
+      "probe-pipeline.ts",
+      "probe-ssot.ts",
+      "probe-rotation-ssot.ts",
+      "probe-i18n.ts",
+      "probe-oracle-debug*.ts (11 debug probes leading to root causes)"
+    ]
+  },
+  "notVerifiedAssumptions": [
+    "Waste allowance 22 % (PRACTICE) suffices for solid-color woven fabric",
+    "Selvedge deduction 2 % is physically adequate",
+    "Thread factor 3.4 (3 plies + 40 %) matches real consumption",
+    "Elastic loop formula gegenstand + 2*dicke - zug yields a fitting loop",
+    "Webbing umfang + 2*nz without overlap term is sufficient",
+    "Grain mis-declaration on 90°-rotated modules (N-05) has no practical impact on pockets/flaps"
+  ],
+  "formulaAudit": {
+    "sheetMaterials": {
+      "usableWidth": { "formula": "floor(W * 0.98)", "unit": "mm", "ok": true },
+      "selvedge": { "formula": "left = floor((W - usable) / 2); right = remainder", "unit": "mm", "ok": true },
+      "amount": { "formula": "max(0.0001, round(sum(w*h*count)/1e6 * 1e4)/1e4)", "unit": "m2", "ok": true, "note": "Bounding-Box area, not contour (M-50)" },
+      "rawMeters": { "formula": "ceil(usedHeightMm/100)/10", "unit": "m", "ok": true, "note": "docs say round2 (M-55 drift)" },
+      "meters": { "formula": "ceil(rawMeters * 1.22 * 100)/100", "unit": "m", "ok": true, "note": "unchecked when plan.valid=false (N-01)" },
+      "display": { "formula": "'X m Meterware'", "unit": "m", "ok": true }
+    },
+    "lengthMaterials": [
+      { "module": "M03/M17", "spec": "rv-{typ}-{b}mm", "formula": "opening + 20", "unit": "mm", "certainty": "exact", "basisKey": "basis.rv", "textConsistent": true },
+      { "module": "M04", "spec": "gummiband-{b}mm", "formula": "loops*loopLength + 2*nz + 2*elasticTail(10)", "unit": "mm", "certainty": "exact", "basisKey": "basis.elastik", "textConsistent": false, "finding": "N-03", "example": "6*26 + 2*10 + 2*10 = 196 shown; text '6 Schlaufen × 26 mm + 20 mm Reserve' = 176" },
+      { "module": "M05", "spec": "gurtband-{b}mm", "formula": "count=anzahl; band = umfang + 2*nz", "unit": "mm", "certainty": "exact", "basisKey": "basis.gurtband", "textConsistent": true, "finding": "N-02 (no overlap term)" },
+      { "module": "M07", "spec": "klett-{b}mm", "formula": "pieces 2*anzahl; totalLength anzahl*(laenge+2*ueberlappung)", "unit": "stk", "certainty": "exact", "basisKey": "basis.klett", "textConsistent": false, "finding": "N-02/N-06" },
+      { "module": "M09", "spec": "bindeband-10mm", "formula": "ringe*(2*laenge)", "unit": "mm", "certainty": "exact", "basisKey": "basis.bindeband", "textConsistent": true },
+      { "module": "M11", "spec": "kordel-elastik-3mm", "formula": "haken*40", "unit": "mm", "certainty": "exact", "basisKey": "basis.kettenschlaufen", "textConsistent": true },
+      { "module": "M14", "spec": "elastic-standard", "formula": "2*w + 30", "unit": "mm", "certainty": "estimated", "basisKey": "basis.laenge", "textConsistent": false, "finding": "N-02 (text says 'Exakt aus der Konstruktion')" },
+      { "module": "M19", "spec": "bindeband-{b}mm", "formula": "anzahl*laenge", "unit": "mm", "certainty": "exact", "basisKey": "basis.bindeband", "textConsistent": true },
+      { "module": "M21", "spec": "klett-25mm", "formula": "2 pcs; totalLength 50", "unit": "stk", "certainty": "estimated", "basisKey": null, "textConsistent": true },
+      { "module": "M24", "spec": "gurtband-{b}mm", "formula": "totalWebbing", "unit": "mm", "certainty": "exact", "basisKey": "basis.laenge", "textConsistent": true },
+      { "module": "M27", "spec": "rv-spiral-3mm", "formula": "opening + 24", "unit": "mm", "certainty": "exact", "basisKey": "basis.rv", "textConsistent": true },
+      { "module": "form rect-zip", "spec": "rv-spiral-5mm", "formula": "opening + 2*blende", "unit": "mm", "certainty": "exact", "basisKey": "basis.formZip", "textConsistent": true, "purchaseHintKey": "hint.formZip" }
+    ],
+    "pieceGoods": [
+      { "module": "M08", "spec": "button", "formula": "1", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M10", "spec": "druckknopf-12mm", "formula": "count from paare", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M13", "spec": "druckknopf-15mm", "formula": "anzahl", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M22", "spec": "druckknopf-12mm", "formula": "anzahl", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M09", "spec": "ring-5", "formula": "ringe", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M23", "spec": "magnet", "formula": "1", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M24", "spec": "steckverschluss-{b}mm-metall", "formula": "1", "unit": "stk", "certainty": "exact", "sources": [] },
+      { "module": "M25", "spec": "dornschnalle-{b}mm", "formula": "1", "unit": "stk", "certainty": "exact", "sources": [] }
+    ],
+    "thread": { "spec": "allnadel-40", "seamLength": "sum(2*(netW+netH)*count)", "factor": 3.4, "unit": "mm (display m)", "certainty": "estimated", "sources": [] }
+  },
+  "materialMatrixProbe": { "base": "book 400x400x40, NZ 10, fabric 1400", "panelAussen": "860x420 fabric 0.37 m2", "panelFutter": "860x420 lining 0.3612 m2", "meters": 0.52 },
+  "nestingInvariants": {
+    "oracle": "independent: exact Minkowski core-rect for rounded rects; strict edge crossing + strict point-in-polygon + point-to-segment for polygons; world contour reconstructed from input x rotation x translation",
+    "families": [
+      { "id": "F1", "name": "rects+radii", "runs": 1000, "pieces": 16001, "invalidPlans": 0, "overlaps": 0, "gapViolations": 0, "rotationViolations": 0, "minGap": 0, "maxEvaluations": 21180 },
+      { "id": "F2", "name": "rounded rects large radii", "runs": 1000, "pieces": 7442, "invalidPlans": 0, "overlaps": 0, "gapViolations": 0, "minGap": 2, "maxEvaluations": 4888 },
+      { "id": "F3", "name": "polygons concave/convex", "runs": 1000, "pieces": 6434, "invalidPlans": 0, "overlaps": 0, "gapViolations": 0, "minGap": 0, "maxEvaluations": 25003 },
+      { "id": "F4", "name": "rotation/grain", "runs": 1000, "pieces": 8315, "invalidPlans": 0, "violations": 0 },
+      { "id": "F5", "name": "width edge cases", "runs": 1000, "pieces": 2000, "invalidPlans": 500, "violations": 0 },
+      { "id": "F6", "name": "determinism", "runs": 500, "doubleRuns": true, "pieces": 23482, "mismatches": 0 },
+      { "id": "F7", "name": "completeness/copies", "runs": 1000, "pieces": 15978, "violations": 0 },
+      { "id": "F8", "name": "many pieces 60-120", "runs": 200, "pieces": 17681, "violations": 0 },
+      { "id": "F9", "name": "float contours (API)", "runs": 300, "roundedPieces": 905, "inputContourOverlaps": 160, "finding": "N-04" },
+      { "id": "F10", "name": "monotonicity (measurement only)", "runs": 400, "nonMonotone": 0, "explicitCounterExample": "M-51: 476 -> 458 mm" }
+    ],
+    "pipelineProbe": { "runs": 1000, "forms": 12, "widths": [400, 500, 600, 900, 1100, 1400, 1500, 2000], "invalidPlans": 207, "invalidWithMeterDisplay": 207, "invalidWithoutVG12": 0, "vg12Errors": 0, "vg12Warns": 460, "tm11ViolationsValidPlans": 0, "bboxVsContourCases": 1473, "maxBboxDeltaM2": 0.0512 },
+    "ssot": { "plansChecked": 4, "piecesChecked": 33, "mismatches": 0 },
+    "rotationGrain": { "case": "M01@90", "piece": "fach 130x180 grain=lengthwise (unchanged), fach-einlage grain=crosswise", "vg11": "none", "finding": "N-05" }
+  },
+  "historicalReassessment": [
+    { "id": "M-02", "alias": "MC-01", "status": "CONFIRMED_UNCHANGED", "evidence": "book 300x250x0 @400: panel 620x270 valid=false meters=0.33 < area/width 0.4185; V-G-12 warn/dismissible; exportable; 207/1000 random projects" },
+    { "id": "M-05", "alias": "MC-02", "status": "CONFIRMED_UNCHANGED", "evidence": "construction.test.ts:342 compares material.amount (m2) with minMeters (m) * 0.95" },
+    { "id": "M-06", "alias": "MC-15+P1-5", "status": "CONFIRMED_LATENT", "evidence": "piece ids not instance-namespaced; module pieces < 392 mm" },
+    { "id": "M-09", "alias": "MC-03", "status": "CONFIRMED", "evidence": "display '196 mm'/'18,90 m', buildPlainList without 'ca.'" },
+    { "id": "M-15", "alias": "MC-04", "status": "CONFIRMED", "evidence": "amount 196 correct per code; basis text sums to 176 (2*nz missing) -> N-03" },
+    { "id": "M-16", "alias": "MC-05", "status": "PARTIALLY_RESOLVED", "evidence": "count=anzahl merge correct (180 for 2x); overlap term still missing -> N-02" },
+    { "id": "M-23", "alias": "MC-07+MC-09", "status": "RESOLVED", "evidence": "M07(exact)+M21(estimated) -> estimated; basis.summe" },
+    { "id": "M-24", "alias": "MC-10+F-03", "status": "CONFIRMED_UNCHANGED", "evidence": "sources [] for thread and all piece goods" },
+    { "id": "M-25", "alias": "MC-08", "status": "CONFIRMED_UNCHANGED", "evidence": "only buy.rv/hint.formZip; 'Endlos-RV wird ab 30 cm verkauft' shown for rv-trennbar-4mm" },
+    { "id": "M-26", "alias": "UX-15", "status": "CONFIRMED", "evidence": "interfacing meters 0.07 without remainder hint; M14 estimated + text 'Exakt aus der Konstruktion'" },
+    { "id": "M-50", "alias": "MC-11", "status": "CONFIRMED", "evidence": "bbox vs contour 0.1999/0.19965 m2; round D=100 0.1023 vs 0.0961; 1473/1000 projects delta, max 0.0512 m2" },
+    { "id": "M-51", "alias": "MC-13", "status": "CONFIRMED_ACCEPTABLE_HEURISTIC", "evidence": "476 -> 458 mm" },
+    { "id": "M-52", "alias": "MC-14", "status": "CONFIRMED", "evidence": "seamLength = sum 2(w+h)*count incl. NZ" },
+    { "id": "M-53", "alias": "MC-16", "status": "CONFIRMED_LATENT", "evidence": "V-G-20 compares pc.w > 900 vs usable 882" },
+    { "id": "M-54", "alias": "MC-17", "status": "CONFIRMED", "evidence": "mat.tab.total / mat.tab.planHint unreferenced" },
+    { "id": "M-55", "alias": "MC-18", "status": "CONFIRMED_DOC_DRIFT", "evidence": "rawMeters ceil-cm vs docs round2" },
+    { "id": "M-56", "status": "CONFIRMED", "evidence": "doc drift §3.1, §3.2, §4.3, T-M-12, §4.4 (10 % vs 22 %)" },
+    { "id": "MC-11-circle", "status": "CORRECTED", "evidence": "circles are nested as rounded-rect r=w/2 (exact stadium), not as plain bbox" }
+  ],
+  "testGaps": [
+    { "id": "T1", "status": "OPEN", "note": "no real T-M-11 test (M-05)" },
+    { "id": "T2", "status": "OPEN", "note": "no 1400->900 meters test" },
+    { "id": "T3", "status": "OPEN", "note": "only flaeche == amount*100" },
+    { "id": "T4", "status": "OPEN", "note": "assertion weakened at construction.test.ts:102" },
+    { "id": "T5", "status": "OK", "note": "monotonicity correctly not tested; docs T-M-12 wrong" },
+    { "id": "T6", "status": "OPEN", "note": "certainty-min extra path untested" },
+    { "id": "T7", "status": "OPEN", "note": "no text<->amount test (would catch N-03)" },
+    { "id": "T8", "status": "OPEN", "note": "no 'ca.' display/export test" },
+    { "id": "T9", "status": "OPEN", "note": "no V-G-12 severity test" },
+    { "id": "T10", "status": "PARTIAL", "note": "property test 100 cases instead of 1000" },
+    { "id": "T11", "status": "OPEN", "note": "no legacyShelfPack benchmark" },
+    { "id": "T12", "status": "OPEN", "note": "no V-G-12 id collision test" }
+  ],
+  "findings": [
+    {
+      "id": "N-01",
+      "issue": 53,
+      "severity": "P1",
+      "category": "material-pipeline",
+      "title": "Invalid fabric plan (valid=false) still yields a purchase quantity 'm Meterware' and is exportable; V-G-12 only warn/dismissible",
+      "aliases": ["M-02", "MC-01", "T9"],
+      "reproduction": "blankProject book 300x250 spine 0 hasLining, NZ 10, fabricWidthMm 400 -> panel-aussen 620x270, plan.valid=false, meters=0.33, display '0,33 m Meterware', V-G-12 warn/dismissible fix setFabricWidth 660, errorCount 0, verdict caution",
+      "frequency": "207/1000 random projects (all with invalid plan show meters)",
+      "impact": "User buys fabric for a piece that cannot be cut from the selected width",
+      "codeRefs": ["app/src/core/construction.ts buildMaterials", "app/src/core/construction.ts:1893 V-G-12", "app/src/core/evaluation.ts (no valid input)"],
+      "fixDirection": "gate meters on plan.valid; V-G-12 error when w > full width; couple export to fabricPlan.valid"
+    },
+    {
+      "id": "N-02",
+      "issue": 54,
+      "severity": "P2",
+      "category": "certainty-contract",
+      "title": "certainty 'exact' on length materials with model assumptions; M14 'estimated' with text 'Exakt aus der Konstruktion'",
+      "aliases": ["M-16", "M-26", "MC-05"],
+      "evidence": "M05 gurtband = umfang + 2*nz (no overlap term, docs §3.2 promise one); M07 klett exact; M14 elastic-standard estimated + basis.laenge 'Exakt aus der Konstruktion: 246 mm'",
+      "codeRefs": ["app/src/core/modules.ts:691", "app/src/core/modules.ts:552", "app/src/core/modules.ts:3106", "app/src/i18n/de.ts:292"],
+      "fixDirection": "either add the missing terms or downgrade certainty; use basis.laengeEstimated text for estimated"
+    },
+    {
+      "id": "N-03",
+      "issue": 55,
+      "severity": "P2",
+      "category": "text-consistency",
+      "title": "Elastic basis text omits 2*nz: '6 Schlaufen × 26 mm + 20 mm Reserve' (=176) vs amount 196",
+      "aliases": ["M-15", "MC-04", "T7"],
+      "evidence": "basisValues {loops:6, loop:26, reserve:20}; code bandLen = loops*loop + 2*nz + 2*10",
+      "codeRefs": ["app/src/core/modules.ts:531", "app/src/core/modules.ts:552", "app/src/i18n/de.ts:293"],
+      "fixDirection": "add nz to basisValues and text '+ 2 × {nz} mm Nahtzugabe'"
+    },
+    {
+      "id": "N-04",
+      "issue": 56,
+      "severity": "P3",
+      "category": "api-robustness",
+      "title": "nestPieces accepts float contour points, rounds them at placement and checks collisions on the rounded contour",
+      "aliases": [],
+      "evidence": "F9: 905 rounded pieces, 160 input-contour overlaps accepted as valid at gap 0; product path rounds in packFabric (mm()) -> not reachable via UI",
+      "codeRefs": ["app/src/core/nesting.ts translatePolygon", "app/src/core/nesting.ts validatePieceInput", "app/src/core/construction.ts:1467"],
+      "fixDirection": "reject non-integer contour points in validatePieceInput or do not round"
+    },
+    {
+      "id": "N-05",
+      "issue": 57,
+      "severity": "P3",
+      "category": "textile-physics",
+      "title": "Module rotation 90/270 swaps w/h, netRect and foldEdge but not grain (lengthwise<->crosswise)",
+      "aliases": [],
+      "evidence": "M01@90: fach 130x180 grain=lengthwise unchanged; plan locks rot=0 and draws grain along fabric length",
+      "notVerified": "practical impact on non-grainSensitive modules",
+      "codeRefs": ["app/src/core/construction.ts:1373-1400"],
+      "fixDirection": "map grain on rotation like foldEdge; or document that grain refers to module layout"
+    },
+    {
+      "id": "N-06",
+      "issue": 58,
+      "severity": "P3",
+      "category": "traceability",
+      "title": "Merged extra materials keep only one sources[] entry / basis of first entry (M03+M17 -> [rv-band]; M07+M21 -> basis.klett {anzahl:2} at 6 pcs)",
+      "aliases": ["M-24", "MC-09"],
+      "codeRefs": ["app/src/core/construction.ts extraGroups merge"],
+      "fixDirection": "concatenate sources and piece counts in basisValues"
+    }
+  ],
+  "verdict": {
+    "question": "Can the user produce all pieces with the shown material quantities and cut plans?",
+    "answer": "Yes for sheet materials when fabricPlan.valid=true (meters >= area/width in 100% of valid plans, >=22% reserve; nesting verified overlap-free in 5800 runs). No when a piece is wider than the fabric: displayed meters are meaningless (N-01). Length/piece goods are arithmetically traceable; purchase packs not modelled (NOT VERIFIED).",
+    "visualPreviewIsNoProof": "UI/SVG/PDF share one visual model (0 mismatches), but visual correctness does not verify fabric width feasibility for the purchase list (N-01)."
+  }
+}
