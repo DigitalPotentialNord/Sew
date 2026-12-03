@@ -1,0 +1,1116 @@
+{
+  "audit": "AUDIT 03 — Konstruktions-Pipeline",
+  "date": "2026-12-02",
+  "repository": "DigitalPotentialNord/Sew",
+  "baseCommit": "d9c1fb549b5ebed6e7c430b0c1350cf6b9750444",
+  "branch": "arena/2bb85e39-sew",
+  "mode": "audit-only",
+  "baseline": {
+    "vitest": {
+      "files": 36,
+      "tests": 613,
+      "failed": 0
+    },
+    "crashesInProbes": 0,
+    "probeCorpus": {
+      "p01": 3000,
+      "p02": 5,
+      "p03": 6,
+      "p04": 5,
+      "p05": "~1800",
+      "p06": 40,
+      "p07": 911,
+      "p08-p11": 20
+    }
+  },
+  "severityScale": {
+    "P0": "fertigungunmögliches Ergebnis bei freigegebenem Export",
+    "P1": "fachlich falsche Ausgabe/Reihenfolge oder Sackgasse",
+    "P2": "irreführende Ausgabe / wirkungsloser Fix",
+    "P3": "Hygiene/Vertrag"
+  },
+  "overallVerdict": "Das Regelset liefert Teil-Erkennung, keine Garantie für Fertigbarkeit. 117 von 122 Regel-IDs erreichbar; 76 ohne Beanstandung; 41 mit Fix-Wirksamkeits-Defizit; 4 unerreichbar; 1 tot. Nicht abgedeckt: Schnittteil-Kollision (M-57/58), Stoffbreite als hartes Gate (M-02), inhaltliche Operationsreihenfolge (M-01).",
+  "ruleInventory": {
+    "codeRuleIds": 122,
+    "globalRules": 32,
+    "moduleRules": 90,
+    "unreachable": [
+      "V-M07-03",
+      "V-M08-02",
+      "V-M19-02",
+      "V-M20-01"
+    ],
+    "dead": [
+      "V-G-04"
+    ],
+    "notFiredInRandomCorpusButReachable": [
+      "V-G-09",
+      "V-G-33"
+    ],
+    "i18nMissingInDe": [
+      "V-G-04"
+    ],
+    "errorsDismissible": 0,
+    "warnDismissibleRules": [
+      "V-G-03",
+      "V-G-07",
+      "V-G-08",
+      "V-G-09",
+      "V-G-10",
+      "V-G-12",
+      "V-G-16(soft)",
+      "V-G-17",
+      "V-G-18(soft)",
+      "V-G-19",
+      "V-G-20",
+      "V-G-23",
+      "V-G-24",
+      "V-G-25",
+      "V-G-26",
+      "V-G-37(soft)",
+      "V-M01-02",
+      "V-M03-03",
+      "V-M03-05",
+      "V-M04-03",
+      "V-M04-06",
+      "V-M05-02",
+      "V-M06-03",
+      "V-M06-04",
+      "V-M07-02",
+      "V-M08-05",
+      "V-M09-02",
+      "V-M10-01",
+      "V-M11-01",
+      "V-M12-04",
+      "V-M15-03",
+      "V-M16-03",
+      "V-M18-03",
+      "V-M20-03",
+      "V-M20-04",
+      "V-M21-05",
+      "V-M24-02",
+      "V-M26-01",
+      "V-M26-02"
+    ]
+  },
+  "globalRules": [
+    {
+      "id": "V-G-01",
+      "meaning": "Zeile überfüllt",
+      "trigger": "usedSide > availW je Zeile/Seite",
+      "severity": "error",
+      "fix": "widenBase",
+      "dismissible": false,
+      "corpusCount": 308,
+      "fixResolved": "19/40",
+      "errDelta": "34↓/6=/0↑",
+      "verdict": "korrekt; Mehrfach-Zeilen bleiben, Klemmung an Form-Max (A03-09)"
+    },
+    {
+      "id": "V-G-03",
+      "meaning": "Noch kein Innenleben",
+      "trigger": "modules.length === 0",
+      "severity": "warn",
+      "fix": "addModule M06",
+      "dismissible": true,
+      "corpusCount": 80,
+      "fixResolved": "0/40 (Kern-No-op, Store wirksam)",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-05",
+      "meaning": "Eckenradius nicht nähbar",
+      "trigger": "0 < r < nz+2",
+      "severity": "error",
+      "fix": "setCornerRadius",
+      "dismissible": false,
+      "corpusCount": 119,
+      "fixResolved": "40/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-07",
+      "meaning": "Zeile kaum gefüllt",
+      "trigger": "fillPct < 40",
+      "severity": "info",
+      "fix": null,
+      "dismissible": true,
+      "corpusCount": 208,
+      "verdict": "informativ"
+    },
+    {
+      "id": "V-G-08",
+      "meaning": "Zeile fast voll",
+      "trigger": "fillPct > 98",
+      "severity": "warn",
+      "fix": "widenBase",
+      "dismissible": true,
+      "corpusCount": 286,
+      "fixResolved": "23/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-09",
+      "meaning": "Zu viele Module",
+      "trigger": "modules > 24",
+      "severity": "warn",
+      "fix": "removeModule",
+      "dismissible": true,
+      "corpusCount": 0,
+      "targetedProbe": "25 Module → gefeuert, Export OK",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-10",
+      "meaning": "Kein Verschluss",
+      "trigger": "kein Form-RV und kein Primärverschluss",
+      "severity": "warn",
+      "fix": "addModule",
+      "dismissible": true,
+      "corpusCount": 328,
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-11",
+      "meaning": "Musterhaftes Modul gedreht",
+      "trigger": "swap && grainSensitive",
+      "severity": "error",
+      "fix": "setRotation",
+      "dismissible": false,
+      "corpusCount": 34,
+      "fixResolved": "34/34",
+      "errDelta": "15↓/6=/13↑ (neue V-G-14/V-G-13/V-M06-02)",
+      "verdict": "Fix verschiebt Problem"
+    },
+    {
+      "id": "V-G-12",
+      "meaning": "Teil breiter als Nutzbreite",
+      "trigger": "oversizedPieceIds.includes(pc.id)",
+      "severity": "warn",
+      "fix": "setFabricWidth",
+      "dismissible": true,
+      "corpusCount": 106,
+      "fixResolved": "39/40",
+      "verdict": "zu schwach (A03-02), ID-basiert False Positive (A03-04)"
+    },
+    {
+      "id": "V-G-13",
+      "meaning": "Gesamthöhe überschritten",
+      "trigger": "overflowH > 0",
+      "severity": "error",
+      "fix": "growHeight",
+      "dismissible": false,
+      "corpusCount": 243,
+      "fixResolved": "21/40",
+      "errDelta": "28↓/11=/1↑",
+      "verdict": "Trigger korrekt; Fix-Klemmung (A03-09)"
+    },
+    {
+      "id": "V-G-14",
+      "meaning": "Modul höher als Zeile",
+      "trigger": "Modulhöhe > Zeilenhöhe",
+      "severity": "error",
+      "fix": "growHeight",
+      "dismissible": false,
+      "corpusCount": 543,
+      "fixResolved": "23/40",
+      "verdict": "Trigger korrekt"
+    },
+    {
+      "id": "V-G-15",
+      "meaning": "Modul ragt in Ecke",
+      "trigger": "Eck-Eindringung > 0.5",
+      "severity": "error",
+      "fix": "setCornerRadius",
+      "dismissible": false,
+      "corpusCount": 31,
+      "fixResolved": "31/31",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-16",
+      "meaning": "Bund zu schmal",
+      "trigger": "deficit > 0",
+      "severity": "error|warn",
+      "fix": "setSpineWidth",
+      "dismissible": "soft only",
+      "corpusCount": 61,
+      "fixResolved": "40/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-17",
+      "meaning": "Vertikale Reserve fehlt",
+      "trigger": "rest < 4 mm && fill > 98 %",
+      "severity": "warn",
+      "fix": "growHeight",
+      "dismissible": true,
+      "corpusCount": 6,
+      "fixResolved": "6/6",
+      "errDelta": "0↓/5=/1↑",
+      "verdict": "ok"
+    },
+    {
+      "id": "V-G-18",
+      "meaning": "Teil nicht wendbar",
+      "trigger": "min(netW,netH) < 15 (error < 10)",
+      "severity": "error|warn",
+      "fix": "removeModule",
+      "dismissible": "soft only",
+      "corpusCount": 32,
+      "fixResolved": "32/32",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-19",
+      "meaning": "Zu viele Verschlüsse",
+      "trigger": "closures > 2",
+      "severity": "warn",
+      "fix": "removeModule",
+      "dismissible": true,
+      "corpusCount": 31,
+      "fixResolved": "31/31",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-20",
+      "meaning": "Einlage > 900 mm",
+      "trigger": "pc.w > interfacingWidthMm",
+      "severity": "warn",
+      "fix": "removeModule|widenBase",
+      "dismissible": true,
+      "corpusCount": 1,
+      "verdict": "M-53 außer Scope"
+    },
+    {
+      "id": "V-G-21",
+      "meaning": "Freie Module überlappen",
+      "trigger": "2D-Überlappung",
+      "severity": "error",
+      "fix": "moveModuleFree|widenBase",
+      "dismissible": false,
+      "corpusCount": 44,
+      "fixResolved": "19/40",
+      "verdict": "M-68 (Fixziel an locked)"
+    },
+    {
+      "id": "V-G-22",
+      "meaning": "Freies Modul ragt heraus",
+      "trigger": "Überstand > Rand",
+      "severity": "error",
+      "fix": "moveModuleFree|widenBase|growHeight",
+      "dismissible": false,
+      "corpusCount": 181,
+      "fixResolved": "15/40",
+      "errDelta": "39↓",
+      "verdict": "ok"
+    },
+    {
+      "id": "V-G-23",
+      "meaning": "Freie Module zu nah",
+      "trigger": "Abstand < NZ",
+      "severity": "warn",
+      "fix": "moveModuleFree|widenBase",
+      "dismissible": true,
+      "corpusCount": 11,
+      "fixResolved": "5/11",
+      "verdict": "ok"
+    },
+    {
+      "id": "V-G-24",
+      "meaning": "Freies Modul überhängt Randzugabe",
+      "trigger": "Überstand > Randzugabe",
+      "severity": "warn",
+      "fix": "moveModuleFree|widenBase|growHeight",
+      "dismissible": true,
+      "corpusCount": 57,
+      "fixResolved": "36/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-25",
+      "meaning": "Gleiche Module ohne Trennlage",
+      "trigger": "Überlappung > 6 mm beider Achsen",
+      "severity": "warn",
+      "fix": "addModule M21",
+      "dismissible": true,
+      "corpusCount": 10,
+      "verdict": "durch M21/M13 global aus (M-66)"
+    },
+    {
+      "id": "V-G-26",
+      "meaning": "Eingriffsfreiraum fehlt",
+      "trigger": "accessClearanceTopMm <= 0",
+      "severity": "warn",
+      "fix": "growHeight",
+      "dismissible": true,
+      "corpusCount": 3,
+      "fixResolved": "0/3",
+      "errDelta": "2↓/0=/1↑",
+      "verdict": "Fix wirkungslos (M-72)"
+    },
+    {
+      "id": "V-G-32",
+      "meaning": "Formmaß außerhalb Bereich",
+      "trigger": "rangeFinding je Dimension",
+      "severity": "error",
+      "fix": "setBaseDim",
+      "dismissible": false,
+      "corpusCount": 406,
+      "fixResolved": "21/40 (mehrere Maße je Form)",
+      "errDelta": "31↓/3=/6↑",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-33",
+      "meaning": "Box-Pouch-Ecken zu klein",
+      "trigger": "boden=ecken && (faceW-2spine<60 || faceH-spine<50)",
+      "severity": "error",
+      "fix": "setBaseDim spineWidthMm",
+      "dismissible": false,
+      "corpusCount": 0,
+      "targetedProbe": "box-pouch 100x100 spine 30 → gefeuert, Fix → 20, behoben",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-34",
+      "meaning": "Compartment-Fach < 45 mm",
+      "trigger": "widthMm/(k+1) < 45",
+      "severity": "error",
+      "fix": "setBaseDim",
+      "dismissible": false,
+      "corpusCount": 9,
+      "fixResolved": "9/9",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-35",
+      "meaning": "Außenmodul ohne Anker",
+      "trigger": "kein kompatibler Anker",
+      "severity": "error",
+      "fix": "removeModule",
+      "dismissible": false,
+      "corpusCount": 348,
+      "fixResolved": "40/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-36",
+      "meaning": "Außenmodul zu lang für Kante",
+      "trigger": "alongEdge > maxAlongEdge",
+      "severity": "error",
+      "fix": "widenBase|growHeight",
+      "dismissible": false,
+      "corpusCount": 67,
+      "fixResolved": "40/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-37",
+      "meaning": "Außenmodul breiter als Kante",
+      "trigger": "mass > kante",
+      "severity": "error|warn",
+      "fix": "setAnchor|removeModule",
+      "dismissible": "soft only",
+      "corpusCount": 113,
+      "fixResolved": "40/40",
+      "verdict": "korrekt"
+    },
+    {
+      "id": "V-G-04",
+      "meaning": "tote Regel",
+      "trigger": "nie emittiert",
+      "severity": null,
+      "fix": null,
+      "dismissible": null,
+      "corpusCount": 0,
+      "verdict": "evaluation.ts:259 zieht -8, kein i18n (A03-12)"
+    }
+  ],
+  "moduleRuleFixEfficacy": {
+    "note": "resolved/tried nach applyFix (Kern-Pfad), errDelta = Fehlerzahl nach Fix",
+    "V-M01-01": "17/30",
+    "V-M01-03": "22/24",
+    "V-M01-04": "1/1",
+    "V-M02-01": "8/39 (M-63: Fix ignoriert steg)",
+    "V-M02-02": "12/24",
+    "V-M02-03": "28/33",
+    "V-M03-02": "16/40",
+    "V-M03-03": "30/31",
+    "V-M04-01": "36/40 (Rest: loops=1 reicht nicht)",
+    "V-M04-02": "18/34",
+    "V-M04-04": "5/8",
+    "V-M05-01": "3/26 (anzahl-Fix unter Bedarf)",
+    "V-M05-03": "5/11",
+    "V-M06-01": "9/20",
+    "V-M06-02": "21/40",
+    "V-M07-04": "3/4",
+    "V-M08-01": "21/23",
+    "V-M08-03": "25/27",
+    "V-M09-01": "11/40",
+    "V-M09-03": "0/1",
+    "V-M10-01": "39/40 resolved, errSame 40 (warn)",
+    "V-M10-02": "17/30",
+    "V-M10-03": "4/9",
+    "V-M11-02": "24/32",
+    "V-M11-03": "23/33",
+    "V-M12-01": "11/12",
+    "V-M12-02": "9/20",
+    "V-M12-03": "26/32",
+    "V-M13-01": "16/30",
+    "V-M13-02": "23/26",
+    "V-M14-01": "16/29",
+    "V-M14-02": "18/25",
+    "V-M15-01": "6/15",
+    "V-M15-02": "8/11",
+    "V-M15-03": "14/15",
+    "V-M16-01": "26/32",
+    "V-M16-02": "3/10",
+    "V-M16-03": "4/4",
+    "V-M17-01": "1/1 (neue Fehler V-G-14/V-M17-02)",
+    "V-M17-02": "21/40",
+    "V-M17-03": "19/30",
+    "V-M17-04": "11/11",
+    "V-M18-01": "14/31",
+    "V-M18-02": "24/36",
+    "V-M18-03": "3/3",
+    "V-M19-01": "21/21",
+    "V-M20-03": "13/13",
+    "V-M20-04": "6/6",
+    "V-M21-01": "18/35",
+    "V-M21-02": "25/32",
+    "V-M21-03": "27/30",
+    "V-M21-04": "27/34",
+    "V-M21-05": "12/12",
+    "V-M22-01": "13/14",
+    "V-M22-02": "9/9",
+    "V-M23-01": "12/13",
+    "V-M23-02": "8/8",
+    "V-M24-01": "8/8",
+    "V-M24-02": "1/1",
+    "V-M25-01": "17/17",
+    "V-M26-01": "5/5",
+    "V-M26-02": "4/4",
+    "V-M27-01": "2/2",
+    "V-M27-02": "14/30",
+    "V-M27-03": "25/30"
+  },
+  "exportGate": {
+    "rule": "canExport.ok = metrics.errorCount === 0 && evaluation.verdict !== 'blocked'",
+    "bypassWithErrorsFound": false,
+    "invalidButExportable": [
+      {
+        "case": "strick-Vorlage, fabricWidthMm 400",
+        "errors": 0,
+        "warns": 2,
+        "fabricPlanValid": false,
+        "oversized": [
+          "panel-aussen"
+        ],
+        "export": true,
+        "finding": "A03-02"
+      },
+      {
+        "case": "2× M01 inhaltTiefe 25 auf 240×200",
+        "errors": 0,
+        "warns": 1,
+        "netOverlapMm": 25,
+        "export": true,
+        "finding": "A03-06"
+      },
+      {
+        "case": "2× M04 in zwei Zeilen",
+        "errors": 0,
+        "warns": 1,
+        "rowGapMm": 0,
+        "netHeightMm": 40,
+        "footprintHeightMm": 26,
+        "export": true,
+        "finding": "A03-07"
+      },
+      {
+        "case": "2× M07 (420 + 70 mm) auf Buchform 160×200, Stoff 400",
+        "errors": 0,
+        "warns": 3,
+        "fabricPlanValid": false,
+        "export": true,
+        "finding": "A03-02 + A03-04"
+      }
+    ],
+    "exportOkRandomProjects": 146,
+    "exportOkWithPlanInvalid": 15
+  },
+  "operationsGraph": {
+    "phaseOrder": [
+      "cut",
+      "prepare",
+      "sew-order",
+      "assemble",
+      "finish"
+    ],
+    "sortKey": "`${phaseIdx}|${(moduleId ?? 'zz').padStart(6,'0')}|${seq}`",
+    "finalCheckDeps": [
+      "op-topstitch"
+    ],
+    "attachDeps": [
+      "op-cut"
+    ],
+    "defect": "modul-lose Ops (final-check) sortieren vor Modul-Ops (attach-*) derselben Phase",
+    "observed": {
+      "schmuck": "final-check #17, attach-snap #18/#19",
+      "makeup": "final-check #22, attach-button #23, attach-snap #24",
+      "M08-only": "final-check #7, attach-button #8"
+    },
+    "cyclesFound": 0,
+    "inv08CoversFinalCheck": false,
+    "determinism": "gleicher projectHash bei vertauschten Modul-IDs, unterschiedliche Operationsreihenfolge"
+  },
+  "dataIntegrity": {
+    "schemaVersion": 4,
+    "rejected": [
+      "unknown enum option",
+      "enum as number",
+      "number as string",
+      "negative param",
+      "param > 5000",
+      "rotation 45",
+      "xMm 5000",
+      "duplicate module ids",
+      "missing row",
+      "0 or 9 rows",
+      "schemaVersion 0/99/'4'",
+      "widthMm 0/1",
+      "heightMm 0",
+      "empty name",
+      "__proto__",
+      "fromFile(null/[]/'str')",
+      "migrate(v5) → validate rejects"
+    ],
+    "accepted": [
+      "unknown keys (alle Ebenen)",
+      "param outside field min/max (breite 1000)",
+      "base.options unknown key/value",
+      "unknown anchorId (→ V-G-35)",
+      "garbage createdAt"
+    ],
+    "hashIncludes": [
+      "practice.version",
+      "base (options sortiert)",
+      "row names",
+      "modules sortiert (typeId,row,params,rotation,side,xMm/yMm wenn frei,anchorId)",
+      "settings komplett (inkl. unit)"
+    ],
+    "hashExcludes": [
+      "module ids",
+      "locked",
+      "schemaVersion",
+      "name",
+      "timestamps"
+    ],
+    "hashVariants": {
+      "lockedToggle": "gleich",
+      "moduleIdSwap": "gleich (Operationsreihenfolge anders)",
+      "arrayReorder": "gleich",
+      "rowRename": "ungleich",
+      "unitMmToCm": "ungleich",
+      "anchorIdOnInterior": "ungleich"
+    }
+  },
+  "historicalFindingsStatus": [
+    {
+      "id": "M-01",
+      "status": "BESTÄTIGT",
+      "finding": "A03-01"
+    },
+    {
+      "id": "M-02",
+      "status": "BESTÄTIGT (Export-Gate); Teilaspekt Kaufmenge T-M-11 nicht reproduziert",
+      "finding": "A03-02"
+    },
+    {
+      "id": "M-06",
+      "status": "BESTÄTIGT",
+      "finding": "A03-04"
+    },
+    {
+      "id": "M-07",
+      "status": "BESTÄTIGT",
+      "finding": "A03-03"
+    },
+    {
+      "id": "M-08",
+      "status": "NICHT REPRODUZIERT",
+      "finding": null
+    },
+    {
+      "id": "M-11",
+      "status": "BESTÄTIGT",
+      "finding": "A03-09"
+    },
+    {
+      "id": "M-27",
+      "status": "BESTÄTIGT",
+      "finding": "A03-08"
+    },
+    {
+      "id": "M-30",
+      "status": "BESTÄTIGT",
+      "finding": "A03-10"
+    },
+    {
+      "id": "M-34",
+      "status": "BESTÄTIGT",
+      "finding": "A03-11"
+    },
+    {
+      "id": "M-36",
+      "status": "BESTÄTIGT",
+      "finding": "A03-12"
+    },
+    {
+      "id": "M-40",
+      "status": "BESTÄTIGT",
+      "finding": "A03-13"
+    },
+    {
+      "id": "M-44",
+      "status": "BESTÄTIGT",
+      "finding": "A03-14"
+    },
+    {
+      "id": "M-57",
+      "status": "BESTÄTIGT",
+      "finding": "A03-06"
+    },
+    {
+      "id": "M-58",
+      "status": "BESTÄTIGT",
+      "finding": "A03-07"
+    },
+    {
+      "id": "M-63",
+      "status": "BESTÄTIGT",
+      "finding": "A03-05"
+    },
+    {
+      "id": "M-64",
+      "status": "NICHT REPRODUZIERT",
+      "finding": null
+    },
+    {
+      "id": "M-65",
+      "status": "TEILWEISE (steg geht in V-M02-01 ein; sections=1 nicht geprüft)",
+      "finding": null
+    },
+    {
+      "id": "M-66",
+      "status": "BESTÄTIGT (Code)",
+      "finding": "B-7"
+    },
+    {
+      "id": "M-67",
+      "status": "BESTÄTIGT",
+      "finding": "A03-16"
+    },
+    {
+      "id": "M-68",
+      "status": "BESTÄTIGT (Hash-Seite; Konstruktion unberührt)",
+      "finding": "B-3"
+    },
+    {
+      "id": "M-72",
+      "status": "BESTÄTIGT",
+      "finding": "A03-15"
+    }
+  ],
+  "findings": [
+    {
+      "id": "A03-01",
+      "severity": "P1",
+      "status": "CONFIRMED",
+      "area": "operations-graph",
+      "title": "Operationsgraph: final-check vor attach-button/attach-snap",
+      "masterRef": "M-01",
+      "repro": "construct(buildTemplate('schmuck')) → Operation 17 'final-check', 18/19 'attach-snap' (M09/M10); makeup: 22 final-check → 23 attach-button → 24 attach-snap; M08-only: 7 final-check → 8 attach-button. Ursache: construction.ts:1844 Sortierschlüssel `(moduleId ?? 'zz').padStart(6,'0')` ('0000zz' < '0m_…'), op-final hängt nur an op-topstitch (:1836).",
+      "consequence": "Anleitung prüft 'Verschluss schließt' bevor Knopf/Druckknopf eingesetzt ist; jede Anleitung mit M08/M09/M10/M13/M21/M22/M23 falsch gereiht.",
+      "rules": [
+        "V-O-01/V-O-02 (INV-08)"
+      ],
+      "evidence": "P03",
+      "recommendedFix": "Sortierschlüssel für modul-lose Ops hinter Modul-Ops derselben Phase; op-final an alle attach-* hängen; INV-08 um 'final-check nach attach-*' erweitern.",
+      "regressionTest": "R-01, R-02",
+      "githubIssue": 62
+    },
+    {
+      "id": "A03-02",
+      "severity": "P1",
+      "status": "CONFIRMED",
+      "area": "export-gate/materials",
+      "title": "Export freigegeben bei fabricPlan.valid === false (Teil breiter als Stoffbahn)",
+      "masterRef": "M-02",
+      "repro": "buildTemplate('strick') mit settings.fabricWidthMm=400 → panel-aussen 536 mm; fabricPlan.valid=false, oversizedPieceIds=['panel-aussen'], errorCount 0, warnCount 2 (V-G-12), canExport().ok=true, Note C; Materialzeile 0,91 m. Minimal: Buchform 160×200/spine 10, M07 laenge 400 rot 270 + M07 default, Stoff 400 → export OK, valid=false. P01: 15 von 146 export-OK-Projekten mit valid=false.",
+      "consequence": "Schnittmuster/Anleitung für Stoff, der das Hauptteil nicht aufnimmt; T-M-11-Untergrenze (Fläche/Breite) im Vorlagenfall eingehalten (0,91 ≥ 0,735 m), aber Kaufempfehlung ohne Hinweis auf Überbreite.",
+      "rules": [
+        "V-G-12"
+      ],
+      "evidence": "P02, P10, P01",
+      "recommendedFix": "V-G-12 zweistufig (w > fabricWidthMm → error); canExport an fabricPlan.valid koppeln oder Materialzeile als 'nicht kaufbar' kennzeichnen.",
+      "regressionTest": "R-03",
+      "githubIssue": 63
+    },
+    {
+      "id": "A03-03",
+      "severity": "P1",
+      "status": "CONFIRMED",
+      "area": "fix-engine/store",
+      "title": "Fix + Undo: Fehler nur in der UI weg, Export bleibt gesperrt",
+      "masterRef": "M-07",
+      "repro": "Projekt 100×200 + M02 → err 2 (V-G-01, V-M02-02). store.applyFindingFix(V-M02-02) → err 0, dismissed=1. undo() → errorCount 2, V-M02-02 wieder in construction.findings, sichtbare Karten (App.tsx:503 Filter) = 1 (nur V-G-01); canExport BLOCKED.",
+      "consequence": "Statuszeile 'Export gesperrt: 2 Fehler' bei nur einer sichtbaren Fehlerkarte; Fehler nicht auffindbar.",
+      "rules": [],
+      "evidence": "P04",
+      "recommendedFix": "applyFindingFix nur dismissen, wenn Finding mit gleichem Subjekt nach Fix verschwunden; UI-Filter nie auf severity 'error' anwenden; dismissed bei undo zurückrollen.",
+      "regressionTest": "R-07",
+      "githubIssue": 64
+    },
+    {
+      "id": "A03-04",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "materials/findings",
+      "title": "V-G-12 False Positive bei identischen Stück-IDs (überbreites Teil markiert alle gleichnamigen Teile)",
+      "masterRef": "M-06",
+      "repro": "proj({form:'book', widthMm:160, heightMm:200, spineWidthMm:10, fabricWidthMm:400, mods:[{M07, rotation:270, laenge:400},{M07 default}]}) → pieces 'lasche' 420×70@m_000 und 70×240@m_001; fabricPlan.oversizedPieceIds=['lasche']; V-G-12 ×2: {breite:420} UND {breite:70, stoff:400}. Negativ fabricWidthMm 1400 → V-G-12 0×. Ursache: construction.ts:1892 `oversizedPieceIds.includes(pc.id)` mit nicht instanz-namespaced IDs.",
+      "consequence": "Falsche Warnung 'Stoffbreite erhöhen' für ein passendes Teil; Fix setFabricWidth toMm 100 → auf LIMITS.min 400 geklemmt → 'Fix wirkungslos'.",
+      "rules": [
+        "V-G-12"
+      ],
+      "evidence": "P09, P11",
+      "recommendedFix": "Stück-IDs instanz-namespaced (m_000-lasche) oder Abgleich über sourcePieceIndex/sourceModuleId.",
+      "regressionTest": "R-06",
+      "githubIssue": 65
+    },
+    {
+      "id": "A03-05",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "fix-engine",
+      "title": "Auto-Fixes beheben ihr Ziel-Finding in ≥ 50 % der Fälle nicht (keine Nachvalidierung)",
+      "masterRef": "M-63",
+      "repro": "P07 (911 Projekte, applyFix → construct): V-M02-01 resolved 8/39 (sections 12→11, teil 11 < 15 bleibt; Fix ignoriert steg), V-M05-01 3/26 (anzahl→3, breite 127 > frei 74 bleibt), V-M10-01 39/40 (breite→220 Feld-Max, Bedarf 252 bleibt), V-M16-02 3/10, V-G-26 0/3, V-M04-01 36/40 (loops→1 bei breite 31 bleibt). store.applyFindingFix dismissed das Finding trotzdem.",
+      "consequence": "Nutzer klickt 'beheben', Fehler bleibt oder wandert; kein Feedback außer bei Hash-Gleichheit.",
+      "rules": [
+        "V-M02-01",
+        "V-M05-01",
+        "V-M10-01",
+        "V-M16-02",
+        "V-G-26",
+        "V-M04-01"
+      ],
+      "evidence": "P07, P04",
+      "recommendedFix": "Fix-Ziele aus der Regelbedingung herleiten (z. B. sections = floor((breite + steg)/(minSection + steg))); Fix nur anbieten, wenn Ziel innerhalb Feldgrenzen; applyFindingFix nur dismissen bei Auflösung.",
+      "regressionTest": "R-08",
+      "githubIssue": 66
+    },
+    {
+      "id": "A03-06",
+      "severity": "P0",
+      "status": "CONFIRMED",
+      "area": "layout/pieces",
+      "title": "M01 inhaltTiefe verbreitert das Netz, nicht den Footprint → Nähfeld-Kollision bei errors=0",
+      "masterRef": "M-57",
+      "repro": "proj({widthMm:240,heightMm:200, mods:[{M01, inhaltTiefe:25},{M01, inhaltTiefe:25}]}) → rects (10,10,70×70) und (80,10,70×70), Stücke 'fach' net 95×70 ×2 und 'fach-einlage' 95×70 ×2 → 25 mm Überlappung; errorCount 0, canExport OK, Score 89/B. Negativ inhaltTiefe 0 → Netze 70 mm, keine Kollision.",
+      "consequence": "Zwei Fächer überlappen im Nähfeld; Anleitung nicht wie beschrieben herstellbar.",
+      "rules": [],
+      "evidence": "P02",
+      "recommendedFix": "Layout auf seamRect/Netz statt Footprint packen oder V-M01-05 (inhaltTiefe > Restplatz) einführen.",
+      "regressionTest": "R-04",
+      "githubIssue": 60
+    },
+    {
+      "id": "A03-07",
+      "severity": "P0",
+      "status": "CONFIRMED",
+      "area": "layout/pieces",
+      "title": "M04 Footprint 26 mm vs. Schnittteil 40 mm → Zeilenkollision unsichtbar",
+      "masterRef": "M-58",
+      "repro": "proj({widthMm:240,heightMm:200, rows:2, mods:[{M04,row:0},{M04,row:1}]}) → rects (10,10,140×26) und (10,36,140×26) (0 mm Luft), Stücke 'elastik-traeger' cut 160×60 net 140×40 ×2 → 14 mm Kollision; errorCount 0, canExport OK. Unabhängig von zug (2/6) und bandbreite (6/12).",
+      "consequence": "Elastikträger-Zuschnitte überlappen; Zeilenhöhe falsch.",
+      "rules": [],
+      "evidence": "P02, P10",
+      "recommendedFix": "Zeilenpackung auf Netz-/Schnittmaß des Moduls (height() ≠ Nettohöhe) umstellen oder V-M04-07 einführen.",
+      "regressionTest": "R-05",
+      "githubIssue": 61
+    },
+    {
+      "id": "A03-08",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "schema/import",
+      "title": "Import akzeptiert Parameter außerhalb der Modulfeld-Grenzen; Auto-Fix wird geklemmt",
+      "masterRef": "M-27",
+      "repro": "validateProject({... params:{breite:1000}}) → ok=true. M22 kappenDurchmesser 58 (Feld 9–18, nur via Import) → V-M22-01 {lasche:26,kappe:58,min:68}, Fix setParam laschenBreite 68 → applyFix klemmt auf Feld-Max 55 → Finding bleibt {lasche:55,…,min:68}; store: dismissed=1, export BLOCKED.",
+      "consequence": "Importierte Projekte enthalten Zustände, die das UI nie erzeugt und kein Fix erreicht.",
+      "rules": [
+        "V-M22-01",
+        "V-M23-01"
+      ],
+      "evidence": "P06, P08",
+      "recommendedFix": "validateProject: numerische Parameter gegen def.fields min/max prüfen (oder beim Import auf Feldbereich klemmen und melden).",
+      "regressionTest": "R-09",
+      "githubIssue": 67
+    },
+    {
+      "id": "A03-09",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "fix-engine",
+      "title": "widenBase/growHeight an LIMITS/Formgrenze geklemmt → einziger Fix wirkungslos",
+      "masterRef": "M-11",
+      "repro": "4× M01 breite 260 auf 100×200 → V-G-01 fix widenBase toMm 1060 → applyFix widthMm 600 → V-G-01 bleibt. P07: V-G-13 fix growHeight toMm 371 bei Form-Max 180 → Hash unverändert (Store: 'Fix wirkungslos').",
+      "consequence": "Sackgasse: Nutzer muss Form wechseln oder Module entfernen; kein alternativer Fix.",
+      "rules": [
+        "V-G-01",
+        "V-G-13",
+        "V-G-14"
+      ],
+      "evidence": "P04, P07",
+      "recommendedFix": "Fix-Ziel > Max → alternativen Fix (removeModule/setParam Breite) anbieten.",
+      "regressionTest": "R-08",
+      "githubIssue": 68
+    },
+    {
+      "id": "A03-10",
+      "severity": "P3",
+      "status": "CONFIRMED",
+      "area": "modules",
+      "title": "M06 mit Defaults auf 240×200 sofort 3 Fehler, kein Guard",
+      "masterRef": "M-30",
+      "repro": "proj({widthMm:240,heightMm:200, mods:[{M06}]}) → V-G-13, V-G-14, V-M06-02 (benötigt 214 mm bei 180 verfügbar), Export BLOCKED.",
+      "consequence": "Einstieg frustrierend; Modul wird ohne Platzprüfungs-Guard eingefügt.",
+      "rules": [
+        "V-G-13",
+        "V-G-14",
+        "V-M06-02"
+      ],
+      "evidence": "P10",
+      "recommendedFix": "Beim Einfügen Platzprüfung (findBestPlacement) bzw. Vorschlag kleinstes passendes Panel.",
+      "regressionTest": "–"
+    },
+    {
+      "id": "A03-11",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "invariants",
+      "title": "Invarianten-Lücken: INV-08 ohne final-check-Prüfung; INV-15..17 nur bei errCount===0; INV nur in Tests",
+      "masterRef": "M-34",
+      "repro": "invariants.ts:129–157: INV-08 prüft Index/Deps/op-close<op-turn/V-O-01/V-O-02, nicht 'final-check nach attach-*'; :200–270: INV-15/16/17 hinter `errCount === 0`; checkConstructionInvariants wird nur in _tests aufgerufen.",
+      "consequence": "A03-01 bleibt invariantenseitig unsichtbar; Invarianten schützen den Export nicht.",
+      "rules": [],
+      "evidence": "Code, P03",
+      "recommendedFix": "INV-08-Kante final-check→attach-*; Gating der INV-15..17 dokumentieren.",
+      "regressionTest": "R-02",
+      "githubIssue": 69
+    },
+    {
+      "id": "A03-12",
+      "severity": "P3",
+      "status": "CONFIRMED",
+      "area": "evaluation",
+      "title": "Tote Regel V-G-04",
+      "masterRef": "M-36",
+      "repro": "evaluation.ts:259 `hasRule('V-G-04') → layoutScore -= 8`; kein `ruleId: 'V-G-04'` im Code; kein `rule.V-G-04.*` in de.ts.",
+      "consequence": "Score-Vertrag irreführend.",
+      "rules": [
+        "V-G-04"
+      ],
+      "evidence": "Code, P01/P07 (nie gefeuert)",
+      "recommendedFix": "Zeile entfernen oder Regel einführen + i18n.",
+      "regressionTest": "R-10",
+      "githubIssue": 72
+    },
+    {
+      "id": "A03-13",
+      "severity": "P3",
+      "status": "CONFIRMED",
+      "area": "fix-engine/store",
+      "title": "findingKey enthält JSON(values) → Dismiss verpufft",
+      "masterRef": "M-40",
+      "repro": "V-G-08 Key `V-G-08|panel||{\"zeile\":\"Zeile 1\",\"pct\":111}` vs `…\"pct\":112` nach 1-mm-Änderung → verschieden.",
+      "consequence": "Bestätigte Warnung erscheint bei jeder Maßänderung wieder.",
+      "rules": [],
+      "evidence": "P04",
+      "recommendedFix": "Key aus ruleId + Subjekt (+ ggf. Zeile) bilden, ohne values.",
+      "regressionTest": "R-11"
+    },
+    {
+      "id": "A03-14",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "fix-engine/store",
+      "title": "„Alle beheben“-Toast verschweigt verbleibende Fehler",
+      "masterRef": "M-44",
+      "repro": "Projekt mit 9 Fehlern/2 Warnungen → applyAllFixes() = 4 → Fehler 6, Warnung 1; Toast '4 Probleme automatisch behoben.'",
+      "consequence": "Nutzer glaubt, fertig zu sein; Export bleibt gesperrt.",
+      "rules": [],
+      "evidence": "P04",
+      "recommendedFix": "Toast um Restzahlen ergänzen ('4 behoben, 6 offen').",
+      "regressionTest": "R-12",
+      "githubIssue": 70
+    },
+    {
+      "id": "A03-15",
+      "severity": "P2",
+      "status": "CONFIRMED",
+      "area": "fix-engine",
+      "title": "V-G-26-Fix (growHeight) löst den fehlenden Eingriffsfreiraum nicht",
+      "masterRef": "M-72",
+      "repro": "P07: V-G-26 n=3, fixResolved 0/3, err↓2/↑1 (neue V-G-14/V-M02-02).",
+      "consequence": "Siehe A03-05.",
+      "rules": [
+        "V-G-26"
+      ],
+      "evidence": "P07",
+      "recommendedFix": "Fix auf Ursache (Nachbarmodul verschieben/entfernen) umstellen.",
+      "regressionTest": "R-08"
+    },
+    {
+      "id": "A03-16",
+      "severity": "P3",
+      "status": "CONFIRMED",
+      "area": "modules",
+      "title": "Vier Modulregeln beweisbar unerreichbar (Außenkontext)",
+      "masterRef": "M-67",
+      "repro": "construction.ts:797 extCtx.channelFreeMm = max(effDim.w, effDim.h, availW) ≥ w → `w > ctx.channelFreeMm` in V-M07-03, V-M08-02, V-M19-02, V-M20-01 immer falsch; P01 (Sweeps bis max+40, rot 0/90) und P07: nie gefeuert.",
+      "consequence": "Toter Code; Regeldoku suggeriert Prüfungen, die nicht stattfinden.",
+      "rules": [
+        "V-M07-03",
+        "V-M08-02",
+        "V-M19-02",
+        "V-M20-01"
+      ],
+      "evidence": "Code, P01, P07",
+      "recommendedFix": "Regeln entfernen oder auf Kantenkontext (V-G-36/37) umstellen.",
+      "regressionTest": "R-14",
+      "githubIssue": 71
+    }
+  ],
+  "observations": [
+    {
+      "id": "B-1",
+      "text": "hashInput enthält settings.unit und Zeilennamen → Hash ändert sich ohne Konstruktionsänderung (unit mm→cm: 5be8cafc → 9a54d57e)."
+    },
+    {
+      "id": "B-2",
+      "text": "applyFindingFix dismissed bedingungslos; harmlos bei geänderten values (neuer Key); ein Fall mit identischen values nach Fix wurde im Korpus nicht beobachtet."
+    },
+    {
+      "id": "B-3",
+      "text": "Gleicher projectHash bei vertauschten Modul-IDs, aber unterschiedliche Operationsreihenfolge; locked nicht im Hash (M-68), Konstruktion unberührt."
+    },
+    {
+      "id": "B-4",
+      "text": "fromFile akzeptiert beliebige base.options-Schlüssel/-Werte; Konstruktion fällt still auf Defaults."
+    },
+    {
+      "id": "B-5",
+      "text": "M03-Beutel ohne expliziten turn-Schritt (install-zip → stitch-zip-bag 'Wendeöffnung lassen' → topstitch-zip 'nach dem Wenden')."
+    },
+    {
+      "id": "B-6",
+      "text": "M26 (RV-Zuglasche) auf Buchform: Default-Platzierung → sofort V-G-35 (Fix removeModule)."
+    },
+    {
+      "id": "B-7",
+      "text": "V-G-25 durch beliebiges M21/M13 global abgeschaltet (hasProtectiveLayer)."
+    },
+    {
+      "id": "B-8",
+      "text": "AGENTS.md Zielzahl vitest 588/30 hinter Ist 613/36."
+    }
+  ],
+  "recommendedRegressionTests": [
+    "R-01",
+    "R-02",
+    "R-03",
+    "R-04",
+    "R-05",
+    "R-06",
+    "R-07",
+    "R-08",
+    "R-09",
+    "R-10",
+    "R-11",
+    "R-12",
+    "R-13",
+    "R-14",
+    "R-15"
+  ],
+  "githubIssues": [
+    {
+      "number": 60,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/60",
+      "finding": "A03-06"
+    },
+    {
+      "number": 61,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/61",
+      "finding": "A03-07"
+    },
+    {
+      "number": 62,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/62",
+      "finding": "A03-01"
+    },
+    {
+      "number": 63,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/63",
+      "finding": "A03-02"
+    },
+    {
+      "number": 64,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/64",
+      "finding": "A03-03"
+    },
+    {
+      "number": 65,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/65",
+      "finding": "A03-04"
+    },
+    {
+      "number": 66,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/66",
+      "finding": "A03-05"
+    },
+    {
+      "number": 67,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/67",
+      "finding": "A03-08"
+    },
+    {
+      "number": 68,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/68",
+      "finding": "A03-09"
+    },
+    {
+      "number": 69,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/69",
+      "finding": "A03-11"
+    },
+    {
+      "number": 70,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/70",
+      "finding": "A03-14"
+    },
+    {
+      "number": 71,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/71",
+      "finding": "A03-16"
+    },
+    {
+      "number": 72,
+      "url": "https://github.com/DigitalPotentialNord/Sew/issues/72",
+      "finding": "A03-12"
+    }
+  ]
+}
