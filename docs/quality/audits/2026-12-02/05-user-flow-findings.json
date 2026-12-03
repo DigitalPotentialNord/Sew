@@ -1,0 +1,2218 @@
+{
+  "schemaVersion": 1,
+  "audit": {
+    "id": "05-user-experience-e2e",
+    "date": "2026-12-02",
+    "commit": "d9c1fb549b5ebed6e7c430b0c1350cf6b9750444",
+    "branch": "arena/7f1dd368-sew",
+    "report": "05-user-experience-e2e-audit.md",
+    "method": "Reale UI-Aktionen mit Store-, Storage-, frischer Konstruktion und Projekt-Hash-Prüfung; keine Toast-only-Erfolge",
+    "productCodeChanged": false,
+    "existingTestsChanged": false
+  },
+  "verdict": {
+    "releaseReady": false,
+    "summary": "Der durchgehende Nutzerlebenszyklus ist nicht freigabefähig; Desktop-Kern weitgehend funktional, aber P1-Datenverlust-, Recovery-, Touch- und Fokusfehler.",
+    "findingCount": 15,
+    "p1": 7,
+    "p2": 8,
+    "newIssues": [
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      117,
+      118,
+      119
+    ],
+    "independentlyConfirmedExistingIssues": [
+      64,
+      86
+    ],
+    "closedDuplicateIssues": [
+      75
+    ]
+  },
+  "environment": {
+    "browser": "Chromium 158.0.8127.0 (headless)",
+    "axe": "4.14.1",
+    "pdfParser": "PDF.js 5.4.624",
+    "servers": [
+      "Vite development",
+      "Vite production preview"
+    ],
+    "viewports": [
+      "360x800",
+      "390x844",
+      "430x932",
+      "768x1024",
+      "1024x768",
+      "1280x800",
+      "1440x900",
+      "1920x1080"
+    ]
+  },
+  "checks": {
+    "staticAndUnit": {
+      "typecheck": "pass",
+      "eslint": "pass",
+      "vitestFiles": 36,
+      "vitestTests": 613,
+      "productionBuildAndBudgets": "pass"
+    },
+    "existingPlaywright": {
+      "files": 18,
+      "tests": 112,
+      "passed": 111,
+      "failed": 1,
+      "failure": "landing.spec.ts:308, 390x844 illustration ratio",
+      "repeat": "5/5 repeated failures; 6/6 including full suite"
+    },
+    "exploratory": {
+      "moduleTypes": 27,
+      "baseForms": 12,
+      "numericFields": 201,
+      "moduleNumericFields": 119,
+      "baseFormNumericFields": 79,
+      "globalNumericFields": 3,
+      "switches": 31,
+      "selects": 21,
+      "segments": 115,
+      "undoRedoPairsUnderLoad": 30,
+      "rapidLibraryClicks": 12,
+      "rapidParameterCommits": 20,
+      "rapidViewSwitches": 25
+    }
+  },
+  "findings": [
+    {
+      "id": "UX05-01",
+      "severity": "P1",
+      "category": "Undo / Warnungen",
+      "title": "Fix → Undo blendet zurückkehrenden globalen Fehler weiter aus",
+      "issue": 64,
+      "issueRelation": "unabhängig bestätigt; paralleles #75 als Duplikat geschlossen",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Schmuck-Organizer öffnen, M02 hinzufügen und Breite 280 mm setzen",
+        "Einzel-Fix Etui auf 300 mm verbreitern ausführen",
+        "Strg+Z drücken"
+      ],
+      "expected": "Beide wiederhergestellten Errors sind sichtbar und bearbeitbar.",
+      "actual": "Projekt und Konstruktion kehren exakt zurück, aber nur ein Error ist sichtbar; der Dismiss-Schlüssel bleibt erhalten.",
+      "evidence": {
+        "beforeHash": "bb13abbe",
+        "modelErrorsAfterUndo": 2,
+        "visibleErrorsAfterUndo": 1,
+        "fixedHash": "a901a639",
+        "fixAll": {
+          "fixedErrors": 0,
+          "fixedWarnings": 0,
+          "undoHash": "bb13abbe",
+          "redoHash": "a901a639"
+        },
+        "screenshot": "screenshots/fix-undo-hidden-error.png"
+      },
+      "e2eGap": "Vorhandene Fix-Tests prüfen nicht die Sichtbarkeit nach Undo.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/64",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-02",
+      "severity": "P1",
+      "category": "Persistenz / Historie",
+      "title": "Header-Projektname umgeht Dirty-Schutz und überlebt Redo nicht",
+      "issue": 76,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop",
+        "keyboard"
+      ],
+      "reproduction": [
+        "Nur Header-Namen ändern und andere Grundform wählen",
+        "Alternativ: Add → Undo → Header-Rename → Redo"
+      ],
+      "expected": "Name gilt als ungespeicherte Arbeit und invalidiert Redo oder bleibt erhalten.",
+      "actual": "Keine Verwerfen-Rückfrage bei past=0/saved=false; future bleibt 1 und Redo stellt den alten Namen wieder her.",
+      "evidence": {
+        "renamePath": "undoable:false",
+        "futureAfterRename": 1,
+        "nameAfterRedo": "Schmuck-Organizer"
+      },
+      "e2eGap": "Kein Header-Rename-Dirty-/Redo-Regressionstest.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/76",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-03",
+      "severity": "P1",
+      "category": "Persistenz",
+      "title": "Ungespeicherte Änderungen gehen bei Reload/Schließen ohne Warnung verloren",
+      "issue": 77,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Schmuck-Organizer mit 5 Modulen öffnen",
+        "M01 ohne Speichern hinzufügen",
+        "Seite neu laden"
+      ],
+      "expected": "Warnung oder Wiederherstellung des Arbeitsstands.",
+      "actual": "6→5 Module, past=0, kein beforeunload-Dialog; ungespeichertes Modul und Historie verloren.",
+      "evidence": {
+        "beforeModules": 6,
+        "storedModulesBeforeReload": 5,
+        "afterModules": 5,
+        "dialogs": 0,
+        "screenshot": "screenshots/unsaved-reload-data-loss.png"
+      },
+      "e2eGap": "Vorhandene Speichertests decken nur gespeicherte Reloads.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/77",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-04",
+      "severity": "P1",
+      "category": "Mobile / Touch",
+      "title": "Modul-Drag per Touch wird durch Sheet und pointercancel verhindert",
+      "issue": 78,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "mobile",
+        "touch"
+      ],
+      "viewports": [
+        "360x800",
+        "390x844"
+      ],
+      "reproduction": [
+        "Schmuck-Organizer im Touch-Kontext öffnen",
+        "CDP touchStart auf sichtbarem Modul",
+        "Acht touchMoves um 48×32 px und touchEnd"
+      ],
+      "expected": "Eine atomare Positionsänderung und pointerup.",
+      "actual": "Eigenschaften-Sheet öffnet, pointercancel statt pointerup; Position, Parameter und Hash bleiben unverändert.",
+      "evidence": {
+        "hashBefore": "8cc11318",
+        "hashAfter": "8cc11318",
+        "modelChanged": false,
+        "smallModuleTargets360": [
+          {
+            "label": "Ringhalter",
+            "width": 46.6,
+            "height": 12.9
+          },
+          {
+            "label": "Befestigungslasche",
+            "width": 19.3,
+            "height": 22.8
+          }
+        ],
+        "screenshot": "screenshots/touch-drag-390-mid.png"
+      },
+      "e2eGap": "Vorhandene Touch-Tests prüfen Tap und Layout, keine echte Drag-Geste.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/78",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-05",
+      "severity": "P1",
+      "category": "Accessibility / Dialoge",
+      "title": "Modale Dialoge fangen und führen den Tastaturfokus nicht",
+      "issue": 79,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop",
+        "mobile",
+        "keyboard"
+      ],
+      "reproduction": [
+        "Tastaturhilfe, Starter-Assistent oder Verwerfen-Rückfrage öffnen und Tab drücken",
+        "Mobiles Bibliothek-Sheet öffnen und Shift+Tab drücken"
+      ],
+      "expected": "Initialfokus im Dialog, Fokus-Containment und sichere Rückführung.",
+      "actual": "Hilfe/Assistent/Verwerfen lassen Fokus im Hintergrund; mobiles Sheet lässt Shift+Tab zu Einpassen entkommen.",
+      "evidence": {
+        "shortcuts": {
+          "openInDialog": false,
+          "afterTab": "Speichern",
+          "afterTabInDialog": false
+        },
+        "wizard": {
+          "openInDialog": false,
+          "afterTab": "Tastaturkürzel & Bedienung",
+          "afterTabInDialog": false
+        },
+        "discard": {
+          "openInDialog": false,
+          "afterTabInDialog": false
+        },
+        "mobileSheet": {
+          "openInDialog": true,
+          "afterShiftTab": "Einpassen",
+          "afterShiftTabInDialog": false
+        },
+        "reactWarnings": [
+          "ref is not a prop",
+          "Function components cannot be given refs"
+        ]
+      },
+      "e2eGap": "Keine belastbaren Initialfokus-/Trap-Assertions.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/79",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-06",
+      "severity": "P1",
+      "category": "Import / Recovery",
+      "title": "Zurückgewiesener fraktionaler Import wird gespeichert und leert die App nach Reload",
+      "issue": 86,
+      "issueRelation": "vorhandenes Ticket unabhängig per Export-/Import-UI bestätigt",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Buch-Projekt mit M02 exportieren und speichern",
+        "Name Fractional import und M02.params.sections=2.5 im JSON setzen",
+        "Importieren und danach Reload ausführen"
+      ],
+      "expected": "Ablehnung ist atomar; vorheriger Storage bleibt unverändert und die App bietet Recovery.",
+      "actual": "Toast Datei konnte nicht gelesen werden, aber Current-Storage enthält den ungültigen Import; nach Reload leeres Dokument ohne Topbar/Landing.",
+      "evidence": {
+        "storageChanged": true,
+        "storedName": "Fractional import",
+        "storedSections": 2.5,
+        "afterReload": {
+          "bodyCharacters": 0,
+          "topbar": 0,
+          "landing": 0
+        },
+        "pageError": "Schnittteil \"fach-teilung\" hat eine ungültige Stückzahl (1.5).",
+        "screenshot": "screenshots/invalid-import-reload-blank.png"
+      },
+      "e2eGap": "Ungültige Importtests benötigen Bytevergleich des vorherigen Storage und Reload.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/86",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-07",
+      "severity": "P1",
+      "category": "Mobile / Historie",
+      "title": "Undo/Redo ist auf Mobile und Tablet ohne Tastatur nicht erreichbar",
+      "issue": 119,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "mobile",
+        "tablet",
+        "touch"
+      ],
+      "viewports": [
+        "360x800",
+        "768x1024"
+      ],
+      "reproduction": [
+        "Im Touch-Kontext eine echte Projektänderung ausführen",
+        "Alle fünf Ansichten nach sichtbaren Undo-/Redo-Aktionen prüfen"
+      ],
+      "expected": "Sichtbare, erreichbare Undo-/Redo-Aktion mit korrektem Disabled-Zustand.",
+      "actual": "0 sichtbare Undo-/Redo-Buttons in jeder der fünf Ansichten bei 360 und 768 px; bei 1440 px beide vorhanden.",
+      "evidence": {
+        "visibleButtonsByViewport": {
+          "360": 0,
+          "768": 0,
+          "1440": "Undo und Redo vorhanden"
+        },
+        "viewsChecked": [
+          "editor",
+          "pattern",
+          "materials",
+          "instructions",
+          "project"
+        ],
+        "screenshot": "screenshots/mobile-no-undo.png"
+      },
+      "e2eGap": "Responsive Tests prüfen nicht die Verfügbarkeit der Historie-Aktionen.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/119",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-08",
+      "severity": "P2",
+      "category": "Projektbibliothek",
+      "title": "Löschen des aktiven Projekts erzeugt widersprüchlichen Geisterstand",
+      "issue": 80,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Projekt öffnen und speichern",
+        "Aktives Projekt im Projekt-Tab löschen und bestätigen",
+        "Reload"
+      ],
+      "expected": "Aktuelles Projekt schließen/zurücksetzen oder ausdrücklich als ungespeicherte Kopie behandeln.",
+      "actual": "Bibliothek 0 und Current vorhanden bei saved=true; nach Reload kehrt Projekt mit saved=false zurück.",
+      "evidence": {
+        "afterDelete": {
+          "library": 0,
+          "currentPresent": true,
+          "saved": true
+        },
+        "afterReload": {
+          "library": 0,
+          "currentPresent": true,
+          "saved": false
+        }
+      },
+      "e2eGap": "Löschtests verwenden nicht das aktive Projekt und prüfen keinen Reload.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/80",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-09",
+      "severity": "P2",
+      "category": "Persistenz / Fehlerfall",
+      "title": "Speicherfehler beim Duplizieren/Löschen werden nicht ehrlich gemeldet",
+      "issue": 81,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Projekt speichern",
+        "Storage.prototype.setItem wirft kontrolliert QuotaExceededError",
+        "Duplizieren, danach löschen und bestätigen"
+      ],
+      "expected": "Kein Erfolg bei fehlgeschlagener Persistenz; verständlicher Fehlerzustand.",
+      "actual": "Duplizieren meldet Dupliziert bei weiterhin einer Zeile; Löschen schließt Bestätigung ohne Fehlermeldung und Eintrag bleibt.",
+      "evidence": {
+        "afterDuplicate": {
+          "rows": 1,
+          "lastToast": "Dupliziert"
+        },
+        "afterDelete": {
+          "rows": 1,
+          "confirmationOpen": false,
+          "errorToast": null
+        }
+      },
+      "e2eGap": "Keine Storage-Fehlerinjektion für Bibliotheksaktionen.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/81",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-10",
+      "severity": "P2",
+      "category": "Formulare",
+      "title": "NumberField verwirft sichtbaren Entwurf bei Pfeiltaste und klemmt Grenzwerte still",
+      "issue": 82,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop",
+        "keyboard"
+      ],
+      "reproduction": [
+        "M01-Breite 80,6 committen (81)",
+        "Sichtbar 100 eingeben, ohne Blur",
+        "ArrowUp drücken"
+      ],
+      "expected": "101 oder eindeutiger vorheriger Commit.",
+      "actual": "82 aus letztem Commit 81 + 1; negative/sehr große Werte werden ohne Korrekturhinweis geklemmt.",
+      "evidence": {
+        "expectedArrowValue": 101,
+        "actualArrowValue": 82,
+        "silentClamp": true,
+        "decimalHint": true,
+        "emptyInvalidRestore": true,
+        "numericFieldsCovered": 201
+      },
+      "e2eGap": "Number-input Test deckt leer/runden, aber nicht Entwurf+Pfeil und Clamp-Kommunikation.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/82",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-11",
+      "severity": "P2",
+      "category": "Accessibility / Kontrast",
+      "title": "Wiederkehrende Text- und Bedienkontraste unterschreiten WCAG AA",
+      "issue": 83,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop",
+        "mobile"
+      ],
+      "expected": "Mindestens 4,5:1 für normalen Text.",
+      "actual": "Mehrere Farbkombinationen bleiben darunter; Verstöße auf jeder geprüften Ansicht.",
+      "evidence": {
+        "tool": "axe-core 4.14.1",
+        "ratios": [
+          {
+            "colors": "#9a9082 / #fbf6ed",
+            "ratio": 2.91
+          },
+          {
+            "colors": "#9a9082 / #eae0cc",
+            "ratio": 2.39
+          },
+          {
+            "colors": "#fbf6ed / #5f7d63",
+            "ratio": 4.24
+          }
+        ],
+        "contrastNodeOccurrences": {
+          "landing-desktop": 16,
+          "editor-desktop": 31,
+          "pattern-desktop": 34,
+          "materials-desktop": 40,
+          "instructions-desktop": 31,
+          "project-desktop": 20,
+          "shortcuts-dialog": 31,
+          "library-sheet-mobile": 17
+        }
+      },
+      "e2eGap": "Keine automatisierte Kontrastprüfung in der vorhandenen Browser-Suite.",
+      "reproduction": [
+        "axe-core 4.14.1 mit WCAG-2/2.1/2.2-Regeln auf Landing, fünf Ansichten, Tastaturdialog und mobilem Sheet ausführen",
+        "Gemessene Farbpaare und Kontrastverhältnisse aus den Verletzungen auslesen"
+      ],
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/83",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-12",
+      "severity": "P2",
+      "category": "Accessibility / Semantik",
+      "title": "Ungültige ARIA-Strukturen und abweichende sichtbare/zugängliche Labels",
+      "issue": 84,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop",
+        "mobile",
+        "screenreader-semantics"
+      ],
+      "expected": "Zulässige interaktive Struktur, dl-Eltern, erlaubte Tab-Attribute und Label-in-Name.",
+      "actual": "Nested Interactive im Canvas, 10 dlitem-Verstöße, vier unzulässige aria-pressed auf Tabs und Label-content-name-mismatch.",
+      "evidence": {
+        "nestedInteractive": 1,
+        "dlitemNodes": 10,
+        "ariaAllowedAttrNodes": 4,
+        "labelContentNameMismatch": {
+          "editor-desktop": 4,
+          "pattern-desktop": 1,
+          "materials-desktop": 1,
+          "instructions-desktop": 1,
+          "project-desktop": 1,
+          "library-sheet-mobile": 3
+        }
+      },
+      "e2eGap": "Vorhandene Tastaturtests prüfen keine ARIA-Validität oder Screenreader-Namen.",
+      "reproduction": [
+        "axe-core auf Editor, Schnittmuster, Material, Projekt und mobilem Sheet ausführen",
+        "Nested Interactive, dlitem, aria-allowed-attr und label-content-name-mismatch auswerten"
+      ],
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/84",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-13",
+      "severity": "P2",
+      "category": "Testqualität",
+      "title": "Falsche/grüne Assertions und deterministisch roter 390px-Landingtest",
+      "issue": 85,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "tests"
+      ],
+      "expected": "Tolerante Subpixelprüfung, reale Selektoren, konkrete Zustände und kontrollierte Zeit.",
+      "actual": "111/112 Tests bestanden; 390er Illustrationstest 6/6 identisch rot, weitere Assertions immer grün oder kalenderabhängig.",
+      "evidence": {
+        "suite": {
+          "files": 18,
+          "tests": 112,
+          "passed": 111,
+          "failed": 1
+        },
+        "failingValue": 0.29990627928772257,
+        "requiredMinimum": 0.3,
+        "repeatedFailures": 6,
+        "alwaysGreen": [
+          "landing.spec.ts:161 .lib-row",
+          "landing.spec.ts:174 .lib-row",
+          "acceptance.spec.ts:158 /nicht gespeichert|gespeichert/i"
+        ],
+        "dateLiteral": "project-saved-audit.spec.ts:14 15.7.2026"
+      },
+      "e2eGap": "Der Befund beschreibt die Testqualität selbst.",
+      "reproduction": [
+        "Vorhandene Playwright-Suite vollständig in Chromium ausführen",
+        "390x844-Landingtest mit --repeat-each=5 wiederholen",
+        "Genannte Assertions gegen reale Selektoren, Statussemantik und aktuelles Datum prüfen"
+      ],
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/85",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-14",
+      "severity": "P2",
+      "category": "Editor / Außenanker",
+      "title": "Außenbefestigung bietet vorhersehbar ungültige Ankeroptionen an",
+      "issue": 117,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Buch ohne kompatible RV-Anker öffnen",
+        "M26 hinzufügen",
+        "Alternative Linke Öffnungskante oder Oberkante wählen"
+      ],
+      "expected": "Nur kompatible Anker oder deaktivierter leerer Zustand mit Erklärung.",
+      "actual": "Sieben Optionen bei leerer Kompatibilitätsliste; Auswahl springt zurück, Modell/Hash unverändert, Fehler erst als Toast.",
+      "evidence": {
+        "module": "M26",
+        "compatibleAnchors": 0,
+        "visibleOptions": 7,
+        "anchorBefore": "fore-right:center",
+        "anchorAfter": "fore-right:center",
+        "hashBefore": "24944db5",
+        "hashAfter": "24944db5",
+        "toast": "Verschlusstyp passt konstruktiv nicht an diese Stelle",
+        "screenshot": "screenshots/incompatible-anchor-options.png"
+      },
+      "e2eGap": "Kein Test für leere kompatible Ankerliste im Strict Mode.",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/117",
+      "status": "confirmed"
+    },
+    {
+      "id": "UX05-15",
+      "severity": "P2",
+      "category": "Persistenz / Status",
+      "title": "Gespeichertes Projekt wird nach Reload/Neustart fälschlich als ungespeichert angezeigt",
+      "issue": 118,
+      "issueRelation": "neu gemeldet",
+      "platforms": [
+        "desktop"
+      ],
+      "reproduction": [
+        "Schmuck-Organizer speichern",
+        "Reload oder echten Chromium-Prozess mit persistentem Profil neu starten",
+        "Gespeicherte Projektansicht öffnen"
+      ],
+      "expected": "Unverändert geladener Bibliotheksstand ist saved=true.",
+      "actual": "ID, Module, updatedAt, Bibliothek und Hash identisch, past/future=0, aber saved=false und Status Nicht gespeichert.",
+      "evidence": {
+        "hash": "8cc11318",
+        "modules": 5,
+        "beforeReloadSaved": true,
+        "afterReloadSaved": false,
+        "afterProcessRestartSaved": false,
+        "past": 0,
+        "future": 0,
+        "screenshot": "screenshots/restart-false-dirty.png"
+      },
+      "e2eGap": "acceptance.spec.ts:158 akzeptiert beide Statuswerte und ist tautologisch (#85).",
+      "issueUrl": "https://github.com/DigitalPotentialNord/Sew/issues/118",
+      "status": "confirmed"
+    }
+  ],
+  "functionMatrix": [
+    {
+      "function": "Landing vollständig laden",
+      "desktop": "✅",
+      "tablet": "✅",
+      "mobile": "✅",
+      "keyboard": "✅",
+      "e2eTest": "`landing.spec.ts`, Audit",
+      "status": "Bestanden; 390er Assertion separat defekt",
+      "finding": "#85"
+    },
+    {
+      "function": "12 Grundformen anzeigen",
+      "desktop": "✅",
+      "tablet": "✅",
+      "mobile": "✅",
+      "keyboard": "✅",
+      "e2eTest": "`landing.spec.ts`",
+      "status": "12/12",
+      "finding": "—"
+    },
+    {
+      "function": "Grundform auswählen/initialisieren",
+      "desktop": "✅ 12/12",
+      "tablet": "◐ Schmuck",
+      "mobile": "◐ Schmuck",
+      "keyboard": "✅ Enter",
+      "e2eTest": "`landing.spec.ts`, Audit",
+      "status": "korrekte Defaults/Hashes",
+      "finding": "—"
+    },
+    {
+      "function": "Auswahl abbrechen",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "❌ Fokus",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Modell bleibt bei Abbruch exakt; Dialogfokus defekt",
+      "finding": "#79"
+    },
+    {
+      "function": "Andere Form/Rückkehr",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`landing.spec.ts`, Audit",
+      "status": "modellerhaltend; Rename-Ausnahme",
+      "finding": "#76"
+    },
+    {
+      "function": "Browser Back/Forward",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐ Sheet-History",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Projekt/Ansicht erhalten",
+      "finding": "—"
+    },
+    {
+      "function": "Fünf Ansichten vorwärts/rückwärts",
+      "desktop": "✅",
+      "tablet": "✅",
+      "mobile": "✅",
+      "keyboard": "✅ Tasten 1–5",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "kein Hash-Verlust",
+      "finding": "—"
+    },
+    {
+      "function": "Dirty-Verwerfen bestätigen/abbrechen",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "❌ Fokus",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "normale Änderungen geschützt",
+      "finding": "#76, #79"
+    },
+    {
+      "function": "Projektwechsel ohne unbemerkten Reset",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "normale Änderungen mit Rückfrage; Rename ausgenommen",
+      "finding": "#76"
+    },
+    {
+      "function": "Modul auswählen/deselektieren",
+      "desktop": "✅",
+      "tablet": "✅ Tap",
+      "mobile": "✅ Tap",
+      "keyboard": "✅ Enter/Escape",
+      "e2eTest": "`selection-sheet.spec.ts`, Audit",
+      "status": "Auswahl und Panel synchron",
+      "finding": "—"
+    },
+    {
+      "function": "Modul per Bibliothek hinzufügen",
+      "desktop": "✅ 27/27",
+      "tablet": "◐ M01",
+      "mobile": "◐ M01",
+      "keyboard": "◐",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Modell, Canvas, Konstruktion synchron",
+      "finding": "—"
+    },
+    {
+      "function": "Bibliothek suchen/filtern",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐ Sheet",
+      "keyboard": "◐ Tab",
+      "e2eTest": "`acceptance.spec.ts`, `mobile-sheets.spec.ts`",
+      "status": "echte Listenänderung",
+      "finding": "—"
+    },
+    {
+      "function": "Modul per Maus verschieben",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "`editor-redesign.spec.ts`, Audit",
+      "status": "Position/Hash/Undo korrekt",
+      "finding": "—"
+    },
+    {
+      "function": "Modul per Touch verschieben",
+      "desktop": "—",
+      "tablet": "❌ 360/390 CDP",
+      "mobile": "❌ 360/390 CDP",
+      "keyboard": "—",
+      "e2eTest": "Audit; Suite ohne echte Drag-Geste",
+      "status": "`pointercancel`, keine Änderung",
+      "finding": "#78"
+    },
+    {
+      "function": "Freie Position/X/Y",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐ Parameter",
+      "keyboard": "✅ Alt+Pfeil",
+      "e2eTest": "`editor-redesign.spec.ts`, Audit",
+      "status": "Modelländerung nachgewiesen",
+      "finding": "—"
+    },
+    {
+      "function": "Drehen",
+      "desktop": "✅ 27/27",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "✅ `r`",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Rotation 0→90 und Undo/Redo",
+      "finding": "—"
+    },
+    {
+      "function": "Einzelduplikat",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "✅ `Ctrl+D`",
+      "e2eTest": "`editor-redesign.spec.ts`, Audit",
+      "status": "Anzahl und Hash korrekt",
+      "finding": "—"
+    },
+    {
+      "function": "Mehrfachduplikat",
+      "desktop": "✅ 6→12",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "◐ `Ctrl+A/D`",
+      "e2eTest": "Audit",
+      "status": "vollständiges Undo/Redo",
+      "finding": "—"
+    },
+    {
+      "function": "Löschen/Mehrfachlöschung",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "✅ Delete",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "17→15 und Wiederherstellung",
+      "finding": "—"
+    },
+    {
+      "function": "Mehrfachauswahl",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "✅ `Ctrl+A`",
+      "e2eTest": "Audit",
+      "status": "Auswahl und Aktionen konsistent",
+      "finding": "—"
+    },
+    {
+      "function": "Alle Modulparameter",
+      "desktop": "✅ 119 Felder",
+      "tablet": "◐ M01",
+      "mobile": "◐ M01",
+      "keyboard": "❌ Pfeil-Entwurf",
+      "e2eTest": "`number-input-audit.spec.ts`, Audit",
+      "status": "technische Grenzen gut, UX-Fehler",
+      "finding": "#82"
+    },
+    {
+      "function": "Grundformparameter",
+      "desktop": "✅ 79 Felder",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`landing.spec.ts`, Audit",
+      "status": "12 Formen, Grenzen/Abhängigkeiten",
+      "finding": "#82 für Clamp-Kommunikation"
+    },
+    {
+      "function": "Globale NZ/Stoff/Abstand",
+      "desktop": "✅ 3 Felder",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Zuschnitt aktualisiert",
+      "finding": "#82 für Clamp-Kommunikation"
+    },
+    {
+      "function": "Schalter/Selects/Segments",
+      "desktop": "✅ 31/21/115",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "alle bedienbaren Alternativen modellwirksam, eine Ausnahme",
+      "finding": "#117"
+    },
+    {
+      "function": "Zeilen hinzufügen/umbenennen/verschieben/löschen",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Projektmodell ändert sich jeweils",
+      "finding": "—"
+    },
+    {
+      "function": "Zeilenlimit 8",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Button deaktiviert am Limit",
+      "finding": "—"
+    },
+    {
+      "function": "Sperren/Entsperren",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Locked-Zustand modelltreu",
+      "finding": "—"
+    },
+    {
+      "function": "Modul zurücksetzen",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Defaults und abgeleitete Werte korrekt",
+      "finding": "—"
+    },
+    {
+      "function": "Zoom/Einpassen",
+      "desktop": "✅",
+      "tablet": "✅ sichtbar",
+      "mobile": "✅ sichtbar",
+      "keyboard": "◐",
+      "e2eTest": "`canvas-toolbar-responsive.spec.ts`, Audit",
+      "status": "Session statt Schein-Projektänderung",
+      "finding": "—"
+    },
+    {
+      "function": "Raster/Snapping",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Snap ein x=40, aus x=41 in Buch-Gegenprobe",
+      "finding": "—"
+    },
+    {
+      "function": "Einfach/Erweitert",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`editor-redesign.spec.ts`, Audit",
+      "status": "Session/Panel korrekt",
+      "finding": "—"
+    },
+    {
+      "function": "Außenanker wechseln",
+      "desktop": "✅ kompatibel",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "kompatible Wechsel wirksam; M26-Sackgasse",
+      "finding": "#117"
+    },
+    {
+      "function": "Warnungen/Finding-Karten",
+      "desktop": "✅",
+      "tablet": "◐ Sheet",
+      "mobile": "◐ Sheet",
+      "keyboard": "◐",
+      "e2eTest": "`warnings-global.spec.ts`, Audit",
+      "status": "Modellfehler sichtbar, Dismiss-Ausnahme",
+      "finding": "#64"
+    },
+    {
+      "function": "Einzel-Fix",
+      "desktop": "✅ Fix",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Fix wirksam; Undo-Dismiss defekt",
+      "finding": "#64"
+    },
+    {
+      "function": "Alle automatisch beheben",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "2 Errors/1 Warnung → 0/0; Undo/Redo exakt",
+      "finding": "—"
+    },
+    {
+      "function": "Undo/Redo Kernaktionen",
+      "desktop": "✅",
+      "tablet": "❌ keine Touch-Aktion",
+      "mobile": "❌ keine Touch-Aktion",
+      "keyboard": "✅",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Add/Move/Rotate/Duplicate/Delete/Parameter/Row exakt",
+      "finding": "#119"
+    },
+    {
+      "function": "Mehrfach-Undo/Redo und Redo-Invalidierung",
+      "desktop": "✅",
+      "tablet": "❌ Touch",
+      "mobile": "❌ Touch",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "3 Schritte exakt; neue undo-fähige Aktion invalidiert Redo",
+      "finding": "#76 für Rename"
+    },
+    {
+      "function": "Speichern → Undo/Redo",
+      "desktop": "✅",
+      "tablet": "❌ Touch",
+      "mobile": "❌ Touch",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "6→5→6; Bibliothek bleibt bei gespeicherten 6",
+      "finding": "#118 Status nach Reload"
+    },
+    {
+      "function": "Ansichtswechsel → Undo",
+      "desktop": "✅",
+      "tablet": "❌ Touch",
+      "mobile": "❌ Touch",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "aus Material heraus modell-/hashtreu",
+      "finding": "#119"
+    },
+    {
+      "function": "Projektwechsel → Undo",
+      "desktop": "✅",
+      "tablet": "❌ Touch",
+      "mobile": "❌ Touch",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "neues Projekt `past=0`; kein Cross-Project-Undo",
+      "finding": "#119"
+    },
+    {
+      "function": "30 Undo/Redo-Paare unter Last",
+      "desktop": "✅",
+      "tablet": "❌ Touch",
+      "mobile": "❌ Touch",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "Ausgangshash exakt",
+      "finding": "#119"
+    },
+    {
+      "function": "Projekt speichern/normal laden",
+      "desktop": "✅",
+      "tablet": "◐ Projektansicht",
+      "mobile": "◐ Projektansicht",
+      "keyboard": "✅ `Ctrl+S`",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Reload/Neustart erhält Daten; Status falsch",
+      "finding": "#118"
+    },
+    {
+      "function": "Echter Browser-Prozessneustart",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "Audit Persistent Profile",
+      "status": "ID/Module/Hash/Bibliothek erhalten",
+      "finding": "#118"
+    },
+    {
+      "function": "Ungespeicherter Reload/Schließen",
+      "desktop": "❌",
+      "tablet": "❌ erwartbar gleicher Pfad",
+      "mobile": "❌ erwartbar gleicher Pfad",
+      "keyboard": "❌ keine Warnung",
+      "e2eTest": "Audit; Suite-Lücke",
+      "status": "6→5 Module ohne Dialog",
+      "finding": "#77"
+    },
+    {
+      "function": "Neues Projekt/Vorlage",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "`landing.spec.ts`, Audit",
+      "status": "normale Dirty-Logik mit Ausnahmen",
+      "finding": "#76"
+    },
+    {
+      "function": "Projekt umbenennen",
+      "desktop": "❌ Header",
+      "tablet": "◐ Projektansicht normal",
+      "mobile": "◐ Projektansicht normal",
+      "keyboard": "❌ Redo-Konflikt",
+      "e2eTest": "Audit; Suite-Lücke",
+      "status": "Projektansicht+Speichern okay; Header defekt",
+      "finding": "#76"
+    },
+    {
+      "function": "Gespeichertes Projekt duplizieren",
+      "desktop": "✅ normal",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "zweite Zeile und unabhängige Kopie",
+      "finding": "#81 bei Quota"
+    },
+    {
+      "function": "Löschen abbrechen",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐ Escape",
+      "e2eTest": "Audit",
+      "status": "Eintrag bleibt",
+      "finding": "—"
+    },
+    {
+      "function": "Nichtaktives Projekt löschen",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "Bibliothek korrekt",
+      "finding": "#81 bei Quota"
+    },
+    {
+      "function": "Aktives Projekt löschen",
+      "desktop": "❌",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "◐",
+      "e2eTest": "Audit; Suite-Lücke",
+      "status": "Geisterstand nach Reload",
+      "finding": "#80"
+    },
+    {
+      "function": "JSON Export/Import valide",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "✅ 360 Export",
+      "keyboard": "◐ Dateidialog",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Roundtrip mit echter Datei",
+      "finding": "—"
+    },
+    {
+      "function": "JSON alte Version migrieren",
+      "desktop": "✅ v1→v4",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "Audit",
+      "status": "migriertes Projekt konstruierbar",
+      "finding": "—"
+    },
+    {
+      "function": "Ungültige JSON/Schema/Referenzen",
+      "desktop": "◐",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "Audit",
+      "status": "vier Fälle unmittelbar unverändert; Reload-Fall defekt",
+      "finding": "#86"
+    },
+    {
+      "function": "Fraktionalen Import + Reload",
+      "desktop": "❌",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "Audit",
+      "status": "Storage verändert, leere App",
+      "finding": "#86"
+    },
+    {
+      "function": "Quota/Speicherfehler",
+      "desktop": "❌",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "—",
+      "e2eTest": "Audit Fehlerinjektion",
+      "status": "falscher Erfolg/stiller Fehler",
+      "finding": "#81"
+    },
+    {
+      "function": "Schnittmuster live",
+      "desktop": "✅",
+      "tablet": "✅ Layout",
+      "mobile": "✅ Layout",
+      "keyboard": "✅ Tab",
+      "e2eTest": "`pattern-audit.spec.ts`, Audit",
+      "status": "Teile/Hash folgen Modell",
+      "finding": "—"
+    },
+    {
+      "function": "Materialliste live",
+      "desktop": "✅",
+      "tablet": "✅ Layout",
+      "mobile": "✅ Layout",
+      "keyboard": "✅ Tab",
+      "e2eTest": "`materials-audit.spec.ts`, Audit",
+      "status": "Mengen folgen Modell",
+      "finding": "—"
+    },
+    {
+      "function": "Anleitung live",
+      "desktop": "✅",
+      "tablet": "✅ Layout",
+      "mobile": "✅ Layout",
+      "keyboard": "✅ Tab",
+      "e2eTest": "`instructions-audit.spec.ts`, Audit",
+      "status": "Operationen folgen Modell",
+      "finding": "—"
+    },
+    {
+      "function": "SVG-Datei",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "✅ 360 Tap",
+      "keyboard": "◐",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "16.076 Bytes, mm-Attribute, Hash",
+      "finding": "—"
+    },
+    {
+      "function": "PDF-Datei",
+      "desktop": "✅",
+      "tablet": "◐",
+      "mobile": "✅ 360 Tap",
+      "keyboard": "◐",
+      "e2eTest": "`acceptance.spec.ts` nur Signatur; Audit Inhalt",
+      "status": "21 A4-Seiten, Text/Hash vorhanden",
+      "finding": "—"
+    },
+    {
+      "function": "JSON auf Mobile",
+      "desktop": "—",
+      "tablet": "◐",
+      "mobile": "✅ 360",
+      "keyboard": "◐",
+      "e2eTest": "Audit",
+      "status": "echte Datei, nicht nur Toast",
+      "finding": "—"
+    },
+    {
+      "function": "Dialog-Fokusmanagement",
+      "desktop": "❌",
+      "tablet": "❌ Sheet",
+      "mobile": "❌ Sheet",
+      "keyboard": "❌",
+      "e2eTest": "Audit; Suite-Lücke",
+      "status": "Fokus entkommt",
+      "finding": "#79"
+    },
+    {
+      "function": "Canvas-Tastaturaktionen",
+      "desktop": "✅",
+      "tablet": "mit externer Tastatur ◐",
+      "mobile": "mit externer Tastatur ◐",
+      "keyboard": "✅",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Enter/r/Alt+Pfeil/Delete/Ctrl+D/Ctrl+Z",
+      "finding": "—"
+    },
+    {
+      "function": "Screenreader-Semantik",
+      "desktop": "❌ axe",
+      "tablet": "◐",
+      "mobile": "◐",
+      "keyboard": "❌ Struktur",
+      "e2eTest": "axe; Suite-Lücke",
+      "status": "vier Regelfehlergruppen",
+      "finding": "#84"
+    },
+    {
+      "function": "Text-/Bedienkontrast",
+      "desktop": "❌ axe",
+      "tablet": "❌ gemeinsame Token",
+      "mobile": "❌ gemeinsame Token",
+      "keyboard": "◐ Fokus nicht vollständig",
+      "e2eTest": "axe; Suite-Lücke",
+      "status": "2,39/2,91/4,24:1",
+      "finding": "#83"
+    },
+    {
+      "function": "Touch-Ziele",
+      "desktop": "◐",
+      "tablet": "❌ kleine Modulziele",
+      "mobile": "❌ kleine Modulziele",
+      "keyboard": "—",
+      "e2eTest": "`acceptance.spec.ts`, Audit",
+      "status": "Sichtbarkeit allein genügt nicht",
+      "finding": "#78"
+    },
+    {
+      "function": "60-Module-Stress",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "✅ Historie",
+      "e2eTest": "Audit",
+      "status": "60 Canvas-/Projektmodule, 122 Teile, Hash stabil",
+      "finding": "—"
+    },
+    {
+      "function": "Rapid Clicking/Parameter/Views",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "+12 Module, 20 Parameter, 25 View-Wechsel, Hash frisch",
+      "finding": "—"
+    },
+    {
+      "function": "View-Wechsel während Drag",
+      "desktop": "✅",
+      "tablet": "—",
+      "mobile": "—",
+      "keyboard": "✅",
+      "e2eTest": "Audit",
+      "status": "kein korruptes Modell; keine Positionsänderung nach View-Wechsel",
+      "finding": "—"
+    }
+  ],
+  "moduleCoverage": [
+    {
+      "module": "M01",
+      "numericFields": 6,
+      "switches": 0,
+      "selects": 0,
+      "segments": 5,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M02",
+      "numericFields": 6,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M03",
+      "numericFields": 5,
+      "switches": 0,
+      "selects": 0,
+      "segments": 7,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M04",
+      "numericFields": 8,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M05",
+      "numericFields": 5,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M06",
+      "numericFields": 6,
+      "switches": 2,
+      "selects": 0,
+      "segments": 6,
+      "defaultErrors": 3,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M07",
+      "numericFields": 4,
+      "switches": 0,
+      "selects": 1,
+      "segments": 0,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M08",
+      "numericFields": 3,
+      "switches": 0,
+      "selects": 1,
+      "segments": 0,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M09",
+      "numericFields": 4,
+      "switches": 0,
+      "selects": 1,
+      "segments": 5,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M10",
+      "numericFields": 6,
+      "switches": 0,
+      "selects": 0,
+      "segments": 8,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M11",
+      "numericFields": 5,
+      "switches": 0,
+      "selects": 0,
+      "segments": 5,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M12",
+      "numericFields": 5,
+      "switches": 1,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M13",
+      "numericFields": 4,
+      "switches": 1,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M14",
+      "numericFields": 4,
+      "switches": 1,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M15",
+      "numericFields": 4,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M16",
+      "numericFields": 4,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 2,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M17",
+      "numericFields": 6,
+      "switches": 0,
+      "selects": 0,
+      "segments": 5,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M18",
+      "numericFields": 6,
+      "switches": 0,
+      "selects": 0,
+      "segments": 3,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M19",
+      "numericFields": 2,
+      "switches": 0,
+      "selects": 1,
+      "segments": 2,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M20",
+      "numericFields": 2,
+      "switches": 1,
+      "selects": 0,
+      "segments": 2,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M21",
+      "numericFields": 5,
+      "switches": 0,
+      "selects": 0,
+      "segments": 8,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M22",
+      "numericFields": 4,
+      "switches": 0,
+      "selects": 1,
+      "segments": 0,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M23",
+      "numericFields": 3,
+      "switches": 0,
+      "selects": 1,
+      "segments": 2,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M24",
+      "numericFields": 2,
+      "switches": 0,
+      "selects": 1,
+      "segments": 2,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M25",
+      "numericFields": 3,
+      "switches": 0,
+      "selects": 1,
+      "segments": 2,
+      "defaultErrors": 0,
+      "defaultWarnings": 0,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    },
+    {
+      "module": "M26",
+      "numericFields": 3,
+      "switches": 0,
+      "selects": 1,
+      "segments": 0,
+      "defaultErrors": 1,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": "#117 (Ankeroptionen)"
+    },
+    {
+      "module": "M27",
+      "numericFields": 4,
+      "switches": 1,
+      "selects": 0,
+      "segments": 5,
+      "defaultErrors": 0,
+      "defaultWarnings": 1,
+      "addFieldsRotateUndoRedo": "pass",
+      "finding": null
+    }
+  ],
+  "formCoverage": [
+    {
+      "form": "book",
+      "numericFields": 7,
+      "defaults": {
+        "form": "book",
+        "widthMm": 240,
+        "heightMm": 200,
+        "spineWidthMm": 40,
+        "cornerRadiusMm": 16,
+        "hasLining": true,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "42c1d82d",
+      "initialization": "pass"
+    },
+    {
+      "form": "rect-zip",
+      "numericFields": 7,
+      "defaults": {
+        "form": "rect-zip",
+        "widthMm": 110,
+        "heightMm": 220,
+        "spineWidthMm": 6,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "edba4069",
+      "initialization": "pass"
+    },
+    {
+      "form": "flat-pouch",
+      "numericFields": 6,
+      "defaults": {
+        "form": "flat-pouch",
+        "widthMm": 220,
+        "heightMm": 130,
+        "spineWidthMm": 0,
+        "cornerRadiusMm": 16,
+        "hasLining": true,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "856b57d7",
+      "initialization": "pass"
+    },
+    {
+      "form": "box-pouch",
+      "numericFields": 7,
+      "defaults": {
+        "form": "box-pouch",
+        "widthMm": 220,
+        "heightMm": 130,
+        "spineWidthMm": 50,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "options": {
+          "boden": "streifen",
+          "kontrast": false
+        }
+      },
+      "hash": "c0386f13",
+      "initialization": "pass"
+    },
+    {
+      "form": "round",
+      "numericFields": 6,
+      "defaults": {
+        "form": "round",
+        "widthMm": 110,
+        "heightMm": 200,
+        "spineWidthMm": 0,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "depthMm": 70,
+        "options": {
+          "rvlage": "laengs",
+          "kontrast": false
+        }
+      },
+      "hash": "f7374c28",
+      "initialization": "pass"
+    },
+    {
+      "form": "triangle",
+      "numericFields": 7,
+      "defaults": {
+        "form": "triangle",
+        "widthMm": 72,
+        "heightMm": 200,
+        "spineWidthMm": 80,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "depthMm": 60,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "a3f56309",
+      "initialization": "pass"
+    },
+    {
+      "form": "fold-multi",
+      "numericFields": 8,
+      "defaults": {
+        "form": "fold-multi",
+        "widthMm": 200,
+        "heightMm": 160,
+        "spineWidthMm": 30,
+        "cornerRadiusMm": 16,
+        "hasLining": true,
+        "options": {
+          "faecher": 2,
+          "kontrast": false
+        }
+      },
+      "hash": "24092b9b",
+      "initialization": "pass"
+    },
+    {
+      "form": "roll-up",
+      "numericFields": 6,
+      "defaults": {
+        "form": "roll-up",
+        "widthMm": 150,
+        "heightMm": 300,
+        "spineWidthMm": 0,
+        "cornerRadiusMm": 16,
+        "hasLining": true,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "8f02e50a",
+      "initialization": "pass"
+    },
+    {
+      "form": "zip-around",
+      "numericFields": 6,
+      "defaults": {
+        "form": "zip-around",
+        "widthMm": 220,
+        "heightMm": 140,
+        "spineWidthMm": 0,
+        "cornerRadiusMm": 24,
+        "hasLining": true,
+        "options": {
+          "umlauf": "dreiseitig",
+          "kontrast": false
+        }
+      },
+      "hash": "11e2ddde",
+      "initialization": "pass"
+    },
+    {
+      "form": "flap-snap",
+      "numericFields": 6,
+      "defaults": {
+        "form": "flap-snap",
+        "widthMm": 200,
+        "heightMm": 140,
+        "spineWidthMm": 0,
+        "cornerRadiusMm": 16,
+        "hasLining": true,
+        "options": {
+          "klappe": "rund",
+          "kontrast": false
+        }
+      },
+      "hash": "5252bf87",
+      "initialization": "pass"
+    },
+    {
+      "form": "cosmetic",
+      "numericFields": 6,
+      "defaults": {
+        "form": "cosmetic",
+        "widthMm": 180,
+        "heightMm": 110,
+        "spineWidthMm": 50,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "options": {
+          "kontrast": false
+        }
+      },
+      "hash": "72b5301c",
+      "initialization": "pass"
+    },
+    {
+      "form": "compartment",
+      "numericFields": 7,
+      "defaults": {
+        "form": "compartment",
+        "widthMm": 260,
+        "heightMm": 150,
+        "spineWidthMm": 60,
+        "cornerRadiusMm": 0,
+        "hasLining": true,
+        "options": {
+          "trenner": 2,
+          "kontrast": false
+        }
+      },
+      "hash": "2d440683",
+      "initialization": "pass"
+    }
+  ],
+  "responsiveCoverage": [
+    {
+      "viewport": "360x800",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": "5→6",
+      "mobileParameter": 82,
+      "touchDrag": "failed #78"
+    },
+    {
+      "viewport": "390x844",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": "5→6",
+      "mobileParameter": 82,
+      "touchDrag": "failed #78"
+    },
+    {
+      "viewport": "430x932",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": "5→6",
+      "mobileParameter": 82,
+      "touchDrag": "not separately measured"
+    },
+    {
+      "viewport": "768x1024",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": "5→6",
+      "mobileParameter": 82,
+      "touchDrag": "not separately measured"
+    },
+    {
+      "viewport": "1024x768",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": null,
+      "mobileParameter": null,
+      "touchDrag": "not separately measured"
+    },
+    {
+      "viewport": "1280x800",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": null,
+      "mobileParameter": null,
+      "touchDrag": "not separately measured"
+    },
+    {
+      "viewport": "1440x900",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": null,
+      "mobileParameter": null,
+      "touchDrag": "not separately measured"
+    },
+    {
+      "viewport": "1920x1080",
+      "views": 5,
+      "maxDocumentOverflow": 0,
+      "clippedControls": 0,
+      "mobileAdd": null,
+      "mobileParameter": null,
+      "touchDrag": "not separately measured"
+    }
+  ],
+  "lifecycleEvidence": {
+    "saveUndoRedo": {
+      "saved": {
+        "hash": "a23c6306",
+        "modules": 6,
+        "saved": true,
+        "libraryModules": 6
+      },
+      "undo": {
+        "hash": "8cc11318",
+        "modules": 5,
+        "saved": false,
+        "future": 1,
+        "libraryModules": 6
+      },
+      "redo": {
+        "hash": "a23c6306",
+        "modules": 6,
+        "saved": false
+      },
+      "status": "pass"
+    },
+    "projectSwitchUndo": {
+      "projectA": {
+        "id": "p_85a76f86715a2a",
+        "hash": "b9ddfa1f",
+        "modules": 7
+      },
+      "projectB": {
+        "id": "p_50741a3579863w",
+        "hash": "f7374c28",
+        "past": 0
+      },
+      "afterUndo": {
+        "id": "p_50741a3579863w",
+        "hash": "f7374c28",
+        "past": 0,
+        "future": 0
+      },
+      "status": "pass"
+    },
+    "browserProcessRestart": {
+      "beforeRestart": {
+        "hash": "8cc11318",
+        "id": "p_05b7c77c1af42a",
+        "name": "Schmuck-Organizer",
+        "modules": 5,
+        "library": 1
+      },
+      "afterRestart": {
+        "hash": "8cc11318",
+        "id": "p_05b7c77c1af42a",
+        "name": "Schmuck-Organizer",
+        "modules": 5,
+        "library": 1,
+        "saved": false
+      },
+      "status": "pass"
+    },
+    "rapid": {
+      "initialModules": 5,
+      "after12Clicks": 17,
+      "parameterFinal": "68",
+      "hash": "d66ded3c",
+      "freshHash": "d66ded3c",
+      "view": "editor",
+      "status": "pass"
+    },
+    "multiDelete": {
+      "before": 17,
+      "deleted": 15,
+      "undoHash": "d66ded3c",
+      "redoHash": "5d37ce46",
+      "status": "pass"
+    },
+    "viewSwitchDuringDrag": {
+      "beforeHash": "5d37ce46",
+      "afterHash": "5d37ce46",
+      "view": "materials",
+      "afterUndoHash": "d66ded3c",
+      "hashStableDuringGesture": true,
+      "status": "pass",
+      "note": "View switch and pointer release leave a internally consistent project; no cross-view corruption."
+    },
+    "consoleErrors": []
+  },
+  "performance": {
+    "environment": "Lokaler Headless Chromium; keine realen Geräte oder Netzwerk-Shapings",
+    "stress": {
+      "modules": 60,
+      "canvasModules": 60,
+      "pieces": 122,
+      "hash": "efa1cea3",
+      "intentionalErrors": 53,
+      "intentionalWarnings": 3,
+      "additionsMs": {
+        "n": 60,
+        "min": 44.3,
+        "median": 121.6,
+        "p95": 247.7,
+        "max": 261,
+        "mean": 126.8
+      },
+      "recomputeMs": {
+        "n": 12,
+        "min": 21,
+        "median": 22.3,
+        "p95": 24.7,
+        "max": 24.7,
+        "mean": 22.47
+      },
+      "views": {
+        "pattern": {
+          "elapsedMs": 239,
+          "hash": "efa1cea3",
+          "view": "pattern",
+          "docOverflow": 0
+        },
+        "materials": {
+          "elapsedMs": 199,
+          "hash": "efa1cea3",
+          "view": "materials",
+          "docOverflow": 0
+        },
+        "instructions": {
+          "elapsedMs": 212,
+          "hash": "efa1cea3",
+          "view": "instructions",
+          "docOverflow": 0
+        },
+        "project": {
+          "elapsedMs": 178,
+          "hash": "efa1cea3",
+          "view": "project",
+          "docOverflow": 0
+        },
+        "editor": {
+          "elapsedMs": 367,
+          "hash": "efa1cea3",
+          "view": "editor",
+          "docOverflow": 0
+        }
+      },
+      "saveMs": 222,
+      "undoMs": {
+        "n": 30,
+        "min": 66,
+        "median": 79,
+        "p95": 118,
+        "max": 124,
+        "mean": 86.07
+      },
+      "redoMs": {
+        "n": 30,
+        "min": 70,
+        "median": 81,
+        "p95": 114,
+        "max": 116,
+        "mean": 84.2
+      },
+      "reloadMs": 418
+    },
+    "productionLoads": [
+      {
+        "domContentLoaded": 143.60000000009313,
+        "load": 143.60000000009313,
+        "resources": 12,
+        "transferSize": 434409,
+        "encodedBodySize": 430809
+      },
+      {
+        "domContentLoaded": 49.40000000037253,
+        "load": 49.8000000002794,
+        "resources": 12,
+        "transferSize": 3600,
+        "encodedBodySize": 0
+      },
+      {
+        "domContentLoaded": 43.39999999990687,
+        "load": 43.5,
+        "resources": 12,
+        "transferSize": 3600,
+        "encodedBodySize": 0
+      },
+      {
+        "domContentLoaded": 54,
+        "load": 54.299999999813735,
+        "resources": 12,
+        "transferSize": 3600,
+        "encodedBodySize": 0
+      },
+      {
+        "domContentLoaded": 39.89999999990687,
+        "load": 40,
+        "resources": 12,
+        "transferSize": 3600,
+        "encodedBodySize": 0
+      }
+    ],
+    "developmentLoads": [
+      {
+        "domContentLoaded": 317.1999999997206,
+        "load": 325.6999999997206,
+        "firstPaint": 328,
+        "resourceCount": 54,
+        "transferSize": 9549165,
+        "decodedBodySize": 9532965
+      },
+      {
+        "domContentLoaded": 116.60000000009313,
+        "load": 119.10000000009313,
+        "firstPaint": 120,
+        "firstContentfulPaint": 272,
+        "resourceCount": 54,
+        "transferSize": 13800,
+        "decodedBodySize": 5280174
+      },
+      {
+        "domContentLoaded": 93.5,
+        "load": 96.10000000009313,
+        "firstPaint": 100,
+        "resourceCount": 54,
+        "transferSize": 13800,
+        "decodedBodySize": 5280174
+      },
+      {
+        "domContentLoaded": 98.10000000009313,
+        "load": 99.39999999990687,
+        "firstPaint": 108,
+        "resourceCount": 54,
+        "transferSize": 13800,
+        "decodedBodySize": 5280174
+      },
+      {
+        "domContentLoaded": 89.20000000018626,
+        "load": 91.3000000002794,
+        "firstPaint": 92,
+        "resourceCount": 54,
+        "transferSize": 13800,
+        "decodedBodySize": 5280174
+      }
+    ],
+    "screenshot": "screenshots/stress-60-modules.png"
+  },
+  "exports": {
+    "productionSmoke": "pass",
+    "consoleErrors": [],
+    "initialRoundPdf": {
+      "bytes": 11833,
+      "checked": "signature only"
+    },
+    "detailedProductionPdf": {
+      "project": "Schmuck-Organizer",
+      "bytes": 22452,
+      "pages": 21,
+      "pageSizesPt": [
+        "595.28x841.89"
+      ],
+      "totalExtractedCharacters": 6967,
+      "metadata": {
+        "PDFFormatVersion": "1.7",
+        "Language": null,
+        "EncryptFilterName": null,
+        "IsLinearized": false,
+        "IsAcroFormPresent": false,
+        "IsXFAPresent": false,
+        "IsCollectionPresent": false,
+        "IsSignaturesPresent": false,
+        "Producer": "Organizer Studio",
+        "ModDate": "D:20261202231705Z",
+        "Creator": "Organizer Studio",
+        "CreationDate": "D:20261202231705Z",
+        "Title": "Schmuck-Organizer"
+      },
+      "confirmedText": [
+        "Schmuck-Organizer",
+        "240",
+        "200",
+        "Material",
+        "Zuschnitt",
+        "Anleitung",
+        "8cc11318",
+        "50 x 50 mm"
+      ],
+      "physicalPrintVerified": false
+    },
+    "mobile360": {
+      "json": "schmuck-organizer_projekt.json",
+      "pdf": {
+        "filename": "schmuck-organizer_schnittmuster.pdf",
+        "bytes": 22448,
+        "signature": "%PDF-1.7",
+        "pages": 21
+      },
+      "svg": {
+        "filename": "schmuck-organizer_schnittmuster.svg",
+        "bytes": 16076,
+        "root": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1440mm\" height=\"687mm\" viewBox=\"0 0 1440 687\">\n  <!-- Organizer Studio · Praxiswerte 1.4.0 · Hash 8cc11318 -->\n  <",
+        "hasMm": true,
+        "hasCalibration": true
+      }
+    }
+  },
+  "limitations": [
+    "Nur Chromium; Firefox/WebKit-Downloads scheiterten mit ECONNRESET (Infrastruktur, kein Produktbefund).",
+    "Keine physischen iOS-/Android-Geräte; Touch per CDP.",
+    "Kein NVDA/JAWS/VoiceOver/TalkBack; axe und Tastatur ersetzen keinen Screenreader-Test.",
+    "Kein physischer Druck und keine Papier-Nachmessung.",
+    "Performance lokal/headless ohne reale Netzlatenz, CPU-Drosselung oder Langzeit-Speicheranalyse.",
+    "Mobile Matrix enthält Layouts und zentrale Stichproben, nicht jede der 27 Modulaktionen auf jedem Viewport.",
+    "Keine erneute Vollvalidierung der parallelen Konstruktions-, Material-, Nesting- und Operations-Spezialaudits."
+  ]
+}
