@@ -139,11 +139,50 @@ beliebig folgte. Beides ist ersetzt:
 **Hashes:** `e4396906` / `deb5f0a6` / `a3bda729` → **`8cc11318` / `16b4a049` / `02b4ab9d`**. Grund: `PRACTICE.version` (1.3.0 → 1.4.0) fließt in den
 Hash ein, und die Schmuck-Vorlage hat eine andere Ringband-Geometrie (4 Ringe, Größe 54).
 Make-up und Strick ändern sich nur über die Praxis-Version, ihre Geometrie bleibt gleich.
+Die spätere Footprint-Korrektur aus §2.7 ändert den Strick-Hash erneut; die hier
+dokumentierte Ringband-Stufe bleibt als historische Referenz erhalten.
 
 **Schema v4:** Migration v3→v4 übersetzt vorhandene M09-Module: Ringzahl, Polsterung und
 Befestigung bleiben, die alte Breite/Höhe entfällt, und die Ringgröße wird als **kleinste
 Normgröße** bestimmt, mit der Polsterung und Verschluss physisch zusammenpassen
 (`minimumRingSizeFor`) — eine willkürliche Typ→Größe-Tabelle wäre wieder eine Erfindung.
+
+### 2.7 Kanonische Footprints und exakte Parametrik (2026-12-04)
+
+Die Befunde #60, #61, #89 und #122 hatten dieselbe Ursache: Layout, Zuschnitt,
+Parametrik und Regeln besaßen getrennte Schattenformeln für dieselbe Größe.
+Die Korrektur führt zwei reine Kernmodule ein:
+
+- `module-footprints.ts` ist die einzige Quelle für `ModuleDef.width/height`
+  und die parametrischen Außenmaße. Das gilt auch für partielle/leere
+  Parameter; die Fallbacks entsprechen den Modul-Defaults.
+- `module-geometry.ts` enthält die fachlich abgeleiteten Größen:
+  `inhaltTiefe` verbreitert Footprint, Netz und Zuschnitt gemeinsam (M01, M03,
+  M17), der M04-Träger hat durchgehend `max(40, bandbreite + 28)` als
+  Nettohöhe, und M02/M12 verwenden denselben ungerundeten Fachpitch mit
+  `PRACTICE.minSectionMm`. Alle Modulparameter werden zusätzlich auf dem
+  Ganz-Millimeter-Raster kanonisiert; Validierung, Footprint, Zuschnitt und
+  Parametrik können dadurch auch bei importierten Dezimalwerten nicht
+  auseinanderlaufen.
+
+Weitere Konsequenzen:
+
+- `PlacedModule.parametric` beschreibt bei 90°/270° das tatsächlich platzierte
+  Außenmaß. Kapazität und Regelprüfung bleiben auf den fachlichen Modulachsen.
+- Ein blockierender Modul-Fehler kann nicht mehr neben `capacity.fits = true`
+  bestehen; M01 erhält mit `V-M01-05` eine nähbare Mindesthöhe.
+- Die Strick-Vorlage wächst von 240 × 330 auf **240 × 344 mm**, damit der
+  korrigierte 40-mm-Elastikträger ohne Überlappung in die dritte Zeile passt.
+  Sie bleibt bei 0 Fehlern / 0 Warnungen.
+
+**Aktuelle Hashes:** `schmuck = 8cc11318` · `makeup = 16b4a049` ·
+`strick = 0d3b80e4` (vorher `02b4ab9d`; Ursache ist die gewollte
+M04-/Strick-Geometriekorrektur, kein Praxis- oder Hashformatwechsel).
+
+Regression: `src/_tests/geometry-regressions.test.ts` enthält die minimierten
+Issue-Repros, vollständige Grenz-Sweeps und fast-check-Properties mit festem
+Seed. Die Matrix prüft 12 Grundformen × 27 Module, alle Rotationen, Footprint,
+Parametrik, Seam-Rects, Determinismus und Fix-Nachvalidierung.
 
 ---
 

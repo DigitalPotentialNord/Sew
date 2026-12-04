@@ -54,8 +54,8 @@ Browser; Projekte liegen im `localStorage`, Exporte sind Dateien.
 | `npm run build` | Typen prüfen + Produktionsbuild nach `dist/` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint 9 (flat config) |
-| `npm test` | 588 Unit-Tests (Vitest, `src/_tests/`) |
-| `npm run e2e` | 71 Abnahmetests (Playwright, `tests/`) |
+| `npm test` | 646 Unit-Tests (Vitest, `src/_tests/`) |
+| `npm run e2e` | 112 Abnahmetests (Playwright, `tests/`) |
 | `npm run check` | typecheck + lint + test — **vor jedem Commit** |
 
 Voraussetzungen: Node ≥ 20, kein weiteres Tooling. Für die E2E-Tests einmalig
@@ -92,7 +92,7 @@ app/
 
 **Die eine Regel, die den ganzen Aufbau erklärt:** `src/core/` kennt weder React
 noch `localStorage` noch `Date.now()`. Der Kern ist eine Funktion
-`Project → Construction`. Deshalb ist er in Node testbar (588 Tests laufen in
+`Project → Construction`. Deshalb ist er in Node testbar (646 Tests laufen in
 ~2 s), deterministisch und für ein zweites Frontend wiederverwendbar.
 
 ---
@@ -121,7 +121,7 @@ ein Beispiel-PDF in `app/docs-shots/schnittmuster-beispiel.pdf`.
 | --- | --- | --- | --- | --- | --- |
 | Schmuck-Organizer | 240 × 200 mm, Bund 32 | 5 | 11 Zuschnittteile | 0 Fehler / 0 Warnungen | `8cc11318` |
 | Make-up-Organizer | 280 × 240 mm, Bund 30 | 6 | 13 Zuschnittteile | 0 / 0 | `16b4a049` |
-| Stricknadel-Organizer | 240 × 330 mm, Bund 36 | 11 | 21 Zuschnittteile | 0 / 0 | `02b4ab9d` |
+| Stricknadel-Organizer | 240 × 344 mm, Bund 36 | 11 | 21 Zuschnittteile | 0 / 0 | `0d3b80e4` |
 
 Die Hashes sind Golden-Werte: sie ändern sich, wenn sich Geometrie, Praxiswerte
 oder Parameterauswertung ändern. Tests halten Determinismus und
