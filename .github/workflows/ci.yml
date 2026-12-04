@@ -49,7 +49,22 @@ jobs:
         run: npm run lint
 
       - name: Unit-Tests
-        run: npm test
+        # pipefail, damit der Exit-Code von vitest den Schritt trotz tee rot macht.
+        # Der volle Output wird gesichert, weil die Log-API der Runner aus
+        # eingeschränkten Umgebungen nicht immer erreichbar ist (siehe Flake
+        # nach Merge #126) — ein Artifact erlaubt später sicheres Nachschlagen.
+        run: |
+          set -o pipefail
+          npm test2>&1 | tee unit-tests.log
+
+      - name: Unit-Tests-Log hochladen
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2 (Pinned)
+        with:
+          name: unit-tests-log
+          path: app/unit-tests.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Produktionsbuild
         run: npm run build

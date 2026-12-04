@@ -135,10 +135,12 @@ Kapitel 1–3 + 5 des Audits umgesetzt, Kapitel 4 (Features) bewusst ausgespart:
   Playwright lokal nicht ausführbar (Browser-Download blockiert), Build-Smoke via
   `vite preview` OK.
 
-## Implementation Phase 2 (Branch `arena/a9b7873f-sew`, PR #126)
+## Implementation Phase 2 (Branch `arena/a9b7873f-sew`, PR #126 — gemergt)
 
 Umsetzung von Audit 03 + Serie 06 sowie Issues #62, #69, #53, #63, #70
-(P0 #60/#61 verifiziert, Regressionstests ergänzt). Stand nach Merge-Vorschlag:
+(P0 #60/#61 verifiziert, Regressionstests ergänzt). **Gemergt am 2026-12-04**
+(Merge-Commit `9f9c442`); alle acht Issues dieses Phasenstands (#62, #69, #53,
+#63, #70, #60, #61, #72) sind geschlossen:
 
 - **#62 Operationsgraph:** numerischer Sortierschlüssel `[phase, moduleRank, seq]`
   (kein `zz`-String-Sort), `OpSpec.dependsOn` wird gegen echte Knoten-IDs
@@ -159,8 +161,12 @@ Umsetzung von Audit 03 + Serie 06 sowie Issues #62, #69, #53, #63, #70
 
 Stand: `npm run check` grün (**670 Tests / 38 Dateien**), `build:check` innerhalb
 der Budgets (index 367,5 kB / pdf 441,0 kB roh), Vorlagen 0 F/0 W, Hashes
-unverändert; CI des PRs grün inkl. Playwright 112/112 (ein erster Check-Lauf
-flakte einmalig seed-/kontenabhängig, Rerun und lokale Wiederholungen grün —
-Log-Endpunkt aus der Sandbox nicht erreichbar). Restrisiken: R-08/R-14
-(Modulregeln), duplizierte Stück-IDs in `strick` (M-06), keine generische
-Überhangsregel für Legitim-Überstände (False-Positive-Gefahr) — siehe PR.
+unverändert; CI auf `main` nach Merge grün (Playwright 112/112, Wächter grün).
+Zwei Unit-Tests-Checks flaketen einmalig (PR-Lauf 1, erster Main-Lauf nach
+Merge) — Reruns jeweils grün, lokal ~40 volle Läufe grün (inkl. 25er-Stress,
+frischem `npm ci`-Worktree und `CI=true`), daher nicht reproduzierbar und
+mutmaßlich runner-umgebungsabhängig statt seedabhängig; als Gegenmaßnahme
+sichert `ci.yml` bei rotem Unit-Tests-Schritt den Vitest-Log als
+`unit-tests-log`-Artifact. Restrisiken: R-08/R-14 (Modulregeln), duplizierte
+Stück-IDs in `strick` (M-06), keine generische Überhangsregel für
+Legitim-Überstände (False-Positive-Gefahr) — siehe PR #126.
