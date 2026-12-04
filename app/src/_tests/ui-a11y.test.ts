@@ -40,10 +40,12 @@ describe('#22.3 Papierkorb in „Meine Projekte“ hat einen zugänglichen Namen
 
 describe('#22.4 Topbar: PDF-/Druck-Buttons deaktivieren bei Fehlern wie der SVG-Export', () => {
   it('Druck-Button ist bei errors > 0 disabled', () => {
-    expect(APP).toMatch(/variant="accent" icon="printer"[^>]*disabled=\{errors > 0\}/);
+    // Gemeinsamer Gate `blocked` = harte Fehler ODER ungültiger Stoffplan (#63).
+    expect(APP).toMatch(/const blocked = errors > 0 \|\| planBlocked;/);
+    expect(APP).toMatch(/icon="printer"[\s\S]{0,240}?disabled=\{blocked\}/);
   });
   it('PDF-Download-Button ist bei errors > 0 disabled', () => {
-    expect(APP).toMatch(/icon="download"\s*\n?\s*onClick=\{\(\) => void doDownloadPdf\(\)\}[\s\S]*?disabled=\{errors > 0 \|\| busy\}/);
+    expect(APP).toMatch(/icon="download"[\s\S]{0,240}?disabled=\{blocked \|\| busy\}/);
   });
 });
 

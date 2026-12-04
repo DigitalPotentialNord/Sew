@@ -18,7 +18,7 @@ Zuerst lesen: **Abschnitt 1 (Was ist das)**, **Abschnitt 3 (Regeln)**,
 cd app
 npm install
 npm run dev                 # http://localhost:5173
-npm run check               # typecheck + lint + 646 Unit-Tests  ← Pflicht vor „fertig“
+npm run check               # typecheck + lint + 670 Unit-Tests  ← Pflicht vor „fertig“
 PW_NO_SERVER=1 npx playwright test   # 112 Abnahmetests (Dev-Server muss laufen)
 ```
 
@@ -26,7 +26,7 @@ PW_NO_SERVER=1 npx playwright test   # 112 Abnahmetests (Dev-Server muss laufen)
 | --- | --- |
 | Was | Browser-Tool, das aus Modulen ein maßhaltiges Näh-Schnittmuster erzeugt |
 | Stack | Vite 8 · React 18 · TypeScript 5.6 (strict) · Zustand 4 · Zod 4 · pdf-lib |
-| Tests | Vitest (646) + Playwright (112) |
+| Tests | Vitest (670) + Playwright (112) |
 | Sprache | Oberfläche **deutsch**, Code-Bezeichner **deutsch** (Fachbegriffe) |
 | Backend | keins. `localStorage` + Datei-Exporte |
 | Kern | `app/src/core/`, reine Funktionen: `Project → Construction` |
@@ -327,7 +327,7 @@ Eine Änderung ist fertig, wenn **alle** Zeilen grün sind:
 cd app
 npx tsc --noEmit                     # 0 Fehler
 npx eslint src                       # 0 Fehler
-npx vitest run                       # 646 Tests, 37 Dateien
+npx vitest run                       # 670 Tests, 38 Dateien
 npm run dev &                        # Dev-Server für E2E
 PW_NO_SERVER=1 npx playwright test   # 112 Tests
 npm run build                        # Build OK
@@ -349,9 +349,9 @@ Behauptung „sieht gut aus“ überprüfbar bleibt.
 | --- | --- |
 | `tsc --noEmit` | 0 Fehler |
 | `eslint src` | 0 Fehler |
-| `vitest run` | 646 Tests / 37 Dateien |
+| `vitest run` | 670 Tests / 38 Dateien |
 | `playwright test` | 112 Tests |
-| `npm run build` | OK, Editor-Chunk ≈ 374 kB |
+| `npm run build` | OK, Editor-Chunk ≈ 368 kB (pdf-Chunk ≈ 441 kB) |
 | Vorlagen | je 0 Fehler / 0 Warnungen |
 | Hashes (Referenz) | schmuck `8cc11318`, makeup `16b4a049`, strick `0d3b80e4` |
 

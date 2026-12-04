@@ -5,7 +5,8 @@
 import { create } from 'zustand';
 import { construct, isFreePositioned, type Construction, type Project, type Side } from '../core/construction';
 import { computeSpineBulk } from '../core/evaluation';
-import { applyFix, findingKey } from '../core/fixes';
+import { applyFix, findingKey, fixTargetRemains } from '../core/fixes';
+import { checkConstructionInvariants } from '../core/invariants';
 import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase } from '../core/forms';
 import { clamp, mm } from '../core/geometry';
 import { moduleDef } from '../core/modules';
@@ -287,6 +288,16 @@ export function compute(p: Project): Construction {
   const key = JSON.stringify({ p: p.base, r: p.rows, m: p.modules, s: p.settings });
   if (memoValue && memoKey === key) return memoValue;
   const value = construct(p);
+  // Produktions-Sicherheitsnetz (#69): Die Invarianten laufen sonst nur in
+  // Tests. In der Entwicklung prüfen wir jede Neuberechnung live und loggen
+  // Verletzungen als Fehler — im Produktionsbuild bleibt der Pfad kostenfrei.
+  if (import.meta.env.DEV) {
+    for (const v of checkConstructionInvariants(p, value)) {
+      // Bewusstes Dev-Signal (kein UI-String): Verletzungen sollen im
+      // Entwicklungsbuild sofort im Console-Log auffallen.
+      console.error(`[INV] ${v.code}: ${v.message}`);
+    }
+  }
   memoKey = key;
   memoValue = value;
   return value;
@@ -1103,7 +1114,18 @@ export const useStore = create<StoreState>((set, get) => {
       } else {
         set({ session: pruneSessionIds(get().session, get().project) });
       }
-      get().dismiss(findingKey(f));
+      // Nachvalidierung (#66/#70): Der Fix wurde auf das Projekt geschrieben,
+      // aber das ZIELPROBLEM meldet sich nach dem Neuaufbau weiter. Dann ist
+      // es kein Erfolg — und das Finding darf schon gar nicht ausgeblendet
+      // werden (sonst fehlt es nur in der UI, während der Kern es noch meldet).
+      if (fixTargetRemains(after.findings, f)) {
+        get().toast(t('toast.fixRemains', { titel: t(`rule.${f.ruleId}.title`) }), 'error');
+        return;
+      }
+      // Fehler sind nicht quittierbar (INV-09/#64): Ein Quittier-Schlüssel
+      // würde nach einem späteren Undo das wiederkehrende Fehler-Finding
+      // unsichtbar machen — genau der „nur in der UI weg“-Zustand aus #64.
+      if (f.severity !== 'error') get().dismiss(findingKey(f));
     },
 
     applyAllFixes: () => {
@@ -1137,7 +1159,14 @@ export const useStore = create<StoreState>((set, get) => {
       const stamped: Project = { ...cur, updatedAt: nowIso() };
       get().setPar(() => stamped);
       set({ session: pruneSessionIds(get().session, stamped) });
-      get().toast(t('warn.fixedAll', { n: applied }), 'ok');
+      // Ehrliche Erfolgsmeldung (#70): Erst die KERN-Resultate zählen —
+      // quittierte Findings sind ausblenden, nicht behoben. Bleiben harte
+      // Fehler, sagt das die Karte und jetzt auch der Toast (Singular wie
+      // `eval.check.export.failOne`).
+      const rest = get().construction.metrics.errorCount;
+      const message =
+        rest === 0 ? t('warn.fixedAll', { n: applied }) : rest === 1 ? t('warn.fixedPartialOne', { n: applied }) : t('warn.fixedPartial', { n: applied, rest });
+      get().toast(message, rest > 0 ? 'error' : 'ok');
       return applied;
     },
 

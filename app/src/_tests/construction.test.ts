@@ -680,7 +680,9 @@ describe('Mengenformat (eine Stelle)', () => {
 });
 
 describe('Stoffbreite & Skalierungsstress (V-G-12 & 60 Module)', () => {
-  it('V-G-12 feuert, wenn ein Schnittteil breiter als die Stoffbreite ist', () => {
+  it('V-G-12 feuert hart (error), wenn ein Schnittteil breiter als die Bahn ist', () => {
+    // #63/#70: Ein Teil außerhalb der Bahn ist nicht herstellbar — die
+    // Freigabe hängt an diesem Befund, deshalb error statt der alten Warnung.
     const p: Project = {
       ...baseProject(),
       base: { ...baseProject().base, widthMm: 500, spineWidthMm: 40 },
@@ -689,8 +691,12 @@ describe('Stoffbreite & Skalierungsstress (V-G-12 & 60 Module)', () => {
     const c = construct(p);
     const f = c.findings.find((x) => x.ruleId === 'V-G-12');
     expect(f).toBeDefined();
-    expect(f!.severity).toBe('warn');
+    expect(f!.severity).toBe('error');
+    expect(f!.dismissible).toBe(false);
     expect(f!.fix?.kind).toBe('setFabricWidth');
+    expect(f!.values.nutz).toBe(880 + 2); // Bahn 900 − 2 × Nahtzugabe 10
+    // Der Plan selbst ist ungültig — genau das sperrt canExport (#63).
+    expect(c.fabricPlan?.valid).toBe(false);
   });
 
   it('60 Module (≥ 150 Operationen) bleiben azyklisch und konstruieren schnell', () => {

@@ -5,8 +5,10 @@
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../state/store';
-import { buildTemplate, toFile } from '../core/project';
+import { buildTemplate, makeInstance, toFile } from '../core/project';
 import { SCHEMA_VERSION } from '../core/construction';
+import { findingKey, visibleFindings } from '../core/fixes';
+import { t } from '../i18n/de';
 
 const initial = useStore.getState();
 
@@ -495,3 +497,68 @@ describe('Store: Logiktabelle & Konsistenz-Invarianten', () => {
   });
 });
 
+
+describe('Phase 2: Fix-Nachvalidierung & ehrliche Toasts (#66/#70/#64)', () => {
+  beforeEach(reset);
+
+  it('R-12: applyAllFixes-Toast nennt die Restfehler statt „alles behoben“', () => {
+    useStore.getState().newProject({ force: true });
+    useStore.getState().addModule('M01'); // ohne Verschluss → behebbarer Befund (V-G-10)
+    // Gesperrtes M15 außerhalb des Nutzrands → harter V-G-22-Fehler, dessen
+    // Fix das gesperrte Modul nicht anfassen darf.
+    useStore.getState().setPar((p) => ({
+      ...p,
+      modules: [...p.modules, { ...makeInstance('M15', p.rows[0]!.id), xMm: 2, yMm: 20, locked: true }],
+    }));
+    const s0 = useStore.getState();
+    expect(s0.construction.findings.some((f) => f.ruleId === 'V-G-10')).toBe(true);
+    expect(s0.construction.findings.some((f) => f.ruleId === 'V-G-22' && f.severity === 'error')).toBe(true);
+
+    const n = useStore.getState().applyAllFixes();
+    expect(n).toBeGreaterThanOrEqual(1);
+    const s = useStore.getState();
+    const rest = s.construction.metrics.errorCount;
+    expect(rest).toBeGreaterThan(0); // der gesperrte Fehler bleibt offen
+    expect(s.toasts.at(-1)!.message).toBe(rest === 1 ? t('warn.fixedPartialOne', { n }) : t('warn.fixedPartial', { n, rest }));
+    expect(s.toasts.at(-1)!.tone).toBe('error');
+  });
+
+  it('#70: Fix ohne vollständige Wirkung meldet toast.fixRemains und blendet nichts aus', () => {
+    const strick = buildTemplate('strick');
+    useStore.getState().importProject(toFile({ ...strick, settings: { ...strick.settings, fabricWidthMm: 400 } }));
+    const real = useStore.getState().construction.findings.find((f) => f.ruleId === 'V-G-12');
+    expect(real).toBeDefined();
+    // Fix in die richtige Richtung (400 → 500 mm), aber das Teil (536 mm)
+    // braucht mehr — das Zielproblem bleibt.
+    const partial = { ...real!, fix: { kind: 'setFabricWidth' as const, toMm: 500 } };
+    const hashBefore = useStore.getState().construction.projectHash;
+    useStore.getState().applyFindingFix(partial);
+    const s = useStore.getState();
+    expect(s.construction.projectHash).not.toBe(hashBefore);
+    expect(s.toasts.at(-1)!.tone).toBe('error');
+    expect(s.toasts.at(-1)!.message).toBe(t('toast.fixRemains', { titel: t(`rule.${partial.ruleId}.title`) }));
+    // Das Finding bleibt sichtbar — weder im Kern noch in der UI „weg“.
+    expect(s.session.dismissed).not.toContain(findingKey(real!));
+    expect(s.construction.findings.some((f) => f.ruleId === 'V-G-12')).toBe(true);
+  });
+
+  it('R-07: Fix + Undo → sichtbare Fehler zählen wie metrics.errorCount (#64)', () => {
+    const strick = buildTemplate('strick');
+    useStore.getState().importProject(toFile({ ...strick, settings: { ...strick.settings, fabricWidthMm: 400 } }));
+    const real = useStore.getState().construction.findings.find((f) => f.ruleId === 'V-G-12')!;
+    expect(useStore.getState().construction.metrics.errorCount).toBeGreaterThan(0);
+
+    // echter Fix (Zielbreite) → alles weg
+    useStore.getState().applyFindingFix(real);
+    expect(useStore.getState().construction.metrics.errorCount).toBe(0);
+
+    // Legacy-Quittierung eines Fehlers (historisch möglich) + Undo:
+    useStore.getState().dismiss(findingKey(real));
+    useStore.getState().undo();
+    const s = useStore.getState();
+    expect(s.construction.metrics.errorCount).toBeGreaterThan(0);
+    const visible = visibleFindings(s.construction.findings, s.session.dismissed);
+    expect(visible.filter((f) => f.severity === 'error').length).toBe(s.construction.metrics.errorCount);
+    expect(visible.some((f) => f.ruleId === 'V-G-12')).toBe(true);
+  });
+});

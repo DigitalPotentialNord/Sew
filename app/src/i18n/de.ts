@@ -356,6 +356,8 @@ export const de = {
   'rule.V-G-19.detail': '{anzahl} Verschlussmodule im selben Etui (empfohlen: maximal {max}) — Laschen blockieren einander.',
   'rule.V-G-20.title': 'Einlageteil breiter als Einlagenbreite',
   'rule.V-G-20.detail': 'Teil {teil} ist {breite} mm breit, Standard-Einlage (H250/Vlies) liegt {einlage} mm breit.',
+  'rule.V-G-38.title': 'Teil passt nicht in die Nutzbreite',
+  'rule.V-G-38.detail': 'Teil {teil} braucht {breite} mm Nutzbreite, deine Bahn liefert nur {nutz} mm ({stoff} mm abzüglich Nahtzugaben) — auf dieser Breite ist es nicht zuschneidbar.',
 
   'rule.V-M01-01.title': 'Fach passt nicht in die Zeile',
   'rule.V-M01-01.detail': 'Fach {breite} mm, frei sind {frei} mm.',
@@ -591,6 +593,7 @@ export const de = {
   'pattern.cut': 'Zuschnitt',
   'pattern.grain': 'Fadenlauf',
   'pattern.blocked': 'Export gesperrt: {n} Fehler zuerst beheben.',
+  'pattern.blockedPlan': 'Export gesperrt: Ein Stoffplan ist ungültig — mindestens ein Teil passt nicht auf die Bahn.',
   'pattern.ready': 'Export bereit',
 
   // ── Anleitung ──────────────────────────────────────────────────────────────
@@ -700,9 +703,11 @@ export const de = {
   'toast.exported': 'Export erstellt',
   'toast.duplicated': 'Dupliziert',
   'toast.blocked': 'Export gesperrt — {n} Fehler beheben',
+  'toast.blockedPlan': 'Export gesperrt — Stoffplan ungültig (Teil passt nicht auf die Bahn)',
   'toast.copied': 'In die Zwischenablage kopiert',
   'toast.reset': 'Projekt zurückgesetzt',
   'toast.fixNoEffect': 'Dieser Fix ändert am aktuellen Zustand nichts',
+  'toast.fixRemains': 'Fix ohne vollständige Wirkung — {titel} ist weiterhin offen',
   'toast.svgSaved': 'SVG heruntergeladen',
   'toast.projectExported': 'Projekt exportiert',
   'toast.popupBlocked': 'Popup blockiert — HTML-Datei heruntergeladen',
@@ -870,10 +875,12 @@ export const de = {
   'eval.check.fabric': 'Stoff- & Einlagenbreite',
   'eval.check.fabric.ok': '{pct} % Zuschnittnutzung bei {breite} mm Stoff',
   'eval.check.fabric.warn': 'Teil überschreitet Stoff- oder Einlagenbreite',
+  'eval.check.fabric.fail': 'Kein vollständiger Stoffplan — ein Teil passt nicht auf die Bahn',
   'eval.check.export': 'Fertigungs- & Exportfreigabe',
   'eval.check.export.ok': '0 Fehler · {hinweise} Hinweise',
   'eval.check.export.fail': '{fehler} harte Fehler blockieren den Export',
   'eval.check.export.failOne': '1 harter Fehler blockiert den Export',
+  'eval.check.export.failPlan': 'Stoffplan ungültig — Export gesperrt, auch ohne harte Fehler',
 
   // ── Fehlende Kernfunktionen: Zeilen, Struktur, Mehrfachauswahl, Zugeklappt, Näh-Workflow ──
   'top.wizard': 'Assistent',
@@ -919,6 +926,8 @@ export const de = {
 
   'warn.fixAll': 'Alle automatisch beheben',
   'warn.fixedAll': '{n} Probleme automatisch behoben.',
+  'warn.fixedPartial': '{n} Probleme automatisch behoben, {rest} harte Fehler bleiben offen.',
+  'warn.fixedPartialOne': '{n} Probleme automatisch behoben, 1 harter Fehler bleibt offen.',
   'warn.fixedNone': 'Keine automatisch behebbaren Probleme offen.',
 
   'canvas.viewOpen': 'Aufgeschlagen',

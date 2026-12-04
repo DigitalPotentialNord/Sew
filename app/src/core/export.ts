@@ -4,6 +4,7 @@
  */
 import { mm, polygonPath, roundedRectPath, type Mm, type Rect } from './geometry';
 import type { ComputedPiece, Construction } from './construction';
+import type { MaterialKind } from './types';
 import {
   buildFabricPlanVisualModel,
   type FabricPlan,
@@ -18,16 +19,44 @@ export interface ExportEligibility {
   readonly warnCount: number;
   readonly score: number;
   readonly grade: Construction['evaluation']['grade'];
+  /** Materialarten, deren Stoffplan ungültig ist — eigene Sperrursache (#53/#63). */
+  readonly invalidPlans: readonly MaterialKind[];
 }
 
-/** Zentrale, verbindliche Export-Freigabe — niemals mit Fehlern exportieren. */
+/**
+ * Flächenpläne, in die kein vollständiges Set an Teilen platziert werden
+ * konnte (`valid === false`). Ein solcher Plan ist kein herstellbarer
+ * Fertigungsplan und darf den Export nicht freigeben (#53/#63).
+ */
+export function invalidSheetPlans(c: Construction): readonly MaterialKind[] {
+  const out: MaterialKind[] = [];
+  const seen = new Set<MaterialKind>();
+  const consider = (plan: FabricPlan | null | undefined): void => {
+    if (!plan || plan.pieces.length === 0 || plan.valid || seen.has(plan.material)) return;
+    seen.add(plan.material);
+    out.push(plan.material);
+  };
+  consider(c.fabricPlan);
+  // bewusst über Object.values: ein Value-Import aus construction würde den
+  // gesamten Konstruktions-Graphen in den lazy-geladenen PDF-Chunk ziehen.
+  for (const plan of Object.values(c.fabricPlans ?? {})) consider(plan);
+  return out;
+}
+
+/**
+ * Zentrale, verbindliche Export-Freigabe — niemals mit Fehlern exportieren
+ * und nie mit einem ungültigen Stoffplan (#63). Die Sperrung hängt an den
+ * harten Fakten der Konstruktion, nicht an quittierbaren Warnungen.
+ */
 export function canExport(c: Construction): ExportEligibility {
+  const invalidPlans = invalidSheetPlans(c);
   return {
-    ok: c.metrics.errorCount === 0 && c.evaluation.verdict !== 'blocked',
+    ok: c.metrics.errorCount === 0 && c.evaluation.verdict !== 'blocked' && invalidPlans.length === 0,
     errorCount: c.metrics.errorCount,
     warnCount: c.metrics.warnCount,
     score: c.evaluation.score,
     grade: c.evaluation.grade,
+    invalidPlans,
   };
 }
 
@@ -445,10 +474,12 @@ export function buildPrintHtml(
         ? `<div class="plan-box">
             ${renderFabricPlanSvgMarkup(c.fabricPlan, (pl) => c.pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId)}
             <div class="plan-meta">
-              Netto-Stoffhöhe: <b>${c.fabricPlan.usedHeightMm} mm (${c.fabricPlan.rawMeters.toFixed(2).replace('.', ',')} m)</b> ·
+              ${c.fabricPlan.valid
+                ? `Netto-Stoffhöhe: <b>${c.fabricPlan.usedHeightMm} mm (${c.fabricPlan.rawMeters.toFixed(2).replace('.', ',')} m)</b> ·
               Kaufreserve (+${c.fabricPlan.wastePct} %): <b>+${c.fabricPlan.reserveMeters.toFixed(2).replace('.', ',')} m</b> ·
               Kaufempfehlung: <b>${c.fabricPlan.meters.toFixed(2).replace('.', ',')} m</b> ·
-              Ausnutzung: <b>${c.fabricPlan.utilizationPct.toFixed(1).replace('.', ',')} %</b>
+              Ausnutzung: <b>${c.fabricPlan.utilizationPct.toFixed(1).replace('.', ',')} %</b>`
+                : `<b>Stoffplan ungültig — mindestens ein Teil passt auf diese Bahn nicht; keine Kaufmenge anzeigbar.</b>`}
             </div>
           </div>`
         : '';
