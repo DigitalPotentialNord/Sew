@@ -880,6 +880,7 @@ export const de = {
   'eval.check.export.ok': '0 Fehler · {hinweise} Hinweise',
   'eval.check.export.fail': '{fehler} harte Fehler blockieren den Export',
   'eval.check.export.failOne': '1 harter Fehler blockiert den Export',
+  'eval.check.export.failPlan': 'Stoffplan ungültig — Export gesperrt, auch ohne harte Fehler',
 
   // ── Fehlende Kernfunktionen: Zeilen, Struktur, Mehrfachauswahl, Zugeklappt, Näh-Workflow ──
   'top.wizard': 'Assistent',
@@ -926,6 +927,7 @@ export const de = {
   'warn.fixAll': 'Alle automatisch beheben',
   'warn.fixedAll': '{n} Probleme automatisch behoben.',
   'warn.fixedPartial': '{n} Probleme automatisch behoben, {rest} harte Fehler bleiben offen.',
+  'warn.fixedPartialOne': '{n} Probleme automatisch behoben, 1 harter Fehler bleibt offen.',
   'warn.fixedNone': 'Keine automatisch behebbaren Probleme offen.',
 
   'canvas.viewOpen': 'Aufgeschlagen',

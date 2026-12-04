@@ -1161,9 +1161,12 @@ export const useStore = create<StoreState>((set, get) => {
       set({ session: pruneSessionIds(get().session, stamped) });
       // Ehrliche Erfolgsmeldung (#70): Erst die KERN-Resultate zählen —
       // quittierte Findings sind ausblenden, nicht behoben. Bleiben harte
-      // Fehler, sagt das die Karte und jetzt auch der Toast.
+      // Fehler, sagt das die Karte und jetzt auch der Toast (Singular wie
+      // `eval.check.export.failOne`).
       const rest = get().construction.metrics.errorCount;
-      get().toast(rest > 0 ? t('warn.fixedPartial', { n: applied, rest }) : t('warn.fixedAll', { n: applied }), rest > 0 ? 'error' : 'ok');
+      const message =
+        rest === 0 ? t('warn.fixedAll', { n: applied }) : rest === 1 ? t('warn.fixedPartialOne', { n: applied }) : t('warn.fixedPartial', { n: applied, rest });
+      get().toast(message, rest > 0 ? 'error' : 'ok');
       return applied;
     },
 

@@ -134,3 +134,33 @@ Kapitel 1–3 + 5 des Audits umgesetzt, Kapitel 4 (Features) bewusst ausgespart:
   Kacheln+PDF. Stand: `npm run check` grün (24 Dateien, 466 Tests), build+size OK.
   Playwright lokal nicht ausführbar (Browser-Download blockiert), Build-Smoke via
   `vite preview` OK.
+
+## Implementation Phase 2 (Branch `arena/a9b7873f-sew`, PR #126)
+
+Umsetzung von Audit 03 + Serie 06 sowie Issues #62, #69, #53, #63, #70
+(P0 #60/#61 verifiziert, Regressionstests ergänzt). Stand nach Merge-Vorschlag:
+
+- **#62 Operationsgraph:** numerischer Sortierschlüssel `[phase, moduleRank, seq]`
+  (kein `zz`-String-Sort), `OpSpec.dependsOn` wird gegen echte Knoten-IDs
+  aufgelöst (unbekannte Refs werfen), `op-final` hängt an allen `attach-*` und
+  ist garantiert letzter Schritt; INV-08 um V-O-03/V-O-04 (inkl. Mutationsfälle).
+- **#63/#53 Export-Gate:** `fabricPlan.valid` sperrt `canExport()` und die
+  Evaluation zusätzliche zu Fehlern; vier Stoffbreiten-Fälle getestet
+  (V-G-12/V-G-38 neu/V-G-20 error, warn bleibt frei); Material- und
+  Druckanzeige ohne Kaufmenge bei ungültigem Plan.
+- **#69 Invarianten:** INV-13 Plan-Gate, INV-15/16/17 mit Regel-Abdeckung statt
+  `errCount`-Gate, Dev-Log-Hook in `compute()`.
+- **#70/#66/#64 Fixes:** `fixTargetRemains` → `toast.fixRemains` ohne Dismiss,
+  `warn.fixedPartial{,One}` mit Restfehlern, Fehler nie quittierbar
+  (`visibleFindings`), `findingKey`-Rundung auf 0,01.
+- **P0 #60/#61:** Repros seit PR #125 fachlich behoben (Footprint trägt Netz) —
+  R-04/R-05-Regressionstests sichern Fußabdruck ≥ Netzmesser und
+  Überlappungsfreiheit; beide Konstruktionen bleiben exportierbar.
+
+Stand: `npm run check` grün (**670 Tests / 38 Dateien**), `build:check` innerhalb
+der Budgets (index 367,5 kB / pdf 441,0 kB roh), Vorlagen 0 F/0 W, Hashes
+unverändert; CI des PRs grün inkl. Playwright 112/112 (ein erster Check-Lauf
+flakte einmalig seed-/kontenabhängig, Rerun und lokale Wiederholungen grün —
+Log-Endpunkt aus der Sandbox nicht erreichbar). Restrisiken: R-08/R-14
+(Modulregeln), duplizierte Stück-IDs in `strick` (M-06), keine generische
+Überhangsregel für Legitim-Überstände (False-Positive-Gefahr) — siehe PR.

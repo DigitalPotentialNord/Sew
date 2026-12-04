@@ -471,7 +471,13 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
       status: errors.length > 0 || !fabricPlan.valid ? 'fail' : modules.length === 0 || warns.length > 0 ? 'warn' : 'pass',
       labelKey: 'eval.check.export',
       detailKey:
-        errors.length === 1 ? 'eval.check.export.failOne' : errors.length > 0 || !fabricPlan.valid ? 'eval.check.export.fail' : 'eval.check.export.ok',
+        errors.length === 0
+          ? fabricPlan.valid
+            ? 'eval.check.export.ok'
+            : 'eval.check.export.failPlan'
+          : errors.length === 1 && fabricPlan.valid
+            ? 'eval.check.export.failOne'
+            : 'eval.check.export.fail',
       values: { fehler: errors.length, hinweise: warns.length },
     },
   ];

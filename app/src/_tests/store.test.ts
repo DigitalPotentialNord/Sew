@@ -519,7 +519,7 @@ describe('Phase 2: Fix-Nachvalidierung & ehrliche Toasts (#66/#70/#64)', () => {
     const s = useStore.getState();
     const rest = s.construction.metrics.errorCount;
     expect(rest).toBeGreaterThan(0); // der gesperrte Fehler bleibt offen
-    expect(s.toasts.at(-1)!.message).toBe(t('warn.fixedPartial', { n, rest }));
+    expect(s.toasts.at(-1)!.message).toBe(rest === 1 ? t('warn.fixedPartialOne', { n }) : t('warn.fixedPartial', { n, rest }));
     expect(s.toasts.at(-1)!.tone).toBe('error');
   });
 
