@@ -55,7 +55,7 @@ jobs:
         # nach Merge #126) — ein Artifact erlaubt später sicheres Nachschlagen.
         run: |
           set -o pipefail
-          npm test2>&1 | tee unit-tests.log
+          npm test 2>&1 | tee unit-tests.log
 
       - name: Unit-Tests-Log hochladen
         if: failure()
@@ -65,6 +65,29 @@ jobs:
           path: app/unit-tests.log
           if-no-files-found: warn
           retention-days: 14
+
+      # Auszug des fehlgeschlagenen Laufs nach github.com tragen: das
+      # Run-Summary und die Job-Annotationen sind dort auch aus gesperrten
+      # Umgebungen lesbar, während Log-API und Artifact-Download (Blob-Host)
+      # dort nicht erreichbar sind.
+      - name: Fehlerhaften Test ins Summary schreiben
+        if: failure()
+        run: |
+          if [ -f unit-tests.log ]; then
+            excerpt="$(grep -E 'FAIL|AssertionError|Counterexample|Error:' unit-tests.log | tail -60)"
+            if [ -z "$excerpt" ]; then excerpt="$(tail -80 unit-tests.log)"; fi
+            {
+              echo "### Unit-Tests fehlgeschlagen — Log-Auszug"
+              echo '```'
+              echo "$excerpt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E 'FAIL ' unit-tests.log | head -15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          else
+            echo "### Unit-Tests fehlgeschlagen — unit-tests.log fehlt (Schritt vorher nicht erreicht?)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Produktionsbuild
         run: npm run build
