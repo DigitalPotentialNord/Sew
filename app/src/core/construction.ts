@@ -23,6 +23,7 @@ import {
 } from './forms';
 import { computeSpineBulk, evaluateConstruction, type ConstructionEvaluation } from './evaluation';
 import {
+  allowedRotationsForPiece,
   nestPieces,
   type FabricPlan,
   type NestingOptions,
@@ -1726,6 +1727,12 @@ function buildMaterials(
   const fabricPlan = fabricPlans.fabric ?? packFabric(pieces, fabricWidth, 'fabric', { gapMm });
   const used = lines.filter((l) => l.amount > 0);
   const withDisplay = used.map((l) => {
+    // Ein ungültiger Stoffplan darf keine Kaufmenge ausweisen (#53): das Teil
+    // ist auf dieser Bahn nicht herstellbar — ehrlicher Hinweis statt Meterzahl.
+    const sheetPlan = fabricPlans[l.kind];
+    if (sheetPlan && sheetPlan.pieces.length > 0 && !sheetPlan.valid) {
+      return { ...l, display: `nicht platzierbar auf ${sheetPlan.fabricWidthMm} mm Bahn` };
+    }
     if (l.meters !== undefined) {
       return { ...l, display: `${l.meters.toFixed(2).replace('.', ',')} m Meterware` };
     }
@@ -1774,14 +1781,19 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
     titleKey: string;
     values: Record<string, number | string | undefined>;
     deps: Set<string>;
+    /** Symbolische Abhängigkeiten aus `OpSpec.dependsOn` — werden nach dem
+     *  Aufbau aller Knoten gegen echte Knoten-IDs aufgelöst und vom Builder
+     *  tatsächlich konsumiert (nie ignoriert). */
+    declared: string[];
     phase: SewingOperation['phase'];
     seq: number;
   }
   const nodes: Node[] = [];
-  const push = (n: Omit<Node, 'deps' | 'phase'> & { deps?: string[]; phase?: SewingOperation['phase'] }): Node => {
+  const push = (n: Omit<Node, 'deps' | 'declared' | 'phase'> & { deps?: string[]; declared?: string[]; phase?: SewingOperation['phase'] }): Node => {
     const node: Node = {
       ...n,
       deps: new Set(n.deps ?? []),
+      declared: n.declared ?? [],
       phase: n.phase ?? PHASE_OF[n.kind] ?? 'sew-order',
     };
     nodes.push(node);
@@ -1809,11 +1821,22 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
       titleKey: op.titleKey,
       values: { ...op.values, nz: p.settings.seamAllowanceMm },
       deps: [cutId],
+      declared: [...op.dependsOn],
       seq: seq++,
       ...(op.phase ? { phase: op.phase } : {}),
     });
     preCloseOps.push({ id, kind: op.kind });
   });
+
+  // Kanonische Modulrangfolge für die Sortierung: Zeile, dann Position in der
+  // Projektreihenfolge — nie die Modul-ID (#62/B-3). Gleicher Inhalt mit
+  // vertauschten IDs liefert damit identische Anleitungen.
+  const rowIndexById = new Map(p.rows.map((r, i) => [r.id, i]));
+  const moduleRank = new Map<string, number>();
+  p.modules
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => (rowIndexById.get(a.m.rowId) ?? p.rows.length) - (rowIndexById.get(b.m.rowId) ?? p.rows.length) || a.i - b.i)
+    .forEach(({ m }, rank) => moduleRank.set(m.id, rank));
 
   p.modules.forEach((m, i) => {
     const def = moduleDef(m.typeId);
@@ -1827,6 +1850,7 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
         titleKey: op.titleKey,
         values: { ...op.values, modul: def.nameKey, nr: i + 1 },
         deps: [cutId],
+        declared: [...op.dependsOn],
         seq: seq++,
         ...(op.phase ? { phase: op.phase } : {}),
       });
@@ -1834,37 +1858,68 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
     });
   });
 
+  // ── Explizite Kanten des Fertigstellungs-Asts (#62) ──────────────────────
+  // Alles Vorbereitende wird vor dem Schließen eingenäht; Verschlüsse kommen
+  // nach Wenden UND Absteppen; die Endkontrolle liegt nach JEDER
+  // Montageoperation und ist der letzte Schritt der Anleitung.
+  const isAttach = (kind: string): boolean => kind === 'attach-button' || kind === 'attach-snap';
   const closeId = 'op-close';
   push({
     id: closeId,
     kind: 'close-panel',
     titleKey: fDef.closeOp.titleKey,
     values: { ...fDef.closeOp.values, module: p.modules.length, nz: p.settings.seamAllowanceMm },
-    deps: [...preCloseOps.filter((o) => o.kind !== 'attach-button' && o.kind !== 'attach-snap').map((o) => o.id)],
+    deps: [...preCloseOps.filter((o) => !isAttach(o.kind)).map((o) => o.id)],
     seq: seq++,
   });
   const turnId = 'op-turn';
+  const topstitchId = 'op-topstitch';
   push({ id: turnId, kind: 'turn', titleKey: 'op.turn-panel', values: { nz: p.settings.seamAllowanceMm }, deps: [closeId], seq: seq++ });
-  push({ id: 'op-topstitch', kind: 'topstitch', titleKey: 'op.topstitch-edge', values: { nz: p.settings.seamAllowanceMm }, deps: [turnId], seq: seq++ });
+  push({ id: topstitchId, kind: 'topstitch', titleKey: 'op.topstitch-edge', values: { nz: p.settings.seamAllowanceMm }, deps: [turnId], seq: seq++ });
 
-  for (const o of preCloseOps.filter((x) => x.kind === 'attach-button' || x.kind === 'attach-snap')) {
+  const attachIds: string[] = [];
+  for (const o of preCloseOps.filter((x) => isAttach(x.kind))) {
     const n = nodes.find((x) => x.id === o.id);
+    // Verschlussmontage: erst wenden, dann Kanten absteppen, dann montieren.
     n?.deps.add(turnId);
+    n?.deps.add(topstitchId);
+    attachIds.push(o.id);
   }
-  push({ id: 'op-final', kind: 'final-check', titleKey: 'op.final-check', values: {}, deps: ['op-topstitch'], seq: seq++ });
+  // Endkontrolle nach ALLEN Fertigstellungs-Schritten (inkl. attach-*).
+  const finishIds = nodes.filter((n) => n.phase === 'finish' && n.id !== 'op-final').map((n) => n.id);
+  push({ id: 'op-final', kind: 'final-check', titleKey: 'op.final-check', values: {}, deps: [...new Set([...finishIds, topstitchId])], seq: seq++ });
 
+  // ── Aufbau abschließen: deklarierte Abhängigkeiten auflösen (laut bei
+  // unbekannten Referenzen — der Builder konsumiert OpSpec.dependsOn wirklich).
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const n of nodes) {
+    for (const ref of n.declared) {
+      if (!byId.has(ref)) {
+        throw new Error(`Unbekannte Abhängigkeit "${ref}" in Operation "${n.id}"`);
+      }
+      n.deps.add(ref);
+    }
+  }
+
   const indeg = new Map<string, number>();
   for (const n of nodes) indeg.set(n.id, 0);
   for (const n of nodes) for (const dep of n.deps) if (byId.has(dep)) indeg.set(n.id, (indeg.get(n.id) ?? 0) + 1);
 
-  const key = (n: Node): string =>
-    `${PHASE_ORDER.indexOf(n.phase).toString().padStart(2, '0')}|${(n.moduleId ?? 'zz').padStart(6, '0')}|${n.seq.toString().padStart(4, '0')}`;
+  // Sortierschlüssel: Phase → Modulrangfolge (−1 = form-/projektweite
+  // Operation) → Erzeugungsreihenfolge. Numerisch, deterministisch und
+  // unabhängig von IDs oder Alphabet (#62).
+  const key = (n: Node): readonly [number, number, number] =>
+    [PHASE_ORDER.indexOf(n.phase), n.moduleId !== undefined ? (moduleRank.get(n.moduleId) ?? p.modules.length) : -1, n.seq];
+  const cmpKey = (a: Node, b: Node): number => {
+    const ka = key(a);
+    const kb = key(b);
+    return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+  };
 
-  const ready = nodes.filter((n) => (indeg.get(n.id) ?? 0) === 0).sort((a, b) => key(a).localeCompare(key(b)));
+  const ready = nodes.filter((n) => (indeg.get(n.id) ?? 0) === 0).sort(cmpKey);
   const out: Node[] = [];
   while (ready.length > 0) {
-    ready.sort((a, b) => key(a).localeCompare(key(b)));
+    ready.sort(cmpKey);
     const n = ready.shift()!;
     out.push(n);
     for (const m of nodes) {
@@ -1925,38 +1980,66 @@ export function construct(input: Project): Construction {
 
   const findings: Finding[] = [...layoutFindings];
 
-  for (const pc of pieces) {
-    if (pc.kind !== 'cut') continue;
-    if (pc.material === 'fabric' || pc.material === 'lining' || pc.material === 'contrast') {
-      const matPlan = fabricPlans[pc.material];
-      const exceedsUsable = matPlan ? matPlan.oversizedPieceIds.includes(pc.id) : pc.w > p.settings.fabricWidthMm;
-      if (exceedsUsable) {
-        const minFabricWidth = Math.ceil(pc.w / PRACTICE.usableFabricRatio) + 20;
+  // ── Stoffbahnen-Tauglichkeit (#53/#63) ────────────────────────────────────
+  // Instanzgenaue Erkennung über `fitsWidth` + `sourcePieceIndex` statt der
+  // reinen Stück-ID (#65): nur das tatsächlich zu breite Exemplar meldet sich.
+  // Zwei Stufen mit eigener Finding-Identität:
+  //   V-G-12 — Teil passt in keiner zulässigen Drehung auf die volle Bahn
+  //   V-G-38 — Teil passt auf die Bahn, aber nicht in die nutzbare Breite
+  // Beide sind `error`: ein ungültiger Stoffplan sperrt den Export (#63).
+  const oversizedByMaterial = new Map<MaterialKind, ReadonlySet<number>>();
+  for (const kind of SHEET_MATERIAL_KINDS) {
+    const plan = fabricPlans[kind];
+    if (!plan) continue;
+    const idx = new Set<number>();
+    for (const pl of plan.pieces) if (!pl.fitsWidth) idx.add(pl.sourcePieceIndex);
+    oversizedByMaterial.set(kind, idx);
+  }
+
+  pieces.forEach((pc, pieceIdx) => {
+    if (pc.kind !== 'cut') return;
+    const matPlan = fabricPlans[pc.material];
+    const oversized = matPlan ? (oversizedByMaterial.get(pc.material)?.has(pieceIdx) ?? false) : false;
+    if (oversized && matPlan) {
+      // Wirksamste zulässige Drehung: kleinste Breite, die das Teil je nach
+      // Fadenlauf einnehmen kann — nicht die Rohbreite des Zuschnitts.
+      const allowed = allowedRotationsForPiece({ grain: pc.grain });
+      const needW = Math.min(...allowed.map((rot) => (rot === 90 || rot === 270 ? pc.h : pc.w)));
+      const planWidth = matPlan.fabricWidthMm;
+      const usableW = matPlan.usableWidthMm;
+      if (pc.material === 'fabric' || pc.material === 'lining' || pc.material === 'contrast') {
+        const fitsFullWidth = needW <= planWidth;
+        const minFabricWidth = Math.ceil(needW / PRACTICE.usableFabricRatio) + 20;
         findings.push({
-          ruleId: 'V-G-12',
-          severity: 'warn',
+          ruleId: fitsFullWidth ? 'V-G-38' : 'V-G-12',
+          severity: 'error',
           subject: { kind: 'project' },
-          values: { teil: pc.nameKey, breite: Math.round(pc.w), stoff: p.settings.fabricWidthMm },
-          fix: { kind: 'setFabricWidth', toMm: Math.max(Math.round(pc.w + 40), minFabricWidth) },
-          dismissible: true,
+          values: { teil: pc.nameKey, breite: Math.round(needW), stoff: planWidth, nutz: usableW },
+          fix: { kind: 'setFabricWidth', toMm: Math.max(Math.round(needW + 40), minFabricWidth) },
+          dismissible: false,
+        });
+      } else if (pc.material === 'interfacing' || pc.material === 'batting') {
+        // Fix-Ziel: Nettobreite so verkleinern, dass das Teil in die
+        // NUTZBARE Einlagenbreite passt (inkl. Nahtzugabe) — der alte Wert
+        // unterschätzte die Nahtzugabe und lief nie auf ein passendes Maß.
+        const nz = Number(effectiveSeamAllowance(p));
+        const fix: Finding['fix'] = pc.sourceModuleId
+          ? { kind: 'removeModule', moduleId: pc.sourceModuleId }
+          : {
+              kind: 'widenBase',
+              toMm: Math.max(LIMITS.baseWidthMm.min, Math.floor((usableW - d.spineW - 2 * nz) / 2)),
+            };
+        findings.push({
+          ruleId: 'V-G-20',
+          severity: 'error',
+          subject: pc.sourceModuleId ? { kind: 'module', id: pc.sourceModuleId } : { kind: 'panel' },
+          values: { teil: pc.nameKey, breite: Math.round(needW), einlage: planWidth, nutz: usableW },
+          fix,
+          dismissible: false,
         });
       }
-    }
-    if ((pc.material === 'interfacing' || pc.material === 'batting') && pc.w > PRACTICE.interfacingWidthMm) {
-      const fix: Finding['fix'] = pc.sourceModuleId
-        ? { kind: 'removeModule', moduleId: pc.sourceModuleId }
-        : {
-            kind: 'widenBase',
-            toMm: Math.max(LIMITS.baseWidthMm.min, Math.floor((PRACTICE.interfacingWidthMm - d.spineW) / 2)),
-          };
-      findings.push({
-        ruleId: 'V-G-20',
-        severity: 'warn',
-        subject: pc.sourceModuleId ? { kind: 'module', id: pc.sourceModuleId } : { kind: 'panel' },
-        values: { teil: pc.nameKey, breite: Math.round(pc.w), einlage: PRACTICE.interfacingWidthMm },
-        fix,
-        dismissible: true,
-      });
+      // Vinyl: feste Bahnenbreite (PRACTICE.vinylWidthMm), kein wirksamer
+      // Projekt-Fix möglich — die Sperre kommt über fabricPlan.valid (#63).
     }
     if (pc.role !== 'panel' && pc.role !== 'construction' && pc.role !== 'lining' && pc.role !== 'stabilizer' && pc.sourceModuleId) {
       const minSide = Math.min(pc.netW, pc.netH);
@@ -1972,7 +2055,7 @@ export function construct(input: Project): Construction {
         });
       }
     }
-  }
+  });
 
   const dedup = new Map<string, Finding>();
   for (const f of findings) {
@@ -2078,6 +2161,10 @@ export function construct(input: Project): Construction {
       fabricWidthMm: p.settings.fabricWidthMm,
       usedHeightMm: fabricPlan?.usedHeightMm ?? 0,
       pieces: fabricPlan?.pieces ?? [],
+      // Alle Flächenpläne müssen gültig sein: ein ungültiger Plan bedeutet,
+      // dass mindestens ein Teil dort nicht platziert werden kann (#63).
+      valid: [fabricPlan, ...SHEET_MATERIAL_KINDS.map((k) => fabricPlans[k])]
+        .every((plan) => plan == null || plan.pieces.length === 0 || plan.valid),
     },
     findings: sorted,
     exactMaterialsRatio,

@@ -5,7 +5,7 @@ import { Button } from './parts/primitives';
 import { fixLabel } from './Properties';
 import { QualityInspector } from './QualityCard';
 
-import { findingKey } from '../core/fixes';
+import { findingKey, visibleFindings } from '../core/fixes';
 
 export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.Element {
   const project = useStore((s) => s.project);
@@ -19,7 +19,9 @@ export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.
   const dismiss = useStore((s) => s.dismiss);
   const setWarnOpen = useStore((s) => s.setWarnOpen);
 
-  const visible = findings.filter((f) => !dismissed.includes(findingKey(f)));
+  // Fehler sind nie quittierbar (#64): Ein alter Quittier-Schlüssel darf ein
+  // wiederkehrendes Fehler-Finding nach Fix+Undo nicht unsichtbar machen.
+  const visible = visibleFindings(findings, dismissed);
   const fixableCount = visible.filter((f) => f.fix && !isFixBlockedByLock(project, f.fix)).length;
 
   return (

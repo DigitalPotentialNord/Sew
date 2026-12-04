@@ -151,6 +151,21 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
       fail('INV-08', `V-O-02 verletzt: ${op.kind} (${op.id}) liegt nicht nach turn`);
     }
   }
+  // V-O-03/V-O-04: Die Endkontrolle liegt nach JEDER Montageoperation und ist
+  // der letzte Schritt der Anleitung (#62) — unabhängig davon, ob der Builder
+  // die Kante selbst gezogen hat.
+  const finalIdx = opIndex.get('op-final');
+  if (finalIdx !== undefined) {
+    for (const op of c.operations) {
+      const idx = opIndex.get(op.id)!;
+      if ((op.kind === 'attach-button' || op.kind === 'attach-snap') && idx > finalIdx) {
+        fail('INV-08', `V-O-03 verletzt: ${op.kind} (${op.id}) liegt nach der Endkontrolle`);
+      }
+    }
+    if (finalIdx !== c.operations.length - 1) {
+      fail('INV-08', `V-O-04 verletzt: final-check ist nicht die letzte Operation (Index ${finalIdx + 1} von ${c.operations.length})`);
+    }
+  }
 
   // INV-09..12: Findings-Regeln R1, R2, R3 + Fix-Sicherheit
   for (const f of c.findings) {
@@ -178,9 +193,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   const warnCount = c.findings.filter((f) => f.severity === 'warn').length;
   if (c.metrics.errorCount !== errCount) fail('INV-14', `metrics.errorCount=${c.metrics.errorCount} !== ${errCount}`);
   if (c.metrics.warnCount !== warnCount) fail('INV-14', `metrics.warnCount=${c.metrics.warnCount} !== ${warnCount}`);
-  if (errCount > 0) {
+  // Ein ungültiger Flächenplan sperrt die Freigabe genauso hart wie ein Error
+  // (#63) — die Bewertung darf einen solchen Zustand nie als gültig darstellen.
+  const planInvalid = [c.fabricPlan, ...SHEET_MATERIAL_KINDS.map((k) => c.fabricPlans[k])].some(
+    (plan) => plan != null && plan.pieces.length > 0 && !plan.valid,
+  );
+  if (errCount > 0 || planInvalid) {
     if (c.evaluation.verdict !== 'blocked' || c.evaluation.grade !== 'F' || c.evaluation.score > 49) {
-      fail('INV-13', `Hartes Gate verletzt bei ${errCount} Fehlern: verdict=${c.evaluation.verdict}, grade=${c.evaluation.grade}, score=${c.evaluation.score}`);
+      fail('INV-13', `Hartes Gate verletzt bei ${errCount} Fehlern / PlanInvalid=${String(planInvalid)}: verdict=${c.evaluation.verdict}, grade=${c.evaluation.grade}, score=${c.evaluation.score}`);
     }
   } else if (warnCount > 0) {
     if (c.evaluation.verdict !== 'caution' || c.evaluation.grade === 'A' || c.evaluation.grade === 'A+') {
@@ -189,6 +209,23 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   } else if (c.evaluation.verdict !== 'approved') {
     fail('INV-13', `0 Fehler / 0 Hinweise sollte approved sein, war ${c.evaluation.verdict}`);
   }
+
+  // ── Abdeckung durch das REGELWERK statt durch beliebige andere Fehler ─────
+  // (#69): Die Invarianten prüfen jede Geometrie-Feststellung unabhängig von
+  // allem anderen. Ausgenommen ist nur, was die Regeln selbst bereits als
+  // harten Error für GENAU dieses Subjekt (Modul, Zeile, Gesamthöhe) melden —
+  // ein irrelevanter Eckenradius-Fehler darf einen stillen Überlauf nie
+  // maskieren.
+  const errorFindings = c.findings.filter((f) => f.severity === 'error');
+  const errModuleIds = new Set(errorFindings.flatMap((f) => (f.subject.kind === 'module' ? [f.subject.id] : [])));
+  const rowNamesById = new Map(p.rows.map((r) => [r.id, r.name]));
+  const coveredByRule = (m: (typeof c.modules)[number]): boolean =>
+    errModuleIds.has(m.instanceId) ||
+    errorFindings.some(
+      (f) =>
+        (f.ruleId === 'V-G-01' && f.values.zeile === rowNamesById.get(m.rowId)) ||
+        f.ruleId === 'V-G-13',
+    );
 
   // INV-15: Modulpositionen pro Seite — zeilengepackte Innen-Module überlappen nie;
   // Außenkanten-Module ragen nie in den Innenraum hinein.
@@ -208,7 +245,7 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
       if (!m.freePositioned && m.rect.x < minX) {
         fail('INV-15', `Modul ${m.instanceId} beginnt links vom Rand (${m.rect.x} < ${minX})`);
       }
-      if (m.freePositioned && errCount === 0 && (m.rect.x < minX - 0.5 || m.rect.y < PRACTICE.edgeMarginMm - 0.5)) {
+      if (m.freePositioned && !coveredByRule(m) && (m.rect.x < minX - 0.5 || m.rect.y < PRACTICE.edgeMarginMm - 0.5)) {
         fail('INV-15', `Freies Modul ${m.instanceId} überschreitet Rand/Falz ohne Error-Finding!`);
       }
       if (!m.freePositioned) {
@@ -239,16 +276,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
       }
     }
   }
-  if (errCount === 0) {
-    for (let i = 0; i < c.modules.length; i++) {
-      const a = c.modules[i]!;
-      if (a.exterior) continue;
-      for (let j = i + 1; j < c.modules.length; j++) {
-        const b = c.modules[j]!;
-        if (b.exterior) continue;
-        if (a.side === b.side && rectsOverlap(a.rect, b.rect)) {
-          fail('INV-15', `Stille 2D-Überlappung ohne Error-Finding: ${a.instanceId} & ${b.instanceId}`);
-        }
+  for (let i = 0; i < c.modules.length; i++) {
+    const a = c.modules[i]!;
+    if (a.exterior) continue;
+    for (let j = i + 1; j < c.modules.length; j++) {
+      const b = c.modules[j]!;
+      if (b.exterior) continue;
+      if (a.side === b.side && rectsOverlap(a.rect, b.rect) && !coveredByRule(a) && !coveredByRule(b)) {
+        fail('INV-15', `Stille 2D-Überlappung ohne Error-Finding: ${a.instanceId} & ${b.instanceId}`);
       }
     }
   }
@@ -259,10 +294,10 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   for (const m of c.modules) {
     if (m.exterior) continue;
     const maxX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm + availW : PRACTICE.edgeMarginMm + availW;
-    if (m.rect.x + m.rect.w > maxX + 0.5 && errCount === 0) {
+    if (m.rect.x + m.rect.w > maxX + 0.5 && !coveredByRule(m)) {
       fail('INV-16', `Stiller Breitenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
     }
-    if (m.rect.y + m.rect.h > PRACTICE.edgeMarginMm + availH + 0.5 && errCount === 0) {
+    if (m.rect.y + m.rect.h > PRACTICE.edgeMarginMm + availH + 0.5 && !coveredByRule(m)) {
       fail('INV-17', `Stiller Höhenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
     }
   }

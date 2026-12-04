@@ -44,9 +44,53 @@ export function relocateInModules(
   return [...rest.slice(0, insertAt), moved, ...rest.slice(insertAt)];
 }
 
-/** Stabile Identität eines Findings — für Ausblenden und Deduplizieren. */
+/**
+ * Stabile Identität eines Findings — für Ausblenden und Deduplizieren.
+ * Float-Werte werden auf 0,01 gerundet (#64/M-40): sonst würde schon das
+ * Runden einer Prozentanzeige den Quittier-Schlüssel verschieben und ein
+ * ausgeblendetes Finding kehrt „neu“ zurück.
+ */
 export function findingKey(f: Finding): string {
-  return `${f.ruleId}|${f.subject.kind}|${'id' in f.subject ? f.subject.id : ''}|${JSON.stringify(f.values)}`;
+  const stable = JSON.stringify(f.values, (_k, v: unknown) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+  return `${f.ruleId}|${f.subject.kind}|${'id' in f.subject ? f.subject.id : ''}|${stable}`;
+}
+
+/**
+ * Sichtbarkeit von Findings: Quittierungen (`session.dismissed`) betreffen nur
+ * warn/info. Fehler sind per INV-09 nie quittierbar und dürfen nach Fix+Undo
+ * nie „nur in der UI“ verschwinden (#64) — die Karte bleibt sichtbar, bis der
+ * Kern sie nicht mehr meldet.
+ */
+export function visibleFindings(findings: readonly Finding[], dismissed: readonly string[]): Finding[] {
+  return findings.filter((f) => f.severity === 'error' || !dismissed.includes(findingKey(f)));
+}
+
+/**
+ * Stabile Wert-Identität für die Fix-Nachvalidierung (#66/#70): Regeln, die
+ * mehrfach pro Projekt feuern (je Zeile, je Teil, je Dimension), werden über
+ * diese Werte dem Original-Finding zugeordnet — die übrigen Werte (z. B. `stoff`
+ * nach einer Stoffbreiten-Änderung) dürfen sich durch den Fix ändern.
+ */
+const FIX_TARGET_VALUE_KEYS = ['teil', 'zeile', 'seite', 'mass', 'dim'] as const;
+
+/** Gleiches Fix-Ziel? (gleiche Regel + gleiches Subjekt + stabile Werte) */
+export function isSameFixTarget(original: Finding, candidate: Finding): boolean {
+  if (original.ruleId !== candidate.ruleId) return false;
+  if (original.subject.kind !== candidate.subject.kind) return false;
+  if (original.subject.kind === 'module' && candidate.subject.kind === 'module' && original.subject.id !== candidate.subject.id) {
+    return false;
+  }
+  const keys = FIX_TARGET_VALUE_KEYS.filter((k) => k in original.values);
+  return keys.every((k) => candidate.values[k] === original.values[k]);
+}
+
+/**
+ * Nachvalidierung eines angewandten Fixes: Ist das ZIELPROBLEM nach dem
+ * erneuten Aufbau noch vorhanden, darf der Fix nicht als Erfolg gemeldet
+ * werden (#66/#70).
+ */
+export function fixTargetRemains(findings: readonly Finding[], original: Finding): boolean {
+  return findings.some((f) => isSameFixTarget(original, f));
 }
 
 /**

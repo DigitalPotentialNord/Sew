@@ -11,7 +11,7 @@ function useIsMobile(): boolean {
   }, []);
   return mobile;
 }
-import { buildPrintHtml, downloadText, fileName, tilePiece, toSvg, type PrintStrings } from '../core/export';
+import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, tilePiece, toSvg, type PrintStrings } from '../core/export';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { industrialSpec } from '../core/industrial';
@@ -21,7 +21,7 @@ import { Library } from './Library';
 import { Properties } from './Properties';
 import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
-import { findingKey } from '../core/fixes';
+import { findingKey, visibleFindings } from '../core/fixes';
 import { StartScreen } from './StartScreen';
 import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
@@ -70,6 +70,8 @@ export function App(): JSX.Element {
 
   const errors = c.findings.filter((f) => f.severity === 'error').length;
   const warns = c.findings.filter((f) => f.severity === 'warn').length;
+  // Ein ungültiger Stoffplan sperrt den Export zusätzlich zu Fehlern (#63).
+  const planBlocked = invalidSheetPlans(c).length > 0;
   const startOpen = useStore((s) => s.session.startOpen);
   const helpOpen = useStore((s) => s.session.helpOpen);
   const setHelpOpen = useStore((s) => s.setHelpOpen);
@@ -173,7 +175,7 @@ export function App(): JSX.Element {
   return (
     <ErrorBoundary>
       <div className="app">
-        <Topbar errors={errors} warns={warns} saved={saved} />
+        <Topbar errors={errors} warns={warns} saved={saved} planBlocked={planBlocked} />
         <Tabbar view={view} setView={setView} errors={errors} warns={warns} modules={project.modules.length} pieces={c.metrics.cutPieceCount} />
         {startOpen ? <StartScreen /> : null}
         {helpOpen ? (
@@ -206,7 +208,7 @@ export function App(): JSX.Element {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved: boolean }): JSX.Element {
+function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: number; saved: boolean; planBlocked: boolean }): JSX.Element {
   const project = useStore((s) => s.project);
   const setPar = useStore((s) => s.setPar);
   const undo = useStore((s) => s.undo);
@@ -284,8 +286,8 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
             downloadText(fileName(project.name, 'schnittmuster', 'svg'), 'image/svg+xml', toSvg(useStore.getState().construction));
             toast(t('toast.svgSaved'), 'ok');
           }}
-          disabled={errors > 0}
-          title={errors > 0 ? t('pattern.blocked', { n: errors }) : t('top.exportSvg')}
+          disabled={errors > 0 || planBlocked}
+          title={errors > 0 ? t('pattern.blocked', { n: errors }) : planBlocked ? t('pattern.blockedPlan') : t('top.exportSvg')}
         />
         <input
           ref={fileRef}
@@ -308,7 +310,7 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
       </div>
       <div className="topbar-sep desktop-only" />
       <div className="topbar-group">
-        <PrintButton errors={errors} />
+        <PrintButton errors={errors} planBlocked={planBlocked} />
       </div>
       <span className="sr-only" role="status">
         {saved ? t('top.status.saved') : t('top.status.unsaved')}
@@ -320,24 +322,25 @@ function Topbar({ errors, warns, saved }: { errors: number; warns: number; saved
   );
 }
 
-function PrintButton({ errors }: { errors: number }): JSX.Element {
+function PrintButton({ errors, planBlocked }: { errors: number; planBlocked: boolean }): JSX.Element {
   const toast = useStore((s) => s.toast);
   const [busy, setBusy] = useState(false);
+  const blocked = errors > 0 || planBlocked;
   const doPrint = useCallback(() => {
-    if (errors > 0) {
-      toast(t('toast.blocked', { n: errors }), 'error');
+    if (errors > 0 || planBlocked) {
+      toast(errors > 0 ? t('toast.blocked', { n: errors }) : t('toast.blockedPlan'), 'error');
       useStore.getState().setView('pattern');
       return;
     }
     openPrintWindow('full');
-  }, [errors, toast]);
+  }, [errors, planBlocked, toast]);
 
   // PDF-Datei: derselbe Inhalt, aber als Datei zum Weitergeben. Der Druckdialog
   // bleibt der Weg für maßhaltige A4-Bögen — hier entsteht ein Dokument, das
   // ohne Browser geöffnet werden kann.
   const doDownloadPdf = useCallback(async () => {
-    if (errors > 0) {
-      toast(t('toast.blocked', { n: errors }), 'error');
+    if (errors > 0 || planBlocked) {
+      toast(errors > 0 ? t('toast.blocked', { n: errors }) : t('toast.blockedPlan'), 'error');
       useStore.getState().setView('pattern');
       return;
     }
@@ -381,11 +384,17 @@ function PrintButton({ errors }: { errors: number }): JSX.Element {
     } finally {
       setBusy(false);
     }
-  }, [errors, toast]);
+  }, [errors, planBlocked, toast]);
 
   return (
     <div className="btn-split">
-      <Button variant="accent" icon="printer" onClick={doPrint} disabled={errors > 0} title={errors > 0 ? t('pattern.blocked', { n: errors }) : t('top.exportPdf')}>
+      <Button
+        variant="accent"
+        icon="printer"
+        onClick={doPrint}
+        disabled={blocked}
+        title={errors > 0 ? t('pattern.blocked', { n: errors }) : planBlocked ? t('pattern.blockedPlan') : t('top.exportPdf')}
+      >
         <span className="desktop-only">{t('top.exportPdf')}</span>
         <span className="mobile-only">PDF</span>
       </Button>
@@ -393,8 +402,8 @@ function PrintButton({ errors }: { errors: number }): JSX.Element {
         variant="accent"
         icon="download"
         onClick={() => void doDownloadPdf()}
-        disabled={errors > 0 || busy}
-        title={errors > 0 ? t('pattern.blocked', { n: errors }) : t('top.downloadPdf')}
+        disabled={blocked || busy}
+        title={errors > 0 ? t('pattern.blocked', { n: errors }) : planBlocked ? t('pattern.blockedPlan') : t('top.downloadPdf')}
         aria-label={t('top.downloadPdf')}
       />
     </div>
@@ -500,7 +509,9 @@ function WarningsCollapsed(): JSX.Element {
   const c = useStore((s) => s.construction);
   const dismissed = useStore((s) => s.session.dismissed);
   const [open, setOpen] = useState(false);
-  const visible = c.findings.filter((f) => !dismissed.includes(findingKey(f)));
+  // Fehler sind nie quittierbar (#64) — visibleFindings erzwingt das auch für
+  // alte Quittier-Schlüssel aus Bestands-Sessions.
+  const visible = visibleFindings(c.findings, dismissed);
   const errors = visible.filter((f) => f.severity === 'error');
   const warns = visible.filter((f) => f.severity === 'warn');
 
@@ -538,12 +549,14 @@ function SelectionFoot({ count }: { count: number }): JSX.Element | null {
 
 function PatternHost(): JSX.Element {
   const toast = useStore((s) => s.toast);
-  const errors = useStore((s) => s.construction.findings.filter((f) => f.severity === 'error').length);
+  const c = useStore((s) => s.construction);
+  const errors = c.metrics.errorCount;
+  const planBlocked = invalidSheetPlans(c).length > 0;
   return (
     <PatternView
       onPrint={() => {
-        if (errors > 0) {
-          toast(t('toast.blocked', { n: errors }), 'error');
+        if (errors > 0 || planBlocked) {
+          toast(errors > 0 ? t('toast.blocked', { n: errors }) : t('toast.blockedPlan'), 'error');
           return;
         }
         openPrintWindow('full');

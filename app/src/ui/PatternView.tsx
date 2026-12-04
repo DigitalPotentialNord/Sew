@@ -84,7 +84,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
 
   const exportSvg = (): void => {
     if (!eligibility.ok) {
-      toast(t('toast.blocked', { n: eligibility.errorCount }), 'error');
+      toast(eligibility.errorCount > 0 ? t('toast.blocked', { n: eligibility.errorCount }) : t('toast.blockedPlan'), 'error');
       return;
     }
     downloadText(fileName(project.name, 'schnittmuster', 'svg'), 'image/svg+xml', toSvg(c));
@@ -103,10 +103,10 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
             </p>
           </div>
           <div className="doc-actions">
-            <Button variant="outline" icon="image" onClick={exportSvg} disabled={errors.length > 0}>
+            <Button variant="outline" icon="image" onClick={exportSvg} disabled={!eligibility.ok} title={!eligibility.ok ? (errors.length > 0 ? t('pattern.blocked', { n: errors.length }) : t('pattern.blockedPlan')) : undefined}>
               {t('pattern.svg')}
             </Button>
-            <Button variant="accent" icon="printer" onClick={onPrint} disabled={errors.length > 0}>
+            <Button variant="accent" icon="printer" onClick={onPrint} disabled={!eligibility.ok} title={!eligibility.ok ? (errors.length > 0 ? t('pattern.blocked', { n: errors.length }) : t('pattern.blockedPlan')) : undefined}>
               {t('pattern.pdf')}
             </Button>
           </div>
@@ -120,7 +120,9 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           >
             <Icon name="error" size={18} />
             <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 600, color: 'var(--error)' }}>{t('pattern.blocked', { n: errors.length })}</div>
+              <div style={{ fontWeight: 600, color: 'var(--error)' }}>
+                {errors.length > 0 ? t('pattern.blocked', { n: errors.length }) : t('pattern.blockedPlan')}
+              </div>
               {errors[0] ? <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>{t(`rule.${errors[0].ruleId}.detail`, errors[0].values)}</div> : null}
             </div>
             <QualityBadge evaluation={c.evaluation} />
@@ -476,10 +478,16 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                       variant="outline"
                       icon="download"
                       disabled={!eligibility.ok}
-                      title={!eligibility.ok ? t('pattern.blocked', { n: errors.length }) : t('pattern.downloadPiece')}
+                      title={
+                        !eligibility.ok
+                          ? errors.length > 0
+                            ? t('pattern.blocked', { n: errors.length })
+                            : t('pattern.blockedPlan')
+                          : t('pattern.downloadPiece')
+                      }
                       onClick={() => {
                         if (!eligibility.ok) {
-                          toast(t('toast.blocked', { n: eligibility.errorCount }), 'error');
+                          toast(eligibility.errorCount > 0 ? t('toast.blocked', { n: eligibility.errorCount }) : t('toast.blockedPlan'), 'error');
                           return;
                         }
                         downloadText(

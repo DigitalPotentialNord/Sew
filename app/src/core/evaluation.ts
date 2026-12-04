@@ -101,6 +101,8 @@ export interface EvaluationInput {
     readonly fabricWidthMm: number;
     readonly usedHeightMm: number;
     readonly pieces: readonly { readonly rect: { readonly w: number; readonly h: number } }[];
+    /** false, sobald ein Schnittteil in keinem Flächenplan platziert werden kann (#63). */
+    readonly valid: boolean;
   };
   readonly findings: readonly Finding[];
   readonly exactMaterialsRatio: number;
@@ -164,7 +166,7 @@ const SEWABILITY_RULES = new Set([
   'V-G-35',
 ]);
 
-const MATERIAL_RULES = new Set(['V-G-12', 'V-G-20']);
+const MATERIAL_RULES = new Set(['V-G-12', 'V-G-20', 'V-G-38']);
 
 function statusFromScore(score: number, hasError: boolean, hasWarn: boolean): CheckStatus {
   if (hasError || score < 50) return 'fail';
@@ -256,7 +258,8 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
   const overflowCount = rows.filter((r) => r.overflowLeftMm > 0 || r.overflowRightMm > 0).length;
   layoutScore -= overflowCount * 35;
   if (hasRule('V-G-08')) layoutScore -= 16;
-  if (hasRule('V-G-04')) layoutScore -= 8;
+  // Hinweis: V-G-04 ist eine tote Bewertungsregel (M-36/#72) und wurde
+  // ersatzlos entfernt — hier gibt es bewusst keinen Abzug mehr dafür.
   if (modules.length === 0) {
     layoutScore = 40;
   } else {
@@ -330,7 +333,10 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
 
   // ── 3. Gesamtscore + Hartes Gate ─────────────────────────────────────────
   const weighted = categories.reduce((sum, cat) => sum + cat.score * cat.weight, 0);
-  const verdict: EvaluationVerdict = errors.length > 0 ? 'blocked' : warns.length > 0 ? 'caution' : 'approved';
+  // Hartes Gate: Jeder Konstruktionsfehler UND jeder ungültige Stoffplan
+  // (#63) sperren die Freigabe — unabhängig von Quittierungen.
+  const verdict: EvaluationVerdict =
+    errors.length > 0 || !fabricPlan.valid ? 'blocked' : warns.length > 0 ? 'caution' : 'approved';
   let totalScore = Math.round(weighted);
   if (verdict === 'blocked') {
     // Hartes Gate: ein fehlerhaftes Projekt erreicht NIE ≥ 50 Punkte.
@@ -375,7 +381,8 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
     hasRule('V-G-25', 'warn') ||
     hasRule('V-G-26', 'warn') ||
     warns.some((f) => f.ruleId.startsWith('V-M'));
-  const fabricWarn = hasRule('V-G-12') || hasRule('V-G-20');
+  const fabricErr = !fabricPlan.valid || hasRule('V-G-12', 'error') || hasRule('V-G-20', 'error') || hasRule('V-G-38', 'error');
+  const fabricWarn = !fabricErr && (hasRule('V-G-12') || hasRule('V-G-20') || hasRule('V-G-38'));
 
   const checklist: readonly EvaluationCheck[] = [
     {
@@ -453,17 +460,18 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
     {
       id: 'chk-fabric',
       category: 'material',
-      status: fabricWarn ? 'warn' : 'pass',
+      status: fabricErr ? 'fail' : fabricWarn ? 'warn' : 'pass',
       labelKey: 'eval.check.fabric',
-      detailKey: fabricWarn ? 'eval.check.fabric.warn' : 'eval.check.fabric.ok',
+      detailKey: fabricErr ? 'eval.check.fabric.fail' : fabricWarn ? 'eval.check.fabric.warn' : 'eval.check.fabric.ok',
       values: { pct: fabricUtilizationPct, breite: Math.round(input.settings.fabricWidthMm) },
     },
     {
       id: 'chk-export',
       category: 'readiness',
-      status: errors.length > 0 ? 'fail' : modules.length === 0 || warns.length > 0 ? 'warn' : 'pass',
+      status: errors.length > 0 || !fabricPlan.valid ? 'fail' : modules.length === 0 || warns.length > 0 ? 'warn' : 'pass',
       labelKey: 'eval.check.export',
-      detailKey: errors.length === 1 ? 'eval.check.export.failOne' : errors.length > 0 ? 'eval.check.export.fail' : 'eval.check.export.ok',
+      detailKey:
+        errors.length === 1 ? 'eval.check.export.failOne' : errors.length > 0 || !fabricPlan.valid ? 'eval.check.export.fail' : 'eval.check.export.ok',
       values: { fehler: errors.length, hinweise: warns.length },
     },
   ];
