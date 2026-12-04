@@ -274,11 +274,11 @@ sowie `teilung_i` für jede Teilungsnaht.
 
 | ID | Bedingung | Schwere | Meldung | Vorschlag |
 |---|---|---|---|---|
-| `V-M01-01` | `teilbreite < 15 mm` | **error** | „Dein Fach wäre nur 12 mm breit — zu schmal zum Wenden." | `[sections auf 2 reduzieren]` |
-| `V-M01-02` | `hoehe > panel.hoehe − 20` | warn | „Das Fach lässt oben keinen Rand zum Fassen." | `[Höhe auf X mm setzen]` |
-| `V-M01-03` | `breite > channel.frei` | error | „{breite} mm Fach, {frei} mm frei im Kanal." | `widenBase` / `setParam` |
-| `V-M01-04` | `sections > 6` | info | „Viele schmale Fächer nähen sich schwer gleichmäßig." | – (nur Hinweis) |
-| `V-M01-05` | `oberkante = einschlag` und `saumbreite > hoehe / 2` | error | „Der Einschlag ist höher als das halbe Fach." | `[Saumbreite auf X]` |
+| `V-M01-01` | `footprintBreite > channel.frei` | **error** | „{breite} mm Fach, {frei} mm frei im Kanal." | `widenBase` |
+| `V-M01-02` | `breite < 30 mm` | warn | „Fach {breite} mm — unter {min} mm wird das Nähen fummelig." | `[Breite auf 30 mm]` |
+| `V-M01-03` | `hoehe > zeilenraum` | error | „Fach höher als die Fläche." | `heightFix` |
+| `V-M01-04` | `saum = einschlag` und `saumbreite > hoehe / 2` | error | „Der Einschlag ist höher als das halbe Fach." | `[Saumbreite auf X]` |
+| `V-M01-05` | `hoehe < max(30, saumbreite + 16)` | error | „{hoehe} mm Höhe reichen für Saum und Wendung nicht." | `[Höhe auf X]` |
 
 **`lage` ist entfallen** *(Architekturprüfung K-02, schließt O-M6)*. Das Feld hätte ein Fach auf
 der Futterseite verlangt — mit einer Befestigung, die in der Panelnaht nicht mehr trivial ist.

@@ -649,7 +649,9 @@ export const TEMPLATES: readonly TemplateDef[] = [
       name: 'Stricknadel-Organizer',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      base: base(240, 330, 36, 16),
+      // M04 reserviert seit der Trägerkorrektur 40 statt 26 mm; die Vorlage
+      // erhält die nötige Höhe, damit alle drei Zeilen ohne Überlappung passen.
+      base: base(240, 344, 36, 16),
       rows: rows('Nadelkanäle', 'Häkelnadeln', 'Werkzeug'),
       modules: [
         mk('M06', 'r1', { nadellaenge: 200, nadelstaerke: 4, paare: 1, zugabe: 14, verstaerkung: true }),

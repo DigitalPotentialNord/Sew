@@ -540,6 +540,18 @@ export function computeExteriorPlacement(
   };
 }
 
+/**
+ * Die Parametrik rechnet in lokalen Modulachsen (Kapazität/Fit), die Anzeige
+ * soll dagegen das platzierte Außenmaß beschreiben. Bei 90°/270° werden nur
+ * die beiden Außenmaße getauscht; Kapazitäts- und Regelwerte bleiben in ihrer
+ * jeweiligen fachlichen Achse.
+ */
+function orientParametricOuter(pe: ParametricEvaluation, rotation: number): ParametricEvaluation {
+  return rotation % 180 === 90
+    ? { ...pe, outerWidthMm: pe.outerHeightMm, outerHeightMm: pe.outerWidthMm }
+    : pe;
+}
+
 // ─── Layout ──────────────────────────────────────────────────────────────────
 // Innen-Module werden je Innenfläche (`side`) platziert: linke Module auf [0, faceW],
 // rechte auf [rightOrigin, bookW]. Außen-Module (`def.exterior`) werden an den
@@ -626,7 +638,10 @@ function layout(
       locked: inst.locked,
       prims: def.draw(inst.params, drawW, drawH),
       summary: def.summary(inst.params),
-      parametric: evaluateModuleParametrics(inst.typeId, inst.params, ctx0),
+      parametric: orientParametricOuter(
+        evaluateModuleParametrics(inst.typeId, inst.params, checkCtx),
+        inst.rotation,
+      ),
     });
 
     findings.push(...def.validate(inst.params, checkCtx, inst.id).map((f) => orientFinding(f, swap, d)));
@@ -820,7 +835,10 @@ function layout(
         locked: inst.locked,
         prims: def.draw(inst.params, drawW, drawH),
         summary: def.summary(inst.params),
-        parametric: evaluateModuleParametrics(inst.typeId, inst.params, ctx0),
+        parametric: orientParametricOuter(
+          evaluateModuleParametrics(inst.typeId, inst.params, extCtx),
+          effRot,
+        ),
       });
 
       findings.push(...def.validate(inst.params, extCtx, inst.id).map((f) => orientFinding(f, swap, d)));
@@ -1873,8 +1891,30 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
   }));
 }
 
+/**
+ * Kanonische Modulparameter für die gesamte Konstruktion.
+ *
+ * Gespeicherte oder importierte Projekte dürfen partielle Parametersätze
+ * enthalten. Alle geometrieerzeugenden Stufen (Layout, Zuschnitt, Material,
+ * Operationen, Regeln und Parametrik) sehen deshalb denselben mit den
+ * Modul-Defaults aufgefüllten Stand. Ohne diese eine Normalisierung würden
+ * leere/importierte und vollständig ausgefüllte Instanzen trotz identischer
+ * Absicht unterschiedliche Geometrie erzeugen (#89/M-08). Der Projekt-Hash
+ * bleibt davon bewusst ausgenommen (siehe unten).
+ */
+function normalizeProjectModuleParams(input: Project): Project {
+  return {
+    ...input,
+    modules: input.modules.map((m) => ({
+      ...m,
+      params: { ...moduleDef(m.typeId).defaults, ...m.params },
+    })),
+  };
+}
+
 // ─── Hauptfunktion ───────────────────────────────────────────────────────────
-export function construct(p: Project): Construction {
+export function construct(input: Project): Construction {
+  const p = normalizeProjectModuleParams(input);
   const normBase = normalizeBase(p.base);
   const d = designView(normBase);
   const anchors = anchorsFor(normBase);
@@ -1947,6 +1987,26 @@ export function construct(p: Project): Construction {
       JSON.stringify(a.values).localeCompare(JSON.stringify(b.values)),
   );
 
+  // Kapazität und Konstruktion sind zwei Sichten auf denselben physikalischen
+  // Zustand. Eine blockierende Modulregel darf niemals neben `fits: true`
+  // bestehen (#89). Die fachlichen Parametrikformeln werden dadurch nicht
+  // ersetzt, sondern um die tatsächliche Validierungssicht ergänzt.
+  const errorModuleIds = new Set(
+    sorted.flatMap((f) =>
+      f.severity === 'error' && f.subject.kind === 'module' ? [f.subject.id] : [],
+    ),
+  );
+  const modulesWithConsistentFits = modules.map((m) => {
+    if (!m.parametric || !m.parametric.capacity.fits || !errorModuleIds.has(m.instanceId)) return m;
+    return {
+      ...m,
+      parametric: {
+        ...m.parametric,
+        capacity: { ...m.parametric.capacity, fits: false },
+      },
+    };
+  });
+
   const flap = rect(0, 0, d.faceW, d.faceH);
   const book = rect(0, 0, d.bookW, d.bookH);
   const fabricAreaM2 = pieces
@@ -1976,7 +2036,7 @@ export function construct(p: Project): Construction {
       hasLining: normBase.hasLining,
     },
     settings: p.settings,
-    modules: modules.map((m) => {
+    modules: modulesWithConsistentFits.map((m) => {
       if (m.exterior) {
         return {
           id: m.instanceId,
@@ -2029,20 +2089,24 @@ export function construct(p: Project): Construction {
   // fließen genau dann ein, wenn sie gesetzt sind — bestehende Book-Projekte ohne
   // Zusatzoptionen behalten exakt ihren kanonischen Hash-Aufbau.
   const rowIndex = new Map(p.rows.map((r, i) => [r.id, i]));
+  // Der Hash bleibt ein Fingerabdruck der gelieferten Absicht (inklusive
+  // explizit gespeicherter Teilparameter), nicht der intern aufgefüllten
+  // Defaults. Dadurch bleiben bestehende Projektdateien hashstabil.
+  const source = input;
   const canonicalBase: ProjectBase = {
-    form: p.base.form,
-    widthMm: p.base.widthMm,
-    heightMm: p.base.heightMm,
-    spineWidthMm: p.base.spineWidthMm,
-    cornerRadiusMm: p.base.cornerRadiusMm,
-    hasLining: p.base.hasLining,
-    ...(p.base.depthMm !== undefined ? { depthMm: p.base.depthMm } : {}),
-    ...(p.base.options !== undefined
+    form: source.base.form,
+    widthMm: source.base.widthMm,
+    heightMm: source.base.heightMm,
+    spineWidthMm: source.base.spineWidthMm,
+    cornerRadiusMm: source.base.cornerRadiusMm,
+    hasLining: source.base.hasLining,
+    ...(source.base.depthMm !== undefined ? { depthMm: source.base.depthMm } : {}),
+    ...(source.base.options !== undefined
       ? {
           options: Object.fromEntries(
-            Object.keys(p.base.options)
+            Object.keys(source.base.options)
               .sort()
-              .map((k) => [k, p.base.options![k]!]),
+              .map((k) => [k, source.base.options![k]!]),
           ),
         }
       : {}),
@@ -2050,9 +2114,9 @@ export function construct(p: Project): Construction {
   const hashInput = JSON.stringify({
     practice: PRACTICE.version,
     base: canonicalBase,
-    rows: p.rows.map((r) => r.name),
-    modules: p.modules
-      .map((m, i) => ({ m, i, row: rowIndex.get(m.rowId) ?? p.rows.length }))
+    rows: source.rows.map((r) => r.name),
+    modules: source.modules
+      .map((m, i) => ({ m, i, row: rowIndex.get(m.rowId) ?? source.rows.length }))
       .sort((a, b) => a.row - b.row || a.i - b.i)
       .map(({ m, row }) => ({
         typeId: m.typeId,
@@ -2065,7 +2129,7 @@ export function construct(p: Project): Construction {
         ...(isFreePositioned(m) ? { xMm: m.xMm, yMm: m.yMm } : {}),
         ...(m.anchorId ? { anchorId: m.anchorId } : {}),
       })),
-    settings: p.settings,
+    settings: source.settings,
   });
 
   return {
@@ -2076,7 +2140,7 @@ export function construct(p: Project): Construction {
     flap,
     book,
     rows,
-    modules,
+    modules: modulesWithConsistentFits,
     pieces,
     materials,
     fabricPlan,

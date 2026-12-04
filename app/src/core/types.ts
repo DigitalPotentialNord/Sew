@@ -325,7 +325,10 @@ export interface ParametricCapacity {
   readonly requiredWidthMm: number;
   readonly requiredHeightMm: number;
   readonly openingWidthMm?: number;
+  /** Gerundeter Fachpitch für die Anzeige (nicht für Validierung). */
   readonly slotPitchMm?: number;
+  /** Exakter, ungerundeter Fachpitch für Engineering-Prüfungen. */
+  readonly slotPitchExactMm?: number;
   readonly volumeCm3?: number;
   readonly stretchPct?: number;
   readonly fits: boolean;

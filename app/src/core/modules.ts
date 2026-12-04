@@ -11,15 +11,27 @@ import {
   earringCapacity,
   earringMaxHeightMm,
   elasticMetrics,
-  handleFootprintMm,
   insertBulkMm,
-  needleChannelWidthMm,
   ringBandMetrics,
   snapSpecForCap,
   tieMinLengthMm,
-  tieredPocketHeightMm,
   zipOpeningWidthMm,
 } from './parametric';
+import {
+  handleFootprintMm,
+  moduleFootprintHeightMm,
+  moduleFootprintWidthMm,
+  needleChannelWidthMm,
+  tieredPocketHeightMm,
+} from './module-footprints';
+import {
+  contentDepthMm,
+  depthExpandedWidthMm,
+  dividedSectionLayout,
+  elasticCarrierGeometry,
+  pocketBaseFunctionalMinHeightMm,
+  pocketFunctionalMinHeightMm,
+} from './module-geometry';
 import { PRACTICE } from './practice';
 import { RING_SIZES } from './ringSizes';
 import type {
@@ -33,9 +45,13 @@ import type {
   Prim,
 } from './types';
 
+// Alle Modulparameter liegen auf dem Ganz-Millimeter-Raster der Konstruktions-
+// geometrie (Feld-Step 1). Auch importierte Dezimalwerte werden deshalb hier
+// einmal kanonisch gerundet; Validierung, Footprint, Zuschnitt und Parametrik
+// dürfen nicht wegen 90,4 vs. 90 mm unterschiedliche Wahrheiten liefern.
 const num = (p: Params, k: string, fallback = 0): number => {
   const v = p[k];
-  return typeof v === 'number' ? v : fallback;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : fallback;
 };
 const str = (p: Params, k: string, fallback = ''): string => {
   const v = p[k];
@@ -138,16 +154,14 @@ const M01: ModuleDef = {
     { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.inhalt-tiefe' },
   ],
   bulkMm: (p) => 5 + Math.round(num(p, 'inhaltTiefe', 0) * 0.4),
-  width: (p) => mm(num(p, 'breite', 70)),
-  height: (p) => mm(num(p, 'hoehe', 70)),
+  width: (p) => moduleFootprintWidthMm('M01', p),
+  height: (p) => moduleFootprintHeightMm('M01', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
-    const w = num(p, 'breite', 70);
     const h = num(p, 'hoehe', 70);
     const sb = num(p, 'saumbreite', 10);
-    const depth = Math.max(0, Math.round(num(p, 'inhaltTiefe', 0)));
     const einschlag = str(p, 'saum') === 'einschlag';
-    const cutNetW = w + depth;
+    const cutNetW = depthExpandedWidthMm(p, 'breite', 70);
     return [
       {
         ...base(nz, 'fach', 'piece.fach', cutNetW + 2 * nz, h + sb + 2 * nz, 'fabric', {
@@ -175,14 +189,15 @@ const M01: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 70);
+    const footprintW = depthExpandedWidthMm(p, 'breite', 70);
     const h = num(p, 'hoehe', 70);
-    if (w > ctx.channelFreeMm) {
+    if (footprintW > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M01-01',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        values: { breite: Math.round(footprintW), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (footprintW - ctx.channelFreeMm) },
         dismissible: false,
       });
     }
@@ -196,13 +211,35 @@ const M01: ModuleDef = {
         dismissible: true,
       });
     }
+    const functionalMinH = pocketFunctionalMinHeightMm(p);
+    const baseFunctionalMinH = pocketBaseFunctionalMinHeightMm(p);
     if (h > ctx.rowHeightMm) {
       out.push({
         ruleId: 'V-M01-03',
         severity: 'error',
         subject: { kind: 'module', id },
         values: { hoehe: Math.round(h), panel: Math.round(ctx.rowHeightMm) },
-        fix: heightFix(ctx, id, 'hoehe', h, 25),
+        fix: heightFix(ctx, id, 'hoehe', h, functionalMinH),
+        dismissible: false,
+      });
+    }
+    if (h < baseFunctionalMinH) {
+      // Erst den Modulparameter auf das nähbare Grundmaß setzen. Reicht der
+      // Zeilenraum dafür nicht, liefert die anschließend neu berechnete
+      // Höhenprüfung (V-M01-03/V-G-14) den nötigen Grundform-Fix. Der
+      // zusätzliche Einschlagbedarf bleibt ausschließlich bei V-M01-04.
+      const fix: Finding['fix'] = {
+        kind: 'setParam',
+        moduleId: id,
+        key: 'hoehe',
+        value: baseFunctionalMinH,
+      };
+      out.push({
+        ruleId: 'V-M01-05',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { hoehe: Math.round(h), min: baseFunctionalMinH },
+        fix,
         dismissible: false,
       });
     }
@@ -220,15 +257,28 @@ const M01: ModuleDef = {
   },
   draw: (p, w, h) => {
     const sb = num(p, 'saumbreite', 10);
+    const depth = contentDepthMm(p);
+    const frontW = Math.max(0, w - depth);
     const einschlag = str(p, 'saum') === 'einschlag';
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
+    // Die Tiefe ist als zwei Seitenfalten konstruiert: Der flache Zuschnitt ist
+    // breiter als die fertige Front, die Faltlinien begrenzen die Frontbreite.
+    if (depth > 0 && frontW > 0) {
+      const pleat = depth / 2;
+      prims.push({ t: 'line', x1: pleat, y1: 0, x2: pleat, y2: h, style: 'fold' });
+      prims.push({ t: 'line', x1: w - pleat, y1: 0, x2: w - pleat, y2: h, style: 'fold' });
+    }
     prims.push({ t: 'line', x1: 0, y1: sb, x2: w, y2: sb, style: einschlag ? 'fold' : 'seam' });
     if (einschlag) prims.push({ t: 'line', x1: 0, y1: sb / 2, x2: w, y2: sb / 2, style: 'guide' });
     prims.push({ t: 'line', x1: 3, y1: 3, x2: w - 3, y2: 3, style: 'seam' });
-    prims.push({ t: 'text', x: w / 2, y: h - 4, text: `${Math.round(w)}`, anchor: 'middle' });
+    prims.push({ t: 'text', x: w / 2, y: h - 4, text: `${Math.round(frontW)}`, anchor: 'middle' });
     return prims;
   },
-  summary: (p) => `${Math.round(num(p, 'breite'))} × ${Math.round(num(p, 'hoehe'))} mm`,
+  summary: (p) => {
+    const depth = contentDepthMm(p);
+    const base = `${Math.round(num(p, 'breite'))} × ${Math.round(num(p, 'hoehe'))} mm`;
+    return depth > 0 ? `${base} + ${depth} mm Tiefe` : base;
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -251,13 +301,13 @@ const M02: ModuleDef = {
     { key: 'steg', labelKey: 'f.steg', kind: 'length', role: 'bounded', min: 0, max: 20, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 5,
-  width: (p) => mm(num(p, 'breite', 120)),
-  height: (p) => mm(num(p, 'hoehe', 80)),
+  width: (p) => moduleFootprintWidthMm('M02', p),
+  height: (p) => moduleFootprintHeightMm('M02', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 120);
     const h = num(p, 'hoehe', 80);
-    const sections = Math.max(1, num(p, 'sections', 3));
+    const sections = Math.max(2, Math.round(num(p, 'sections', 3)));
     return [
       {
         ...base(nz, 'fach-geteilt', 'piece.fach-geteilt', w + 2 * nz, h + 10 + 2 * nz, 'fabric', {
@@ -288,16 +338,41 @@ const M02: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 120);
-    const sections = Math.max(1, num(p, 'sections', 3));
+    const rawSections = Math.round(num(p, 'sections', 3));
+    const sections = Math.max(2, rawSections);
     const steg = num(p, 'steg', 0);
-    const teil = (w - (sections - 1) * steg) / sections;
-    if (teil < PRACTICE.minSectionMm) {
+    const layout = dividedSectionLayout({
+      widthMm: w,
+      sections,
+      gapMm: steg,
+      minPitchMm: PRACTICE.minSectionMm,
+      minSections: 2,
+      maxSections: 12,
+    });
+    if (rawSections < 2) {
+      out.push({
+        ruleId: 'V-M02-05',
+        severity: 'error',
+        subject: { kind: 'module', id },
+        values: { sections: rawSections, min: 2 },
+        fix: { kind: 'setParam', moduleId: id, key: 'sections', value: 2 },
+        dismissible: false,
+      });
+    } else if (!layout.fitsWidth) {
+      // Entweder Fächerzahl reduzieren oder — wenn bereits das Minimum von
+      // zwei Fächern unterschritten würde — die Breite auf das exakte
+      // Mindestmaß vergrößern. Beide Fixes werden gegen die ungerundete
+      // Pitch-Ableitung berechnet und sind dadurch nachvalidierbar.
+      const canReduce = layout.maxSectionsAtWidth >= 2;
+      const fix: Finding['fix'] = canReduce
+        ? { kind: 'setParam', moduleId: id, key: 'sections', value: Math.max(2, Math.min(sections - 1, layout.maxSectionsAtWidth)) }
+        : { kind: 'setParam', moduleId: id, key: 'breite', value: Math.ceil(layout.requiredWidthMm) };
       out.push({
         ruleId: 'V-M02-01',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { teil: Math.round(teil), min: PRACTICE.minSectionMm, sections },
-        fix: { kind: 'setParam', moduleId: id, key: 'sections', value: Math.max(2, sections - 1) },
+        values: { teil: layout.pitchExactMm, min: PRACTICE.minSectionMm, sections },
+        fix,
         dismissible: false,
       });
     }
@@ -325,7 +400,7 @@ const M02: ModuleDef = {
     return out;
   },
   draw: (p, w, h) => {
-    const sections = Math.max(1, num(p, 'sections', 3));
+    const sections = Math.max(2, Math.round(num(p, 'sections', 3)));
     const steg = num(p, 'steg', 0);
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
     const step = (w - (sections - 1) * steg) / sections;
@@ -381,22 +456,22 @@ const M03: ModuleDef = {
     { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 30, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand', helpKey: 'help.inhalt-tiefe' },
   ],
   bulkMm: (p) => 9 + Math.round(num(p, 'inhaltTiefe', 0) * 0.45) + (str(p, 'bauart', 'eingesetzt') === 'aufgesetzt' ? 2 : 0),
-  width: (p) => mm(num(p, 'breite', 160)),
-  height: (p) => mm(num(p, 'hoehe', 90)),
+  width: (p) => moduleFootprintWidthMm('M03', p),
+  height: (p) => moduleFootprintHeightMm('M03', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 160);
     const h = num(p, 'hoehe', 90);
-    const depth = Math.max(0, Math.round(num(p, 'inhaltTiefe', 0)));
+    const cutNetW = depthExpandedWidthMm(p, 'breite', 160);
     const zipMm = Math.round(w + 20);
     const aufgesetzt = str(p, 'bauart', 'eingesetzt') === 'aufgesetzt';
     const out: PieceSpec[] = [
-      base(nz, 'rv-beutel', 'piece.rv-beutel', w + depth + 2 * nz, h + 2 * nz, 'fabric', {
-        netW: mm(w + depth),
+      base(nz, 'rv-beutel', 'piece.rv-beutel', cutNetW + 2 * nz, h + 2 * nz, 'fabric', {
+        netW: cutNetW,
         noteKey: aufgesetzt ? 'note.rv-aufgesetzt' : 'note.rv-beutel',
       }),
-      base(nz, 'rv-futter', 'piece.rv-futter', w + depth + 2 * nz, h + 2 * nz, 'lining', {
-        netW: mm(w + depth),
+      base(nz, 'rv-futter', 'piece.rv-futter', cutNetW + 2 * nz, h + 2 * nz, 'lining', {
+        netW: cutNetW,
         noteKey: 'note.rv-futter',
       }),
       lengthPiece('rv-band', 'piece.rv-band', zipMm, 'zipper', 'exact', 'note.rv-laenge'),
@@ -433,6 +508,7 @@ const M03: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 160);
+    const footprintW = depthExpandedWidthMm(p, 'breite', 160);
     if (w < PRACTICE.minZipMm) {
       out.push({
         ruleId: 'V-M03-01',
@@ -453,13 +529,13 @@ const M03: ModuleDef = {
         dismissible: true,
       });
     }
-    if (w > ctx.channelFreeMm) {
+    if (footprintW > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M03-02',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        values: { breite: Math.round(footprintW), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (footprintW - ctx.channelFreeMm) },
         dismissible: false,
       });
     }
@@ -486,8 +562,14 @@ const M03: ModuleDef = {
     }
     return out;
   },
-  draw: (_p, w, h) => {
+  draw: (p, w, h) => {
+    const depth = contentDepthMm(p);
     const prims: Prim[] = [{ t: 'rect', x: 0, y: 0, w, h, style: 'pocket' }];
+    if (depth > 0) {
+      const pleat = depth / 2;
+      prims.push({ t: 'line', x1: pleat, y1: 0, x2: pleat, y2: h, style: 'fold' });
+      prims.push({ t: 'line', x1: w - pleat, y1: 0, x2: w - pleat, y2: h, style: 'fold' });
+    }
     prims.push({ t: 'line', x1: 4, y1: 6, x2: w - 4, y2: 6, style: 'zip' });
     for (let x = 8; x < w - 6; x += 6) {
       prims.push({ t: 'line', x1: x, y1: 3, x2: x, y2: 9, style: 'mark' });
@@ -521,15 +603,15 @@ const M04: ModuleDef = {
     { key: 'zug', labelKey: 'f.zug', kind: 'length', role: 'bounded', min: 0, max: 14, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.zug' },
   ],
   bulkMm: (p) => Math.min(18, Math.max(4, Math.round(num(p, 'gegenstandDicke', 10) * 0.75 + 2))),
-  width: (p) => mm(num(p, 'breite', 140)),
-  height: (p) => elasticMetrics(p).carrierHeightMm,
+  width: (p) => moduleFootprintWidthMm('M04', p),
+  height: (p) => moduleFootprintHeightMm('M04', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 140);
     const loops = Math.max(1, num(p, 'loops', 6));
     const gl = loopLength(p);
     const bandLen = Math.round(loops * gl + 2 * nz + 2 * PRACTICE.elasticTailMm);
-    const carrierNetH = Math.max(40, Math.round(num(p, 'bandbreite', 12) + 28));
+    const carrierNetH = elasticCarrierGeometry(p).netHeightMm;
     return [
       {
         ...base(nz, 'elastik-traeger', 'piece.elastik-traeger', w + 2 * nz, carrierNetH + 2 * nz, 'fabric'),
@@ -565,17 +647,15 @@ const M04: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 140);
-    const loops = Math.max(1, num(p, 'loops', 6));
-    const gb = num(p, 'gegenstandBreite', 12);
-    const gap = 8;
-    const needed = loops * (gb + gap) - gap;
-    if (needed > w - 2 * PRACTICE.channelEdgeSeamMm) {
+    const loops = Math.max(1, Math.round(num(p, 'loops', 6)));
+    const em = elasticMetrics(p);
+    if (em.requiredWidthMm > em.usableW) {
       out.push({
         ruleId: 'V-M04-01',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { benoetigt: Math.round(needed), breite: Math.round(w), loops },
-        fix: { kind: 'setParam', moduleId: id, key: 'loops', value: Math.max(1, Math.floor((w - 2 * PRACTICE.channelEdgeSeamMm + gap) / (gb + gap))) },
+        values: { benoetigt: Math.round(em.requiredWidthMm), breite: Math.round(w), loops },
+        fix: { kind: 'setParam', moduleId: id, key: 'loops', value: Math.max(1, em.maxLoops) },
         dismissible: false,
       });
     }
@@ -599,7 +679,6 @@ const M04: ModuleDef = {
         dismissible: true,
       });
     }
-    const em = elasticMetrics(p);
     const h = em.carrierHeightMm;
     if (h > ctx.rowHeightMm) {
       out.push({
@@ -614,7 +693,7 @@ const M04: ModuleDef = {
     const objW = num(p, 'gegenstandBreite', 12);
     const objD = num(p, 'gegenstandDicke', 10);
     const grip = num(p, 'zug', PRACTICE.elasticGripMm);
-    const rawLoop = objW + 2 * objD - grip;
+    const rawLoop = em.effectiveLoopMm;
     if (rawLoop < 6) {
       const fix: Finding['fix'] =
         objW + 2 * objD >= 8
@@ -682,8 +761,8 @@ const M05: ModuleDef = {
     { key: 'bandbreite', labelKey: 'f.bandbreite', kind: 'length', role: 'material', min: 8, max: 50, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => Math.min(16, Math.max(5, Math.round(num(p, 'umfang', 70) / 8))),
-  width: (p) => mm(num(p, 'anzahl', 1) * (num(p, 'bandbreite', 20) + 16) + 16),
-  height: (p) => mm(Math.max(46, Math.round(num(p, 'umfang', 70) * 0.4))),
+  width: (p) => moduleFootprintWidthMm('M05', p),
+  height: (p) => moduleFootprintHeightMm('M05', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const anzahl = Math.max(1, num(p, 'anzahl', 1));
@@ -812,8 +891,8 @@ const M06: ModuleDef = {
     { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
     { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'dependent', derived: true, unitKey: 'u.mm', groupKey: 'g.berechnet' },
   ],
-  width: (p) => mm(channelWidth(p)),
-  height: (p) => mm(channelHeight(p)),
+  width: (p) => moduleFootprintWidthMm('M06', p),
+  height: (p) => moduleFootprintHeightMm('M06', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = channelWidth(p);
@@ -954,13 +1033,13 @@ const M07: ModuleDef = {
     { key: 'ueberlappung', labelKey: 'f.ueberlappung', kind: 'length', min: 20, max: 120, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 3,
-  width: (p) => mm(num(p, 'bandbreite', 25) + 10),
-  height: (p) => mm(Math.min(90, num(p, 'laenge', 220) / 2)),
+  width: (p) => moduleFootprintWidthMm('M07', p),
+  height: (p) => moduleFootprintHeightMm('M07', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const bw = num(p, 'bandbreite', 25);
     const laenge = num(p, 'laenge', 220);
-    const anzahl = Math.max(1, num(p, 'anzahl', 1));
+    const anzahl = Math.max(1, num(p, 'anzahl', 2));
     return [
       {
         ...base(nz, 'lasche', 'piece.lasche', 2 * bw + 2 * nz, laenge + 2 * nz, 'fabric', {
@@ -973,7 +1052,7 @@ const M07: ModuleDef = {
     ];
   },
   extraMaterials: (p) => {
-    const anzahl = Math.max(1, num(p, 'anzahl', 1));
+    const anzahl = Math.max(1, num(p, 'anzahl', 2));
     return [
       {
         kind: 'velcro',
@@ -989,7 +1068,7 @@ const M07: ModuleDef = {
     ];
   },
   operations: (p, _ctx, id) => [
-    { kind: 'press', moduleId: id, dependsOn: [], titleKey: Math.round(num(p, 'anzahl', 1)) === 1 ? 'op.make-strap-one' : 'op.make-strap', values: { anzahl: Math.round(num(p, 'anzahl', 1)) } },
+    { kind: 'press', moduleId: id, dependsOn: [], titleKey: Math.round(num(p, 'anzahl', 2)) === 1 ? 'op.make-strap-one' : 'op.make-strap', values: { anzahl: Math.round(num(p, 'anzahl', 2)) } },
     { kind: 'insert-strap', moduleId: id, dependsOn: [], titleKey: 'op.attach-strap', values: { ueberlappung: Math.round(num(p, 'ueberlappung', 40)) } },
   ],
   validate: (p, ctx, id) => {
@@ -1059,7 +1138,7 @@ const M07: ModuleDef = {
     prims.push({ t: 'text', x: w / 2, y: h / 2 - 4, text: `${Math.round(num(p, 'laenge'))}`, anchor: 'middle' });
     return prims;
   },
-  summary: (p) => `${num(p, 'anzahl', 1)} × ${Math.round(num(p, 'laenge'))} mm Band`,
+  summary: (p) => `${num(p, 'anzahl', 2)} × ${Math.round(num(p, 'laenge'))} mm Band`,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1082,11 +1161,11 @@ const M08: ModuleDef = {
     { key: 'laschenBreite', labelKey: 'f.laschen-breite', kind: 'length', min: 12, max: 60, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 4,
-  width: (p) => mm(num(p, 'laschenBreite', 22) + 10),
-  height: (p) => mm(num(p, 'laschenLaenge', 90)),
+  width: (p) => moduleFootprintWidthMm('M08', p),
+  height: (p) => moduleFootprintHeightMm('M08', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
-    const lw = num(p, 'laschenBreite', 22);
+    const lw = num(p, 'laschenBreite', 26);
     const ll = num(p, 'laschenLaenge', 90);
     return [
       {
@@ -1118,7 +1197,7 @@ const M08: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const d = num(p, 'knopfDurchmesser', 18);
-    const lw = num(p, 'laschenBreite', 22);
+    const lw = num(p, 'laschenBreite', 26);
     const ll = num(p, 'laschenLaenge', 90);
     const w = M08.width(p, ctx);
     const h = M08.height(p, ctx);
@@ -1433,8 +1512,8 @@ const M10: ModuleDef = {
     { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 22, max: 68, step: 1, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.ohrring-hoehe' },
   ],
   bulkMm: (p) => (str(p, 'befestigung', 'druckknopf') === 'druckknopf' ? 8 : 6),
-  width: (p) => mm(num(p, 'breite', 120)),
-  height: (p) => mm(num(p, 'hoehe', 42)),
+  width: (p) => moduleFootprintWidthMm('M10', p),
+  height: (p) => moduleFootprintHeightMm('M10', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 120);
@@ -1580,8 +1659,8 @@ const M11: ModuleDef = {
     { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'bounded', min: 60, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
   ],
   bulkMm: (p) => (str(p, 'halterArt', 'haken') === 'schlaufen' ? 6 : 8),
-  width: (p) => mm(num(p, 'breite', 130)),
-  height: (p) => mm(num(p, 'hoehe', 120)),
+  width: (p) => moduleFootprintWidthMm('M11', p),
+  height: (p) => moduleFootprintHeightMm('M11', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 130);
@@ -1711,8 +1790,8 @@ const M12: ModuleDef = {
     { key: 'schraeg', labelKey: 'f.schraege', kind: 'bool', groupKey: 'g.konstruktion', helpKey: 'help.schraege' },
   ],
   bulkMm: () => 10,
-  width: (p) => mm(num(p, 'breite', 90)),
-  height: (p) => mm(num(p, 'hoehe', 120)),
+  width: (p) => moduleFootprintWidthMm('M12', p),
+  height: (p) => moduleFootprintHeightMm('M12', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 90);
@@ -1743,14 +1822,26 @@ const M12: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 90);
-    const sections = Math.max(1, num(p, 'sections', 2));
-    if (w / sections < PRACTICE.minSectionMm) {
+    const sections = Math.max(1, Math.round(num(p, 'sections', 2)));
+    const layout = dividedSectionLayout({
+      widthMm: w,
+      sections,
+      gapMm: 0,
+      minPitchMm: PRACTICE.minSectionMm,
+      minSections: 1,
+      maxSections: 6,
+    });
+    if (!layout.fitsWidth) {
+      const canReduce = layout.maxSectionsAtWidth >= 1;
+      const fix: Finding['fix'] = canReduce
+        ? { kind: 'setParam', moduleId: id, key: 'sections', value: Math.max(1, Math.min(sections - 1, layout.maxSectionsAtWidth)) }
+        : { kind: 'setParam', moduleId: id, key: 'breite', value: Math.ceil(layout.requiredWidthMm) };
       out.push({
         ruleId: 'V-M12-01',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { teil: Math.round(w / sections), min: PRACTICE.minSectionMm },
-        fix: { kind: 'setParam', moduleId: id, key: 'sections', value: Math.max(1, Math.floor(w / PRACTICE.minSectionMm)) },
+        values: { teil: layout.pitchExactMm, min: PRACTICE.minSectionMm },
+        fix,
         dismissible: false,
       });
     }
@@ -1824,8 +1915,8 @@ const M13: ModuleDef = {
     { key: 'knopf', labelKey: 'f.mit-knopf', kind: 'bool', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 4,
-  width: (p) => mm(num(p, 'breite', 160)),
-  height: (p) => mm(num(p, 'hoehe', 90)),
+  width: (p) => moduleFootprintWidthMm('M13', p),
+  height: (p) => moduleFootprintHeightMm('M13', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 160);
@@ -1916,8 +2007,8 @@ const M14: ModuleDef = {
     { key: 'mitZug', labelKey: 'f.mit-zug', kind: 'bool', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => (bool(p, 'mitZug', true) ? 12 : 8),
-  width: (p) => mm(num(p, 'breite', 110)),
-  height: (p) => mm(num(p, 'hoehe', 90)),
+  width: (p) => moduleFootprintWidthMm('M14', p),
+  height: (p) => moduleFootprintHeightMm('M14', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 110);
@@ -1994,8 +2085,8 @@ const M15: ModuleDef = {
     { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', min: 25, max: 100, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
   ],
   bulkMm: () => 10,
-  width: (p) => mm(num(p, 'breite', 60)),
-  height: (p) => mm(num(p, 'hoehe', 40)),
+  width: (p) => moduleFootprintWidthMm('M15', p),
+  height: (p) => moduleFootprintHeightMm('M15', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     return [base(nz, 'massband-fach', 'piece.massband-fach', num(p, 'breite', 60) + 2 * nz, num(p, 'hoehe', 40) + 2 * nz, 'fabric', { noteKey: 'note.massband' })];
@@ -2061,8 +2152,8 @@ const M16: ModuleDef = {
     { key: 'breite', labelKey: 'f.breite', kind: 'length', min: 25, max: 110, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
   ],
   bulkMm: () => 9,
-  width: (p) => mm(num(p, 'breite', 60)),
-  height: (p) => mm(num(p, 'laenge', 180)),
+  width: (p) => moduleFootprintWidthMm('M16', p),
+  height: (p) => moduleFootprintHeightMm('M16', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     return [
@@ -2157,21 +2248,22 @@ const M17: ModuleDef = {
     { key: 'inhaltTiefe', labelKey: 'f.inhalt-tiefe', kind: 'length', role: 'material', min: 0, max: 25, step: 1, unitKey: 'u.mm', groupKey: 'g.gegenstand' },
   ],
   bulkMm: (p) => 8 + Math.round(num(p, 'inhaltTiefe', 8) * 0.4),
-  width: (p) => mm(num(p, 'breite', 150)),
-  height: (p) => mm(num(p, 'hoehe', 100)),
+  width: (p) => moduleFootprintWidthMm('M17', p),
+  height: (p) => moduleFootprintHeightMm('M17', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 150);
     const h = num(p, 'hoehe', 100);
     const blende = num(p, 'blendenHoehe', 18);
+    const cutNetW = depthExpandedWidthMm(p, 'breite', 150, 'inhaltTiefe', 8);
     const winNetH = Math.max(20, Math.round(h - 2 * blende));
     const zipMm = Math.round(w + 20);
     return [
-      base(nz, 'sicht-fenster', 'piece.sicht-fenster', w + 2 * nz, winNetH + 2 * nz, 'vinyl', {
+      base(nz, 'sicht-fenster', 'piece.sicht-fenster', cutNetW + 2 * nz, winNetH + 2 * nz, 'vinyl', {
         grain: 'none',
         noteKey: str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'note.sicht-netz' : 'note.sicht-vinyl',
       }),
-      base(nz, 'sicht-blende', 'piece.sicht-blende', w + 2 * nz, 2 * blende + 2 * nz, 'fabric', {
+      base(nz, 'sicht-blende', 'piece.sicht-blende', cutNetW + 2 * nz, 2 * blende + 2 * nz, 'fabric', {
         count: 2,
         grain: 'crosswise',
         noteKey: 'note.sicht-blende',
@@ -2207,6 +2299,7 @@ const M17: ModuleDef = {
   validate: (p, ctx, id) => {
     const out: Finding[] = [];
     const w = num(p, 'breite', 150);
+    const footprintW = depthExpandedWidthMm(p, 'breite', 150, 'inhaltTiefe', 8);
     const h = num(p, 'hoehe', 100);
     const blende = num(p, 'blendenHoehe', 18);
     if (w < PRACTICE.minZipMm) {
@@ -2228,13 +2321,13 @@ const M17: ModuleDef = {
         dismissible: true,
       });
     }
-    if (w > ctx.channelFreeMm) {
+    if (footprintW > ctx.channelFreeMm) {
       out.push({
         ruleId: 'V-M17-02',
         severity: 'error',
         subject: { kind: 'module', id },
-        values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (w - ctx.channelFreeMm) },
+        values: { breite: Math.round(footprintW), frei: Math.round(ctx.channelFreeMm) },
+        fix: { kind: 'widenBase', toMm: ctx.panelWidthMm + (footprintW - ctx.channelFreeMm) },
         dismissible: false,
       });
     }
@@ -2267,13 +2360,36 @@ const M17: ModuleDef = {
   },
   draw: (p, w, h) => {
     const blende = Math.min(h * 0.3, num(p, 'blendenHoehe', 18));
+    const depth = contentDepthMm(p, 'inhaltTiefe', 8);
+    const fold = depth / 2;
+    const frontW = Math.max(0, w - depth);
     const prims: Prim[] = [
       { t: 'rect', x: 0, y: 0, w, h, style: 'pocket' },
-      { t: 'rect', x: 3, y: blende, w: w - 6, h: Math.max(8, h - 2 * blende), style: 'hatch' },
-      { t: 'line', x1: 4, y1: Math.max(5, blende * 0.5), x2: w - 4, y2: Math.max(5, blende * 0.5), style: 'zip' },
+      {
+        t: 'rect',
+        x: fold + 3,
+        y: blende,
+        w: Math.max(0, frontW - 6),
+        h: Math.max(8, h - 2 * blende),
+        style: 'hatch',
+      },
+      {
+        t: 'line',
+        x1: fold + 4,
+        y1: Math.max(5, blende * 0.5),
+        x2: Math.max(fold + 4, w - fold - 4),
+        y2: Math.max(5, blende * 0.5),
+        style: 'zip',
+      },
       { t: 'line', x1: 0, y1: blende, x2: w, y2: blende, style: 'seam' },
       { t: 'line', x1: 0, y1: h - blende, x2: w, y2: h - blende, style: 'seam' },
     ];
+    if (depth > 0) {
+      prims.push(
+        { t: 'line', x1: fold, y1: 0, x2: fold, y2: h, style: 'fold' },
+        { t: 'line', x1: w - fold, y1: 0, x2: w - fold, y2: h, style: 'fold' },
+      );
+    }
     return prims;
   },
   summary: (p) => `${str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'Netz' : 'Vinyl'}-RV ${Math.round(num(p, 'breite', 150))} mm`,
@@ -2300,8 +2416,8 @@ const M18: ModuleDef = {
     { key: 'stufenVersatz', labelKey: 'f.stufenversatz', kind: 'length', role: 'bounded', min: 15, max: 40, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => 3 + Math.round(clamp(num(p, 'stufen', 3), 2, 4) * 2.5),
-  width: (p) => mm(num(p, 'breite', 140)),
-  height: (p) => tieredPocketHeightMm(p),
+  width: (p) => moduleFootprintWidthMm('M18', p),
+  height: (p) => moduleFootprintHeightMm('M18', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 140);
@@ -2420,8 +2536,8 @@ const M19: ModuleDef = {
     { key: 'laenge', labelKey: 'f.bindelaenge', kind: 'length', role: 'dependent', min: 140, max: 650, step: 10, unitKey: 'u.mm', groupKey: 'g.masse', helpKey: 'help.bindelaenge' },
   ],
   bulkMm: () => 2,
-  width: () => mm(24),
-  height: (p) => mm(Math.max(24, num(p, 'bandbreite', 16) + 14)),
+  width: (p) => moduleFootprintWidthMm('M19', p),
+  height: (p) => moduleFootprintHeightMm('M19', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const bw = num(p, 'bandbreite', 16);
@@ -2547,8 +2663,8 @@ const M20: ModuleDef = {
     { key: 'verstaerkt', labelKey: 'f.verstaerkung', kind: 'bool', role: 'material', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 4,
-  width: (p) => handleFootprintMm(p).w,
-  height: (p) => handleFootprintMm(p).h,
+  width: (p) => moduleFootprintWidthMm('M20', p),
+  height: (p) => moduleFootprintHeightMm('M20', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const bw = num(p, 'bandbreite', 22);
@@ -2674,8 +2790,8 @@ const M21: ModuleDef = {
     { key: 'passformSpielMm', labelKey: 'f.passformspiel', kind: 'length', role: 'bounded', min: 4, max: 20, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion', helpKey: 'help.passformspiel' },
   ],
   bulkMm: (p) => insertBulkMm(str(p, 'kernStaerke', 'mittel')),
-  width: (p) => mm(num(p, 'breite', 150)),
-  height: (p) => mm(num(p, 'hoehe', 130)),
+  width: (p) => moduleFootprintWidthMm('M21', p),
+  height: (p) => moduleFootprintHeightMm('M21', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 150);
@@ -2834,8 +2950,8 @@ const M22: ModuleDef = {
     { key: 'laschenBreite', labelKey: 'f.laschen-breite', kind: 'length', role: 'bounded', min: 16, max: 55, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 3,
-  width: (p) => mm(num(p, 'laschenBreite', 26) + PRACTICE.closureAnchorSeamMm),
-  height: (p) => mm(num(p, 'laschenLaenge', 72)),
+  width: (p) => moduleFootprintWidthMm('M22', p),
+  height: (p) => moduleFootprintHeightMm('M22', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const lw = num(p, 'laschenBreite', 26);
@@ -2951,8 +3067,8 @@ const M23: ModuleDef = {
     { key: 'laschenBreite', labelKey: 'f.laschen-breite', kind: 'length', role: 'bounded', min: 22, max: 56, step: 1, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 4,
-  width: (p) => mm(num(p, 'laschenBreite', 30) + PRACTICE.closureAnchorSeamMm),
-  height: (p) => mm(num(p, 'laschenLaenge', 74)),
+  width: (p) => moduleFootprintWidthMm('M23', p),
+  height: (p) => moduleFootprintHeightMm('M23', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const lw = num(p, 'laschenBreite', 30);
@@ -3065,8 +3181,8 @@ const M24: ModuleDef = {
     { key: 'laschenLaenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'dependent', min: 45, max: 200, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 5,
-  width: (p) => mm(num(p, 'bandbreite', 20) + 12),
-  height: (p) => mm(num(p, 'laschenLaenge', 85)),
+  width: (p) => moduleFootprintWidthMm('M24', p),
+  height: (p) => moduleFootprintHeightMm('M24', p),
   pieces: (p) => {
     const bw = Math.round(num(p, 'bandbreite', 20));
     const ll = Math.round(num(p, 'laschenLaenge', 85));
@@ -3182,8 +3298,8 @@ const M25: ModuleDef = {
     { key: 'verstellweg', labelKey: 'f.verstellweg', kind: 'length', role: 'bounded', min: 15, max: 90, step: 5, unitKey: 'u.mm', groupKey: 'g.konstruktion' },
   ],
   bulkMm: () => 5,
-  width: (p) => mm(num(p, 'riemenBreite', 20) + 12),
-  height: (p) => mm(Math.min(95, Math.max(32, Math.round(num(p, 'riemenLaenge', 120) * 0.55)))),
+  width: (p) => moduleFootprintWidthMm('M25', p),
+  height: (p) => moduleFootprintHeightMm('M25', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const bw = num(p, 'riemenBreite', 20);
@@ -3273,8 +3389,8 @@ const M26: ModuleDef = {
     { key: 'laenge', labelKey: 'f.laschen-laenge', kind: 'length', role: 'bounded', min: 20, max: 65, step: 2, unitKey: 'u.mm', groupKey: 'g.masse' },
   ],
   bulkMm: () => 2,
-  width: (p) => mm(num(p, 'breite', 18) + 8),
-  height: (p) => mm(num(p, 'laenge', 32)),
+  width: (p) => moduleFootprintWidthMm('M26', p),
+  height: (p) => moduleFootprintHeightMm('M26', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const bw = num(p, 'breite', 18);
@@ -3359,8 +3475,8 @@ const M27: ModuleDef = {
     { key: 'gefuettert', labelKey: 'f.gefuettert', kind: 'bool', role: 'material', groupKey: 'g.konstruktion' },
   ],
   bulkMm: (p) => (str(p, 'verschlussArt', 'steck') === 'rv' ? 5 : 3),
-  width: (p) => mm(num(p, 'breite', 140)),
-  height: (p) => mm(num(p, 'hoehe', 90)),
+  width: (p) => moduleFootprintWidthMm('M27', p),
+  height: (p) => moduleFootprintHeightMm('M27', p),
   pieces: (p, ctx) => {
     const nz = ctx.seamAllowanceMm;
     const w = num(p, 'breite', 140);

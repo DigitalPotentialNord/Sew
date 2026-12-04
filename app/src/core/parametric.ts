@@ -8,9 +8,28 @@
  *
  * Kein React, kein DOM, keine Zeit, kein Zufall.
  */
-import { clamp, mm, type Mm } from './geometry';
+import { clamp, type Mm } from './geometry';
+import {
+  contentDepthMm,
+  depthExpandedWidthMm,
+  dividedSectionLayout,
+  ELASTIC_LOOP_CLEARANCE_MM,
+  elasticCarrierGeometry,
+  pocketBaseFunctionalMinHeightMm,
+  pocketFunctionalMinHeightMm,
+  pocketFunctionalMinWidthMm,
+} from './module-geometry';
+import {
+  handleFootprintMm,
+  moduleFootprintMm,
+  tieredPocketHeightMm,
+} from './module-footprints';
 import { PRACTICE } from './practice';
 import { DEFAULT_RING_SIZE, RING_SIZES, ringSizeByValue, type RingSize } from './ringSizes';
+
+// Öffentliche API beibehalten; die kanonischen Definitionen liegen in
+// `module-footprints.ts`, damit Layout und Parametrik nicht divergieren.
+export { handleFootprintMm, needleChannelWidthMm, tieredPocketHeightMm } from './module-footprints';
 import type {
   LayoutContext,
   ModuleFunctionClass,
@@ -23,7 +42,9 @@ import type {
   Params,
 } from './types';
 
-const num = (v: unknown, fb = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+// Kanonisches Ganz-Millimeter-Raster wie in modules.ts/module-footprints.ts.
+const num = (v: unknown, fb = 0): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : fb;
 const bool = (v: unknown, fb = false): boolean => (typeof v === 'boolean' ? v : fb);
 const str = (v: unknown, fb = ''): string => (typeof v === 'string' ? v : fb);
 
@@ -206,57 +227,59 @@ export function earringCapacity(breite: number, paare: number, lochAbstand: numb
 }
 
 export function elasticMetrics(p: Params): {
+  /** Fertige Trägerhöhe; identisch mit dem reservierten Layout-Footprint. */
   readonly carrierHeightMm: Mm;
+  /** Ungekürzte Schlaufenlänge vor dem Zug. */
   readonly loopRawMm: number;
+  /** Tatsächliche Schlaufenlänge nach Abzug des Zugs (V-M04-05). */
+  readonly effectiveLoopMm: number;
   readonly stretchPct: number;
   readonly usableW: number;
   readonly minPitchMm: number;
   readonly maxLoops: number;
   readonly requiredWidthMm: number;
+  /** Effektive Schlaufe muss nähbar bleiben (entspricht V-M04-05). */
+  readonly loopFits: boolean;
+  /** Dehnung bleibt innerhalb der dokumentierten Konstruktionsgrenze. */
+  readonly stretchFits: boolean;
 } {
   const w = num(p.breite, 140);
-  const loops = Math.max(1, Math.round(num(p.loops, 4)));
+  const loops = Math.max(1, Math.round(num(p.loops, 6)));
   const gw = num(p.gegenstandBreite, 12);
   const gd = num(p.gegenstandDicke, 10);
-  const bw = num(p.bandbreite, 12);
   const zug = num(p.zug, PRACTICE.elasticGripMm);
-  const carrierHeightMm = mm(Math.max(26, bw + 14));
+  const carrierHeightMm = elasticCarrierGeometry(p).netHeightMm;
   const loopRawMm = gw + 2 * gd;
+  const effectiveLoopMm = loopRawMm - zug;
   const stretchPct = Math.round((zug / Math.max(1, loopRawMm)) * 100);
   const usableW = Math.max(0, w - 2 * PRACTICE.channelEdgeSeamMm);
-  const minPitchMm = gw + PRACTICE.minElasticBarTackMm;
+  // Dieselbe 8-mm-Teilung wie V-M04-01 und die Zeichenlogik. Die frühere
+  // 4-mm-Bar-Tack-Konstante erzeugte eine zweite, zu optimistische Kapazität.
+  const minPitchMm = gw + ELASTIC_LOOP_CLEARANCE_MM;
   const maxLoops = usableW < gw ? 0 : 1 + Math.floor((usableW - gw) / Math.max(1, minPitchMm));
+  // Benötigte Spannweite ZWISCHEN den Randnähten. `usableW` ist bereits
+  // `breite − 2 × channelEdgeSeamMm`; die Randnähte werden nicht doppelt
+  // abgezogen. Damit gilt: requiredWidthMm <= usableW ⇔ loops <= maxLoops.
   const requiredWidthMm =
-    loops <= 1
-      ? gw + 2 * PRACTICE.channelEdgeSeamMm
-      : loops * gw + (loops - 1) * PRACTICE.minElasticBarTackMm + 2 * PRACTICE.channelEdgeSeamMm;
-  return { carrierHeightMm, loopRawMm, stretchPct, usableW, minPitchMm, maxLoops, requiredWidthMm };
-}
-
-export function needleChannelWidthMm(p: Params): Mm {
-  const staerke = num(p.nadelstaerke, 4);
-  const paare = Math.max(1, Math.round(num(p.paare, 1)));
-  const buendel = str(p.buendel, 'paar');
-  if (buendel === 'nadelspiel') {
-    const perSet = Math.ceil(staerke * 2.2 + 2 * PRACTICE.needleClearanceMm + 2);
-    return mm(Math.round(paare * perSet + 2 * PRACTICE.channelEdgeSeamMm));
-  }
-  if (buendel === 'einzel') {
-    const perSingle = Math.ceil(staerke * 1.15 + 2 * PRACTICE.needleClearanceMm);
-    return mm(Math.round(paare * perSingle + 2 * PRACTICE.channelEdgeSeamMm));
-  }
-  return mm(Math.round(paare * (staerke + 2 * PRACTICE.needleClearanceMm) + 2 * PRACTICE.channelEdgeSeamMm));
+    loops <= 1 ? gw : loops * gw + (loops - 1) * ELASTIC_LOOP_CLEARANCE_MM;
+  const loopFits = effectiveLoopMm >= 6;
+  const stretchFits = stretchPct <= PRACTICE.maxElasticStretchPct;
+  return {
+    carrierHeightMm,
+    loopRawMm,
+    effectiveLoopMm,
+    stretchPct,
+    usableW,
+    minPitchMm,
+    maxLoops,
+    requiredWidthMm,
+    loopFits,
+    stretchFits,
+  };
 }
 
 export function zipOpeningWidthMm(breite: number): number {
   return Math.max(0, Math.round(breite - 2 * PRACTICE.zipEndTabMm - PRACTICE.zipSliderParkingMm));
-}
-
-export function tieredPocketHeightMm(p: Params): Mm {
-  const stufen = Math.round(clamp(num(p.stufen, 3), 2, 4));
-  const frontH = num(p.vorderHoehe, 68);
-  const step = num(p.stufenVersatz, 24);
-  return mm(Math.round(frontH + (stufen - 1) * step));
 }
 
 export function tieMinLengthMm(bindeArt: string, ctx: LayoutContext): number {
@@ -264,17 +287,6 @@ export function tieMinLengthMm(bindeArt: string, ctx: LayoutContext): number {
     return Math.min(620, Math.round(ctx.panelWidthMm * 2 + (ctx.spineWidthMm ?? 20) + 140));
   }
   return 180;
-}
-
-export function handleFootprintMm(p: Params): { readonly w: Mm; readonly h: Mm; readonly cutLen: number; readonly gripSpan: number } {
-  const art = str(p.griffArt, 'tragegriff');
-  const bw = num(p.bandbreite, 22);
-  const arc = num(p.bogenLaenge, 175);
-  const gripSpan = Math.round(arc * 0.62);
-  const cutLen = Math.round(arc + 2 * PRACTICE.handleAnchorTabMm);
-  const w = art === 'tragegriff' ? mm(Math.round(clamp(arc * 0.6, 85, 160))) : mm(Math.max(28, bw + 12));
-  const h = mm(Math.max(26, bw + 12));
-  return { w, h, cutLen, gripSpan };
 }
 
 export function insertBulkMm(kernStaerke: string): number {
@@ -465,37 +477,58 @@ export function evaluateModuleParametrics(
 ): ParametricEvaluation {
   switch (typeId) {
     case 'M01': {
-      const w = num(p.breite, 90);
-      const h = num(p.hoehe, 90);
+      const w = num(p.breite, 70);
+      const h = num(p.hoehe, 70);
       const sb = num(p.saumbreite, 10);
-      const depth = num(p.inhaltTiefe, 0);
+      const depth = contentDepthMm(p);
+      const footprintW = depthExpandedWidthMm(p, 'breite', 70);
       const usableW = Math.max(0, w - 8);
       const usableH = Math.max(0, h - sb - 4);
       const volumeCm3 = Math.round((usableW * usableH * Math.max(6, depth || 8)) / 1000);
       const bulk = 5 + Math.round(depth * 0.4);
+      // V-M01-04 verlangt bei Einschlag mindestens zwei Saumbreiten Höhe.
+      // Die Kapazität bildet diese Grenze in `requiredHeightMm` ab und darf
+      // nicht gleichzeitig `fits=true` melden. Die rein funktionale
+      // Mindesthöhe (V-M01-05) ist ebenfalls eine harte Untergrenze.
+      const minHeight = pocketFunctionalMinHeightMm(p);
+      const baseMinHeight = pocketBaseFunctionalMinHeightMm(p);
+      const minWidth = pocketFunctionalMinWidthMm(p);
+      const widthFits = footprintW <= ctx.channelFreeMm;
+      const heightFits = h <= ctx.rowHeightMm;
+      const hemFits = str(p.saum, 'saum') !== 'einschlag' || sb <= h / 2;
+      const functionalHeightFits = h >= baseMinHeight;
+      // Die bisherige Nutzbreiten-Schwelle bleibt maßgeblich: Ein schmales,
+      // aber nähbares Fach ist eine Warnung (V-M01-02), kein Kapazitätsfehler.
+      const fits =
+        usableW >= 16 &&
+        usableH >= 14 &&
+        widthFits &&
+        heightFits &&
+        hemFits &&
+        functionalHeightFits;
       return {
         typeId,
         functionClass: 'pocket',
-        outerWidthMm: w,
+        outerWidthMm: footprintW,
         outerHeightMm: h,
         usableWidthMm: usableW,
         usableHeightMm: usableH,
         attachmentZoneXMm: 4,
         attachmentZoneYMm: Math.round((sb + 4) / 2),
-        minFunctionalWidthMm: 30,
-        maxFunctionalWidthMm: 260,
-        minFunctionalHeightMm: Math.max(30, sb + 16),
+        minFunctionalWidthMm: minWidth,
+        maxFunctionalWidthMm: 260 + depth,
+        minFunctionalHeightMm: minHeight,
         maxFunctionalHeightMm: 400,
         capacity: {
           current: 1,
           maxAtCurrentSize: 1,
           absoluteMax: 1,
           unitKey: 'cap.unit.fach',
-          requiredWidthMm: 30,
-          requiredHeightMm: Math.max(30, sb + 16),
+          requiredWidthMm: minWidth,
+          requiredHeightMm: minHeight,
           openingWidthMm: usableW,
           volumeCm3,
-          fits: usableW >= 16 && usableH >= 14,
+          fits,
         },
         material: {
           layerCount: str(p.saum, 'saum') === 'saum' ? 2 : 1,
@@ -515,24 +548,36 @@ export function evaluateModuleParametrics(
     }
 
     case 'M02': {
-      const w = num(p.breite, 140);
-      const h = num(p.hoehe, 100);
-      const n = Math.max(2, Math.round(num(p.sections, 3)));
-      const steg = num(p.steg, 4);
-      const pitch = Math.round((w - (n - 1) * steg) / n);
-      const maxN = Math.max(1, Math.floor((w + steg) / (PRACTICE.minSectionMm + steg)));
-      const reqW = n * PRACTICE.minSectionMm + (n - 1) * steg;
-      const fits = pitch >= PRACTICE.minSectionMm;
+      const w = num(p.breite, 120);
+      const h = num(p.hoehe, 80);
+      const rawSections = Math.round(num(p.sections, 3));
+      const n = Math.max(2, rawSections);
+      const steg = num(p.steg, 0);
+      const layout = dividedSectionLayout({
+        widthMm: w,
+        sections: n,
+        gapMm: steg,
+        minPitchMm: PRACTICE.minSectionMm,
+        minSections: 2,
+        maxSections: 12,
+      });
+      const maxN = layout.maxSectionsAtWidth;
+      const fits =
+        rawSections >= 2 &&
+        rawSections <= 12 &&
+        layout.fitsWidth &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'pocket',
         outerWidthMm: w,
         outerHeightMm: h,
-        usableWidthMm: Math.max(0, w - (n - 1) * steg - 6),
+        usableWidthMm: layout.usableWidthMm,
         usableHeightMm: Math.max(0, h - 14),
         attachmentZoneXMm: 3,
         attachmentZoneYMm: 7,
-        minFunctionalWidthMm: reqW,
+        minFunctionalWidthMm: layout.requiredWidthMm,
         maxFunctionalWidthMm: 300,
         minFunctionalHeightMm: 35,
         maxFunctionalHeightMm: 400,
@@ -541,10 +586,11 @@ export function evaluateModuleParametrics(
           maxAtCurrentSize: Math.min(12, maxN),
           absoluteMax: 12,
           unitKey: 'cap.unit.faecher',
-          requiredWidthMm: reqW,
+          requiredWidthMm: layout.requiredWidthMm,
           requiredHeightMm: 35,
-          slotPitchMm: pitch,
-          openingWidthMm: Math.max(0, pitch - 2),
+          slotPitchMm: layout.pitchDisplayMm,
+          slotPitchExactMm: layout.pitchExactMm,
+          openingWidthMm: Math.max(0, layout.pitchExactMm - 2),
           fits,
         },
         material: {
@@ -560,33 +606,38 @@ export function evaluateModuleParametrics(
           hasHardHardware: false,
         },
         summaryKey: 'param.sum.sections',
-        summaryValues: { anzahl: n, fachB: pitch, max: Math.min(12, maxN) },
-        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: Math.min(12, maxN), reqW } } : {}),
+        summaryValues: { anzahl: n, fachB: layout.pitchDisplayMm, max: Math.min(12, maxN) },
+        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: Math.min(12, maxN), reqW: layout.requiredWidthMm } } : {}),
       };
     }
 
     case 'M03': {
-      const w = num(p.breite, 150);
-      const h = num(p.hoehe, 110);
+      const w = num(p.breite, 160);
+      const h = num(p.hoehe, 90);
       const bauart = str(p.bauart, 'eingesetzt');
-      const depth = num(p.inhaltTiefe, 0);
+      const depth = contentDepthMm(p);
+      const footprintW = depthExpandedWidthMm(p, 'breite', 160);
       const opening = zipOpeningWidthMm(w);
       const usableH = Math.max(0, h - 16);
       const volumeCm3 = Math.round((Math.max(0, w - 12) * usableH * Math.max(10, depth || 12)) / 1000);
       const minW = Math.max(PRACTICE.minZipMm, 2 * PRACTICE.zipEndTabMm + PRACTICE.zipSliderParkingMm + PRACTICE.minZipOpeningMm);
-      const fits = w >= PRACTICE.minZipMm && opening >= PRACTICE.minZipOpeningMm;
+      const widthFits = footprintW <= ctx.channelFreeMm;
+      const heightFits = h <= ctx.rowHeightMm;
+      const zipFits = w >= PRACTICE.minZipMm && opening >= PRACTICE.minZipOpeningMm;
+      const functionalWidthFits = footprintW >= minW + depth;
+      const fits = zipFits && widthFits && heightFits && functionalWidthFits;
       const bulk = 9 + Math.round(depth * 0.45) + (bauart === 'aufgesetzt' ? 2 : 0);
       return {
         typeId,
         functionClass: 'pocket',
-        outerWidthMm: w,
+        outerWidthMm: footprintW,
         outerHeightMm: h,
         usableWidthMm: opening,
         usableHeightMm: usableH,
         attachmentZoneXMm: PRACTICE.zipEndTabMm,
         attachmentZoneYMm: 8,
-        minFunctionalWidthMm: minW,
-        maxFunctionalWidthMm: 300,
+        minFunctionalWidthMm: minW + depth,
+        maxFunctionalWidthMm: 300 + depth,
         minFunctionalHeightMm: 40,
         maxFunctionalHeightMm: 300,
         capacity: {
@@ -594,7 +645,7 @@ export function evaluateModuleParametrics(
           maxAtCurrentSize: 1,
           absoluteMax: 1,
           unitKey: 'cap.unit.fach',
-          requiredWidthMm: minW,
+          requiredWidthMm: minW + depth,
           requiredHeightMm: 40,
           openingWidthMm: opening,
           volumeCm3,
@@ -614,15 +665,21 @@ export function evaluateModuleParametrics(
         },
         summaryKey: 'param.sum.zip',
         summaryValues: { oeffnung: opening, nutzH: usableH, vol: volumeCm3 },
-        ...(!fits ? { alternativeKey: 'param.alt.widenZip', alternativeValues: { minW } } : {}),
+        ...(!fits ? { alternativeKey: 'param.alt.widenZip', alternativeValues: { minW: minW + depth } } : {}),
       };
     }
 
     case 'M04': {
       const w = num(p.breite, 140);
-      const loops = Math.max(1, Math.round(num(p.loops, 4)));
+      const loops = Math.max(1, Math.round(num(p.loops, 6)));
       const em = elasticMetrics(p);
-      const fits = loops <= em.maxLoops && em.stretchPct <= PRACTICE.maxElasticStretchPct;
+      const fits =
+        loops <= em.maxLoops &&
+        em.requiredWidthMm <= em.usableW &&
+        em.loopFits &&
+        em.stretchFits &&
+        w <= ctx.channelFreeMm &&
+        em.carrierHeightMm <= ctx.rowHeightMm;
       const gd = num(p.gegenstandDicke, 10);
       const bw = num(p.bandbreite, 12);
       return {
@@ -634,7 +691,7 @@ export function evaluateModuleParametrics(
         usableHeightMm: bw,
         attachmentZoneXMm: PRACTICE.channelEdgeSeamMm,
         attachmentZoneYMm: Math.round((em.carrierHeightMm - bw) / 2),
-        minFunctionalWidthMm: em.requiredWidthMm,
+        minFunctionalWidthMm: em.requiredWidthMm + 2 * PRACTICE.channelEdgeSeamMm,
         maxFunctionalWidthMm: 300,
         minFunctionalHeightMm: em.carrierHeightMm,
         maxFunctionalHeightMm: em.carrierHeightMm,
@@ -665,7 +722,11 @@ export function evaluateModuleParametrics(
         summaryValues: { loops, max: Math.min(20, em.maxLoops), dehnung: em.stretchPct },
         ...(!fits
           ? {
-              alternativeKey: em.stretchPct > PRACTICE.maxElasticStretchPct ? 'param.alt.reduceStretch' : 'param.alt.reduceLoops',
+              alternativeKey: !em.stretchFits
+                ? 'param.alt.reduceStretch'
+                : !em.loopFits
+                  ? 'param.alt.reduceStretch'
+                  : 'param.alt.reduceLoops',
               alternativeValues: { max: Math.max(1, Math.min(20, em.maxLoops)), reqW: em.requiredWidthMm },
             }
           : {}),
@@ -673,12 +734,14 @@ export function evaluateModuleParametrics(
     }
 
     case 'M05': {
-      const anzahl = Math.max(1, Math.round(num(p.anzahl, 2)));
+      const anzahl = Math.max(1, Math.round(num(p.anzahl, 1)));
       const umfang = num(p.umfang, 70);
       const bw = num(p.bandbreite, 20);
-      const w = anzahl * (bw + 16) + 16;
-      const h = Math.max(46, Math.round(umfang * 0.4));
+      const footprint = moduleFootprintMm('M05', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const dia = Math.round(umfang / Math.PI);
+      const fits = anzahl >= 1 && w <= ctx.channelFreeMm && h <= ctx.rowHeightMm && umfang >= 40;
       return {
         typeId,
         functionClass: 'holder',
@@ -700,7 +763,7 @@ export function evaluateModuleParametrics(
           requiredWidthMm: w,
           requiredHeightMm: h,
           slotPitchMm: bw + 16,
-          fits: true,
+          fits,
         },
         material: {
           layerCount: 2,
@@ -720,8 +783,9 @@ export function evaluateModuleParametrics(
     }
 
     case 'M06': {
-      const w = needleChannelWidthMm(p);
-      const h = num(p.nadellaenge, 200) + num(p.zugabe, 12);
+      const footprint = moduleFootprintMm('M06', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const paare = Math.max(1, Math.round(num(p.paare, 1)));
       const staerke = num(p.nadelstaerke, 4);
       const buendel = str(p.buendel, 'paar');
@@ -734,7 +798,7 @@ export function evaluateModuleParametrics(
         usableWidthMm: Math.max(0, w - 2 * PRACTICE.channelEdgeSeamMm),
         usableHeightMm: num(p.nadellaenge, 200),
         attachmentZoneXMm: PRACTICE.channelEdgeSeamMm,
-        attachmentZoneYMm: Math.round(num(p.zugabe, 12) / 2),
+        attachmentZoneYMm: Math.round(num(p.zugabe, 14) / 2),
         minFunctionalWidthMm: w,
         maxFunctionalWidthMm: w,
         minFunctionalHeightMm: h,
@@ -747,7 +811,7 @@ export function evaluateModuleParametrics(
           requiredWidthMm: w,
           requiredHeightMm: h,
           slotPitchMm: Math.round((w - 2 * PRACTICE.channelEdgeSeamMm) / paare),
-          fits: true,
+          fits: w <= ctx.channelFreeMm && h <= ctx.rowHeightMm,
         },
         material: {
           layerCount: bool(p.verstaerkung, true) ? 3 : 2,
@@ -767,15 +831,21 @@ export function evaluateModuleParametrics(
     }
 
     case 'M07': {
-      const anzahl = Math.max(1, Math.round(num(p.anzahl, 1)));
+      const anzahl = Math.max(1, Math.round(num(p.anzahl, 2)));
       const bw = num(p.bandbreite, 25);
-      const laenge = num(p.laenge, 140);
+      const laenge = num(p.laenge, 220);
       const ov = num(p.ueberlappung, 40);
       const spine = ctx.spineWidthMm ?? 0;
       const minLen = spine + ov;
       const areaCm2 = Math.round((bw * ov) / 100);
-      const w = anzahl * (bw + 16) + 12;
-      const h = Math.max(36, Math.round(laenge * 0.28));
+      const footprint = moduleFootprintMm('M07', p);
+      const w = footprint.w;
+      const h = footprint.h;
+      const fits =
+        ov >= 20 &&
+        laenge >= minLen &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'closure',
@@ -797,7 +867,7 @@ export function evaluateModuleParametrics(
           requiredWidthMm: w,
           requiredHeightMm: h,
           volumeCm3: areaCm2,
-          fits: laenge >= minLen,
+          fits,
         },
         material: {
           layerCount: 2,
@@ -819,24 +889,27 @@ export function evaluateModuleParametrics(
 
     case 'M08': {
       const d = num(p.knopfDurchmesser, 18);
-      const ll = num(p.laschenLaenge, 65);
-      const lb = num(p.laschenBreite, 28);
+      const ll = num(p.laschenLaenge, 90);
+      const lb = num(p.laschenBreite, 26);
       const spine = ctx.spineWidthMm ?? 0;
       const minW = d + 6;
       const maxW = Math.min(60, Math.round(d * 2.6));
       const minL = spine + d + PRACTICE.buttonTabMarginMm;
-      const fits = lb >= minW && lb <= maxW && ll >= minL;
+      const footprint = moduleFootprintMm('M08', p);
+      const w = footprint.w;
+      const h = footprint.h;
+      const fits = lb >= minW && lb <= maxW && ll >= minL && w <= ctx.channelFreeMm && h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'closure',
-        outerWidthMm: lb + 16,
-        outerHeightMm: ll,
+        outerWidthMm: w,
+        outerHeightMm: h,
         usableWidthMm: lb,
         usableHeightMm: Math.max(0, ll - spine),
         attachmentZoneXMm: 8,
         attachmentZoneYMm: 10,
-        minFunctionalWidthMm: minW + 16,
-        maxFunctionalWidthMm: maxW + 16,
+        minFunctionalWidthMm: minW + 10,
+        maxFunctionalWidthMm: maxW + 10,
         minFunctionalHeightMm: minL,
         maxFunctionalHeightMm: 200,
         capacity: {
@@ -844,7 +917,7 @@ export function evaluateModuleParametrics(
           maxAtCurrentSize: 1,
           absoluteMax: 1,
           unitKey: 'cap.unit.verschluss',
-          requiredWidthMm: minW + 16,
+          requiredWidthMm: minW + 10,
           requiredHeightMm: minL,
           fits,
         },
@@ -898,7 +971,10 @@ export function evaluateModuleParametrics(
           requiredWidthMm: g.lengthMm,
           requiredHeightMm: footprintH,
           slotPitchMm: Math.round(g.slotPitchMm),
-          fits: g.fits,
+          fits:
+            g.fits &&
+            g.lengthMm <= ctx.channelFreeMm &&
+            Math.ceil(g.ringOuterDiameterMm) <= ctx.rowHeightMm,
         },
         material: {
           layerCount: g.paddingMm > 0 ? 3 : 2,
@@ -940,16 +1016,22 @@ export function evaluateModuleParametrics(
     }
 
     case 'M10': {
-      const w = num(p.breite, 106);
-      const h = num(p.hoehe, 46);
+      const footprint = moduleFootprintMm('M10', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const paare = Math.max(1, Math.round(num(p.paare, 6)));
-      const lochAbstand = num(p.lochAbstand, 12);
+      const lochAbstand = num(p.lochAbstand, 10);
       const ohrringTyp = str(p.ohrringTyp, 'stecker');
       const befestigung = str(p.befestigung, 'druckknopf');
       const ec = earringCapacity(w, paare, lochAbstand, ohrringTyp, befestigung);
       const maxH = earringMaxHeightMm(ohrringTyp);
       const maxW = PRACTICE.earringMaxFunctionalWidthMm;
-      const fits = paare <= ec.maxPairs && h <= maxH && w <= maxW;
+      const fits =
+        paare <= ec.maxPairs &&
+        h <= maxH &&
+        w <= maxW &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'jewelry',
@@ -1007,9 +1089,10 @@ export function evaluateModuleParametrics(
     }
 
     case 'M11': {
-      const w = num(p.breite, 140);
-      const h = num(p.hoehe, 120);
-      const haken = Math.max(1, Math.round(num(p.haken, 4)));
+      const footprint = moduleFootprintMm('M11', p);
+      const w = footprint.w;
+      const h = footprint.h;
+      const haken = Math.max(1, Math.round(num(p.haken, 5)));
       const halterArt = str(p.halterArt, 'haken');
       const endZone = PRACTICE.chainEndZoneMm;
       const usableW = Math.max(0, w - 2 * endZone);
@@ -1017,7 +1100,11 @@ export function evaluateModuleParametrics(
       const maxChains = Math.max(1, Math.min(9, Math.floor(usableW / PRACTICE.minChainPitchMm)));
       const reqW = 2 * endZone + haken * PRACTICE.minChainPitchMm;
       const catchH = Math.round(clamp(h * 0.38, 26, 65));
-      const fits = haken <= maxChains && h >= 60;
+      const fits =
+        haken <= maxChains &&
+        h >= 60 &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'jewelry',
@@ -1060,25 +1147,39 @@ export function evaluateModuleParametrics(
     }
 
     case 'M12': {
-      const w = num(p.breite, 90);
-      const h = num(p.hoehe, 130);
-      const n = Math.max(1, Math.round(num(p.sections, 3)));
+      const footprint = moduleFootprintMm('M12', p);
+      const w = footprint.w;
+      const h = footprint.h;
+      const rawSections = Math.round(num(p.sections, 2));
+      const n = Math.max(1, rawSections);
       const schraeg = bool(p.schraeg, true);
-      const pitch = Math.round(w / n);
-      const maxN = Math.max(1, Math.min(6, Math.floor(w / 14)));
-      const reqW = n * 14;
+      const layout = dividedSectionLayout({
+        widthMm: w,
+        sections: n,
+        gapMm: 0,
+        minPitchMm: PRACTICE.minSectionMm,
+        minSections: 1,
+        maxSections: 6,
+      });
+      const maxN = layout.maxSectionsAtWidth;
       const minH = schraeg ? 55 : 40;
-      const fits = pitch >= 14 && h >= minH;
+      const fits =
+        rawSections >= 1 &&
+        rawSections <= 6 &&
+        layout.fitsWidth &&
+        h >= minH &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'holder',
         outerWidthMm: w,
         outerHeightMm: h,
-        usableWidthMm: Math.max(0, w - 6),
+        usableWidthMm: layout.usableWidthMm,
         usableHeightMm: schraeg ? Math.round(h * 0.72) : Math.max(0, h - 10),
         attachmentZoneXMm: 3,
         attachmentZoneYMm: 8,
-        minFunctionalWidthMm: reqW,
+        minFunctionalWidthMm: layout.requiredWidthMm,
         maxFunctionalWidthMm: 200,
         minFunctionalHeightMm: minH,
         maxFunctionalHeightMm: 300,
@@ -1087,9 +1188,10 @@ export function evaluateModuleParametrics(
           maxAtCurrentSize: maxN,
           absoluteMax: 6,
           unitKey: 'cap.unit.faecher',
-          requiredWidthMm: reqW,
+          requiredWidthMm: layout.requiredWidthMm,
           requiredHeightMm: minH,
-          slotPitchMm: pitch,
+          slotPitchMm: layout.pitchDisplayMm,
+          slotPitchExactMm: layout.pitchExactMm,
           fits,
         },
         material: {
@@ -1105,15 +1207,17 @@ export function evaluateModuleParametrics(
           hasHardHardware: false,
         },
         summaryKey: 'param.sum.sections',
-        summaryValues: { anzahl: n, fachB: pitch, max: maxN },
-        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: maxN, reqW } } : {}),
+        summaryValues: { anzahl: n, fachB: layout.pitchDisplayMm, max: maxN },
+        ...(!fits ? { alternativeKey: 'param.alt.reduceSections', alternativeValues: { max: maxN, reqW: layout.requiredWidthMm } } : {}),
       };
     }
 
     case 'M13': {
-      const w = num(p.breite, 140);
-      const h = num(p.hoehe, 80);
+      const footprint = moduleFootprintMm('M13', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const knopf = bool(p.knopf, true);
+      const fits = h >= 35 && w <= ctx.channelFreeMm && h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'flap',
@@ -1134,7 +1238,7 @@ export function evaluateModuleParametrics(
           unitKey: 'cap.unit.klappe',
           requiredWidthMm: 60,
           requiredHeightMm: 35,
-          fits: h >= 35,
+          fits,
         },
         material: {
           layerCount: 2,
@@ -1154,8 +1258,9 @@ export function evaluateModuleParametrics(
     }
 
     case 'M14': {
-      const w = num(p.breite, 100);
-      const h = num(p.hoehe, 110);
+      const footprint = moduleFootprintMm('M14', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const mitZug = bool(p.mitZug, true);
       const tunnel = mitZug ? 18 : 10;
       const usableH = Math.max(0, h - tunnel);
@@ -1183,7 +1288,7 @@ export function evaluateModuleParametrics(
           requiredHeightMm: mitZug ? 38 : 30,
           openingWidthMm: opening,
           volumeCm3,
-          fits: usableH >= 18,
+          fits: usableH >= 18 && w <= ctx.channelFreeMm && h <= ctx.rowHeightMm,
         },
         material: {
           layerCount: 2,
@@ -1203,11 +1308,12 @@ export function evaluateModuleParametrics(
     }
 
     case 'M15': {
-      const w = num(p.breite, 55);
-      const h = num(p.hoehe, 55);
+      const footprint = moduleFootprintMm('M15', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const dia = Math.max(0, Math.min(w, h) - 8);
       const ratio = Math.max(w, h) / Math.max(1, Math.min(w, h));
-      const fits = ratio <= 2.2 && dia >= 18;
+      const fits = ratio <= 2.2 && dia >= 18 && w <= ctx.channelFreeMm && h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'holder',
@@ -1250,11 +1356,12 @@ export function evaluateModuleParametrics(
     }
 
     case 'M16': {
-      const l = num(p.laenge, 180);
-      const w = num(p.breite, 55);
+      const footprint = moduleFootprintMm('M16', p);
+      const w = footprint.w;
+      const l = footprint.h;
       const maxLen = Math.max(0, l - 15);
       const maxHandle = Math.max(0, w - 8);
-      const fits = w >= 32 && l >= 80;
+      const fits = w >= 32 && l >= 80 && w <= ctx.channelFreeMm && l <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'holder',
@@ -1297,28 +1404,34 @@ export function evaluateModuleParametrics(
     }
 
     case 'M17': {
+      const footprint = moduleFootprintMm('M17', p);
       const w = num(p.breite, 150);
-      const h = num(p.hoehe, 100);
+      const h = footprint.h;
       const blende = num(p.blendenHoehe, 18);
-      const depth = num(p.inhaltTiefe, 8);
+      const depth = contentDepthMm(p, 'inhaltTiefe', 8);
       const mat = str(p.fensterMaterial, 'vinyl');
       const opening = zipOpeningWidthMm(w);
       const winH = Math.max(0, h - 2 * blende - 8);
       const volumeCm3 = Math.round((Math.max(0, w - 12) * Math.max(0, h - 16) * Math.max(8, depth || 10)) / 1000);
       const minW = Math.max(PRACTICE.minZipMm, 2 * PRACTICE.zipEndTabMm + PRACTICE.zipSliderParkingMm + PRACTICE.minZipOpeningMm);
       const minH = 2 * blende + 32;
-      const fits = w >= PRACTICE.minZipMm && opening >= PRACTICE.minZipOpeningMm && winH >= 24;
+      const fits =
+        w >= PRACTICE.minZipMm &&
+        opening >= PRACTICE.minZipOpeningMm &&
+        winH >= 24 &&
+        footprint.w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'pocket',
-        outerWidthMm: w,
+        outerWidthMm: footprint.w,
         outerHeightMm: h,
         usableWidthMm: opening,
         usableHeightMm: winH,
         attachmentZoneXMm: PRACTICE.zipEndTabMm,
         attachmentZoneYMm: blende,
-        minFunctionalWidthMm: minW,
-        maxFunctionalWidthMm: 300,
+        minFunctionalWidthMm: minW + depth,
+        maxFunctionalWidthMm: 300 + depth,
         minFunctionalHeightMm: minH,
         maxFunctionalHeightMm: 240,
         capacity: {
@@ -1326,7 +1439,7 @@ export function evaluateModuleParametrics(
           maxAtCurrentSize: 1,
           absoluteMax: 1,
           unitKey: 'cap.unit.sichtfach',
-          requiredWidthMm: minW,
+          requiredWidthMm: minW + depth,
           requiredHeightMm: minH,
           openingWidthMm: opening,
           volumeCm3,
@@ -1357,7 +1470,12 @@ export function evaluateModuleParametrics(
       const step = num(p.stufenVersatz, 24);
       const totalH = tieredPocketHeightMm(p);
       const usableW = Math.max(0, w - 10);
-      const fits = usableW >= 40 && step >= 15 && stufen <= 4;
+      const fits =
+        usableW >= 40 &&
+        step >= 15 &&
+        stufen <= 4 &&
+        w <= ctx.channelFreeMm &&
+        totalH <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'pocket',
@@ -1455,7 +1573,12 @@ export function evaluateModuleParametrics(
       const fp = handleFootprintMm(p);
       const minArc = art === 'tragegriff' ? PRACTICE.minCarryHandleArcMm : 80;
       const maxArc = art === 'tragegriff' ? 260 : 140;
-      const fits = arc >= minArc && arc <= maxArc && (art !== 'tragegriff' || bw >= 16);
+      const fits =
+        arc >= minArc &&
+        arc <= maxArc &&
+        (art !== 'tragegriff' || bw >= 16) &&
+        fp.w <= ctx.channelFreeMm &&
+        fp.h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'closure',
@@ -1498,8 +1621,9 @@ export function evaluateModuleParametrics(
     }
 
     case 'M21': {
-      const w = num(p.breite, 160);
-      const h = num(p.hoehe, 140);
+      const footprint = moduleFootprintMm('M21', p);
+      const w = footprint.w;
+      const h = footprint.h;
       const befestigung = str(p.befestigung, 'druckknopf');
       const kern = str(p.kernStaerke, 'mittel');
       const spiel = num(p.passformSpielMm, 8);
@@ -1507,7 +1631,12 @@ export function evaluateModuleParametrics(
       const maxH = Math.max(80, Math.round(ctx.panelHeightMm - 2 * spiel));
       const areaCm2 = Math.round((2 * Math.max(0, w - 16) * Math.max(0, h - 16)) / 100);
       const bulk = insertBulkMm(kern);
-      const fits = w <= maxW && h <= maxH && spiel >= PRACTICE.minInsertClearanceMm;
+      const fits =
+        w <= maxW &&
+        h <= maxH &&
+        spiel >= PRACTICE.minInsertClearanceMm &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'insert',
@@ -1792,7 +1921,12 @@ export function evaluateModuleParametrics(
       const usableW = Math.max(0, w - (rv ? 2 * PRACTICE.zipEndTabMm : 8));
       const usableH = Math.max(0, h - (rv ? 18 : 10));
       const vol = Math.round((usableW * usableH * 8) / 1000);
-      const fits = (!rv || w >= PRACTICE.minZipMm) && w >= 70 && h >= 50;
+      const fits =
+        (!rv || w >= PRACTICE.minZipMm) &&
+        w >= 70 &&
+        h >= 50 &&
+        w <= ctx.channelFreeMm &&
+        h <= ctx.rowHeightMm;
       return {
         typeId,
         functionClass: 'pocket',
@@ -1923,14 +2057,27 @@ export function resolveParametricChange(
 
   if (typeId === 'M04' && (key === 'loops' || key === 'gegenstandBreite')) {
     const em = elasticMetrics(next);
-    return growWidthIfNeeded(em.requiredWidthMm, 300, 'param.adj.elasticLength');
+    // `requiredWidthMm` liegt zwischen den Randnähten; die Modulbreite muss
+    // zusätzlich die beiden Randnähte aufnehmen.
+    return growWidthIfNeeded(
+      em.requiredWidthMm + 2 * PRACTICE.channelEdgeSeamMm,
+      300,
+      'param.adj.elasticLength',
+    );
   }
 
   if (typeId === 'M02' && (key === 'sections' || key === 'steg')) {
     const n = Math.max(2, Math.round(num(next.sections, 3)));
-    const steg = num(next.steg, 4);
-    const reqW = n * PRACTICE.minSectionMm + (n - 1) * steg;
-    return growWidthIfNeeded(reqW, 300, 'param.adj.sectionWidth');
+    const steg = num(next.steg, 0);
+    const layout = dividedSectionLayout({
+      widthMm: num(next.breite, 120),
+      sections: n,
+      gapMm: steg,
+      minPitchMm: PRACTICE.minSectionMm,
+      minSections: 2,
+      maxSections: 12,
+    });
+    return growWidthIfNeeded(layout.requiredWidthMm, 300, 'param.adj.sectionWidth');
   }
 
   if (typeId === 'M11' && key === 'haken') {
@@ -1941,7 +2088,15 @@ export function resolveParametricChange(
 
   if (typeId === 'M12' && key === 'sections') {
     const n = Math.max(1, Math.round(num(next.sections, 3)));
-    return growWidthIfNeeded(n * 14, 200, 'param.adj.sectionWidth');
+    const layout = dividedSectionLayout({
+      widthMm: num(next.breite, 90),
+      sections: n,
+      gapMm: 0,
+      minPitchMm: PRACTICE.minSectionMm,
+      minSections: 1,
+      maxSections: 6,
+    });
+    return growWidthIfNeeded(layout.requiredWidthMm, 200, 'param.adj.sectionWidth');
   }
 
   if (typeId === 'M19' && key === 'bindeArt') {

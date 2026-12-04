@@ -127,10 +127,13 @@ describe('12 Grundformen — Konstruktion, Schnittteile, Invarianten & Export', 
     expect(pdf.pages).toBeGreaterThanOrEqual(2);
   });
 
-  it('bewahrt die Golden-Hashes der drei klassischen Vorlagen unverändert', () => {
+  it('bewahrt die Golden-Hashes der unveränderten Vorlagen und versioniert die korrigierte Strick-Geometrie', () => {
     expect(construct(buildTemplate('schmuck')).projectHash).toBe('8cc11318');
     expect(construct(buildTemplate('makeup')).projectHash).toBe('16b4a049');
-    expect(construct(buildTemplate('strick')).projectHash).toBe('02b4ab9d');
+    // M04: Trägerhöhe 40 statt 26 mm. Die Strick-Vorlage wurde von 330 auf
+    // 344 mm erhöht, damit die drei Zeilen ohne Überlappung passen (#61).
+    // Der neue Hash ist damit eine beabsichtigte Geometriekorrektur.
+    expect(construct(buildTemplate('strick')).projectHash).toBe('0d3b80e4');
   });
 
   it('Zylinder-Mäppchen (round) berechnet echten Mantelumfang π·d und kreisrunde Deckel-Polygone', () => {

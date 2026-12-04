@@ -165,7 +165,8 @@ hier nur die übergreifende Systematik.)*
 
 | Modul | Regel-IDs | Anzahl |
 |---|---|---|
-| M01/M02 Stofffach | `V-M01-01` … `V-M01-05` | 5 |
+| M01 Stofffach | `V-M01-01` … `V-M01-05` | 5 |
+| M02 geteiltes Fach | `V-M02-01` … `V-M02-03`, `V-M02-05` | 4 |
 | M03 Nadelkanal | `V-M03-01` … `V-M03-05` | 5 |
 | M04 Elastik | `V-M04-01` … `V-M04-05` | 5 |
 | M05 Verschluss | `V-M05-01` … `V-M05-04` | 4 |
