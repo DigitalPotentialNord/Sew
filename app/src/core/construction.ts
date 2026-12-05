@@ -180,6 +180,16 @@ export interface ComputedPiece extends PieceSpec {
   readonly placements?: readonly { readonly rect: Rect; readonly label: string }[];
 }
 
+/** Einzelherkunft einer zusammengeführten Materialzeile (#58). */
+export interface MaterialBasisPart {
+  readonly amount: number;
+  readonly unit: MaterialLine['unit'];
+  readonly certainty: Certainty;
+  readonly basisKey: string;
+  readonly basisValues: Readonly<Record<string, number | string>>;
+  readonly sources: readonly string[];
+}
+
 export interface MaterialLine {
   readonly kind: MaterialKind;
   readonly spec: string;
@@ -202,7 +212,18 @@ export interface MaterialLine {
   readonly basisKey: string;
   readonly basisValues: Readonly<Record<string, number | string>>;
   readonly purchaseHintKey?: string;
+  /**
+   * Instanzqualifizierte Herkunft (`<modulId>:<teilId>` bzw. `<teilId>` für
+   * Formteile). Gleiche Teil-IDs aus verschiedenen Modulinstanzen bleiben so
+   * unterscheidbar — Aggregation darf Herkunft nie still verschlucken (#58).
+   */
   readonly sources: readonly string[];
+  /**
+   * Einzelposten, aus denen eine zusammengeführte Zeile besteht (nur gesetzt,
+   * wenn ≥ 2 Herkunftsposten zusammengeführt wurden). Die Summe ist die
+   * Summe dieser Posten; Certainty ist das Minimum (estimated gewinnt).
+   */
+  readonly parts?: readonly MaterialBasisPart[];
 }
 
 export type { FabricPlan, PlacedFabricPiece };
@@ -1328,6 +1349,83 @@ function mapPlacementToFormPiece(
   return { rect: rect(x, y, w, h), label: m.typeId };
 }
 
+/**
+ * Dreht eine Zuschnitt-Spezifikation um 90°/180°/270° (Modulrotation, #57).
+ *
+ * Transformiert ALLE richtungsgebundenen Angaben konsistent mit der Geometrie:
+ * Maße und Netto-Kasten, Falzkante, FADENLAUF (`lengthwise` ↔ `crosswise` bei
+ * 90°/270°), Bund-/Querlinien, Reißverschluss-Kanten und Polygonkonturen.
+ * Früher wurden nur Maße + Falzkante getauscht — der Fadenlauf behauptete eine
+ * Richtung, die das gedrehte Teil physisch nicht hat. Punkttransformationen
+ * folgen exakt den Netto-Versatz-Formeln unten (90°: (x,y) → (h−y, x)).
+ * Konturpunkte werden NICHT gerundet (Präzisionspolitik, #56): die gedrehte
+ * Kontur ist die exakte Eingabekontur, nur gedreht.
+ */
+function rotateCutSpec(spec: PieceSpec, rotation: 90 | 180 | 270): PieceSpec {
+  const W = spec.w;
+  const H = spec.h;
+  const hasSA = spec.netW < spec.w || spec.netH < spec.h;
+  const nx0 = spec.netX ?? (hasSA ? Math.max(0, Math.round((spec.w - spec.netW) / 2)) : 0);
+  const ny0 = spec.netY ?? (hasSA ? Math.max(0, Math.round((spec.h - spec.netH) / 2)) : 0);
+
+  const foldMap: Record<NonNullable<PieceSpec['foldEdge']>, Record<number, NonNullable<PieceSpec['foldEdge']>>> = {
+    top: { 90: 'right', 180: 'bottom', 270: 'left' },
+    right: { 90: 'bottom', 180: 'left', 270: 'top' },
+    bottom: { 90: 'left', 180: 'top', 270: 'right' },
+    left: { 90: 'top', 180: 'right', 270: 'bottom' },
+    none: { 90: 'none', 180: 'none', 270: 'none' },
+  };
+  const grain: PieceSpec['grain'] =
+    rotation === 180
+      ? spec.grain
+      : spec.grain === 'lengthwise'
+        ? 'crosswise'
+        : spec.grain === 'crosswise'
+          ? 'lengthwise'
+          : spec.grain;
+
+  const rotPt = (x: number, y: number): { x: number; y: number } =>
+    rotation === 90 ? { x: H - y, y: x } : rotation === 180 ? { x: W - x, y: H - y } : { x: y, y: W - x };
+
+  // Vertikale Linien (x = const: spineLines/zipV) und horizontale (y = const:
+  // crossLines/zipH) tauschen bei 90°/270° die Rolle und werden gespiegelt.
+  const mapV = (xs: readonly Mm[] | undefined): { v?: readonly Mm[]; h?: readonly Mm[] } => {
+    if (!xs || xs.length === 0) return {};
+    if (rotation === 90) return { h: xs.map((sx) => mm(sx)) };
+    if (rotation === 270) return { h: xs.map((sx) => mm(W - sx)) };
+    return { v: xs.map((sx) => mm(W - sx)).sort((a, b) => a - b) };
+  };
+  const mapH = (ys: readonly Mm[] | undefined): { v?: readonly Mm[]; h?: readonly Mm[] } => {
+    if (!ys || ys.length === 0) return {};
+    if (rotation === 90) return { v: ys.map((cy) => mm(H - cy)).sort((a, b) => a - b) };
+    if (rotation === 270) return { v: ys.map((cy) => mm(cy)) };
+    return { h: ys.map((cy) => mm(H - cy)).sort((a, b) => a - b) };
+  };
+  const spine = mapV(spec.spineLines);
+  const cross = mapH(spec.crossLines);
+  const zipV = mapV(spec.zipV);
+  const zipH = mapH(spec.zipH);
+
+  const dims: Pick<PieceSpec, 'w' | 'h' | 'netW' | 'netH' | 'netX' | 'netY'> =
+    rotation === 90
+      ? { w: spec.h, h: spec.w, netW: spec.netH, netH: spec.netW, netX: mm(Math.max(0, H - ny0 - spec.netH)), netY: mm(nx0) }
+      : rotation === 180
+        ? { w: spec.w, h: spec.h, netW: spec.netW, netH: spec.netH, netX: mm(Math.max(0, W - nx0 - spec.netW)), netY: mm(Math.max(0, H - ny0 - spec.netH)) }
+        : { w: spec.h, h: spec.w, netW: spec.netH, netH: spec.netW, netX: mm(ny0), netY: mm(Math.max(0, W - nx0 - spec.netW)) };
+  return {
+    ...spec,
+    ...dims,
+    grain,
+    foldEdge: foldMap[spec.foldEdge ?? 'none']![rotation],
+    spineLines: spine.v ?? cross.v,
+    crossLines: spine.h ?? cross.h,
+    zipV: zipV.v ?? zipH.v,
+    zipH: zipV.h ?? zipH.h,
+    ...(spec.poly ? { poly: spec.poly.map((pt) => rotPt(pt.x, pt.y)) } : {}),
+    ...(spec.cutPoly ? { cutPoly: spec.cutPoly.map((pt) => rotPt(pt.x, pt.y)) } : {}),
+  };
+}
+
 function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: readonly PlacedModule[]): ComputedPiece[] {
   const nz = effectiveSeamAllowance(p);
   const pieces: ComputedPiece[] = [];
@@ -1357,6 +1455,14 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
           : 0;
     return {
       ...spec,
+      // Einzige Diskretisierungsstelle (#56): Konturpunkte der Module/Formen
+      // sind kontinuierliche Floats (Bögen, Kreise, Pythagoras). Sie werden
+      // HIER einmalig auf ganzzahlige Millimeter gebracht — danach sind
+      // Nesting-Kollision, Weltkontur, SVG, Druckkacheln und PDF exakt
+      // dieselbe Geometrie. Die Nesting-Engine selbst rundet nie und lehnt
+      // Floats ab, statt still zu verfälschen.
+      ...(spec.poly ? { poly: spec.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })) } : {}),
+      ...(spec.cutPoly ? { cutPoly: spec.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })) } : {}),
       netRect,
       cutRect,
       radius,
@@ -1391,64 +1497,8 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
     };
     const specs = def.pieces(m.params, ctx, m.instanceId);
     for (const spec of specs) {
-      if (spec.kind === 'cut' && m.rotation !== 0) {
-        const hasSA = spec.netW < spec.w || spec.netH < spec.h;
-        const nx0 = spec.netX ?? (hasSA ? Math.max(0, Math.round((spec.w - spec.netW) / 2)) : 0);
-        const ny0 = spec.netY ?? (hasSA ? Math.max(0, Math.round((spec.h - spec.netH) / 2)) : 0);
-        const fold90: Record<NonNullable<PieceSpec['foldEdge']>, NonNullable<PieceSpec['foldEdge']>> = {
-          top: 'right', right: 'bottom', bottom: 'left', left: 'top', none: 'none',
-        };
-        const fold180: Record<NonNullable<PieceSpec['foldEdge']>, NonNullable<PieceSpec['foldEdge']>> = {
-          top: 'bottom', right: 'left', bottom: 'top', left: 'right', none: 'none',
-        };
-        const fold270: Record<NonNullable<PieceSpec['foldEdge']>, NonNullable<PieceSpec['foldEdge']>> = {
-          top: 'left', left: 'bottom', bottom: 'right', right: 'top', none: 'none',
-        };
-        if (m.rotation === 90) {
-          pieces.push(
-            mk(
-              {
-                ...spec,
-                w: spec.h,
-                h: spec.w,
-                netW: spec.netH,
-                netH: spec.netW,
-                netX: mm(Math.max(0, spec.h - ny0 - spec.netH)),
-                netY: mm(nx0),
-                foldEdge: fold90[spec.foldEdge ?? 'none'],
-              },
-              m.instanceId,
-            ),
-          );
-        } else if (m.rotation === 180) {
-          pieces.push(
-            mk(
-              {
-                ...spec,
-                netX: mm(Math.max(0, spec.w - nx0 - spec.netW)),
-                netY: mm(Math.max(0, spec.h - ny0 - spec.netH)),
-                foldEdge: fold180[spec.foldEdge ?? 'none'],
-              },
-              m.instanceId,
-            ),
-          );
-        } else {
-          pieces.push(
-            mk(
-              {
-                ...spec,
-                w: spec.h,
-                h: spec.w,
-                netW: spec.netH,
-                netH: spec.netW,
-                netX: mm(ny0),
-                netY: mm(Math.max(0, spec.w - nx0 - spec.netW)),
-                foldEdge: fold270[spec.foldEdge ?? 'none'],
-              },
-              m.instanceId,
-            ),
-          );
-        }
+      if (spec.kind === 'cut' && (m.rotation === 90 || m.rotation === 180 || m.rotation === 270)) {
+        pieces.push(mk(rotateCutSpec(spec, m.rotation), m.instanceId));
       } else {
         pieces.push(mk(spec, m.instanceId));
       }
@@ -1483,7 +1533,13 @@ export function packFabric(
       h: p.h,
       netRect: p.netRect,
       radius: p.radius,
-      ...(p.cutPoly && p.cutPoly.length >= 3 && p.shape !== 'circle' ? { contour: p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })) } : {}),
+      // Präzisionspolitik (#56): Konturpunkte werden hier NICHT gerundet.
+      // Die Nesting-Engine prüft und rendert exakt diese Kontur (float);
+      // eine mm-Rundung an dieser Stelle würde geprüfte und gedruckte
+      // Geometrie um bis zu 0,5 mm je Punkt auseinanderreißen.
+      ...(p.cutPoly && p.cutPoly.length >= 3 && p.shape !== 'circle'
+        ? { contour: p.cutPoly.map((pt) => ({ x: pt.x as Mm, y: pt.y as Mm })) }
+        : {}),
       count: p.count,
       material: p.material,
       grain: p.grain,
@@ -1492,6 +1548,9 @@ export function packFabric(
       sourceModuleId: p.sourceModuleId,
       sourcePieceIndex: pieceIdx,
       spineLines: p.spineLines,
+      crossLines: p.crossLines,
+      zipV: p.zipV,
+      zipH: p.zipH,
       placements: p.placements,
     });
   });
@@ -1533,6 +1592,7 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   interfacing: 'mat.interfacing',
   batting: 'mat.batting',
   vinyl: 'mat.vinyl',
+  mesh: 'mat.mesh',
   contrast: 'mat.contrast',
   elastic: 'mat.elastic',
   zipper: 'mat.zipper',
@@ -1546,7 +1606,11 @@ const MAT_LABEL: Record<MaterialKind, string> = {
   thread: 'mat.thread',
 };
 
-export const SHEET_MATERIAL_KINDS = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl'] as const;
+export const SHEET_MATERIAL_KINDS = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl', 'mesh'] as const;
+
+/** Instanzqualifizierte Herkunft eines Schnittteils (`modulId:teilId` oder nur `teilId`). */
+export const qualifiedPieceId = (pc: Pick<ComputedPiece, 'id' | 'sourceModuleId'>): string =>
+  pc.sourceModuleId ? `${pc.sourceModuleId}:${pc.id}` : pc.id;
 
 function buildMaterials(
   p: Project,
@@ -1571,10 +1635,17 @@ function buildMaterials(
         ? fabricWidth
         : kind === 'vinyl'
           ? PRACTICE.vinylWidthMm
-          : PRACTICE.interfacingWidthMm;
+          : kind === 'mesh'
+            ? PRACTICE.meshWidthMm
+            : PRACTICE.interfacingWidthMm;
     const plan = packFabric(pieces, planWidth, kind, { gapMm });
     fabricPlans[kind] = plan;
-    const areaMm2 = relevant.reduce((acc, pc) => acc + pc.w * pc.h * pc.count, 0);
+    // Flächenbilanz (#102): Die ausgewiesene Fläche ist die echte KONTURfläche
+    // aus dem Zuschnittplan (`pieceAreaMm2` — Polygon-/Rundungs-/Kreiskonturen
+    // exakt), nicht die Bounding-Box. Die BBox-Fläche bleibt als Vergleichs-
+    // wert in der Basis sichtbar, damit der Nutzer den Verschnittanteil sieht.
+    const bboxAreaMm2 = relevant.reduce((acc, pc) => acc + pc.w * pc.h * pc.count, 0);
+    const contourAreaMm2 = plan.pieces.length > 0 ? plan.pieceAreaMm2 : bboxAreaMm2;
     const spec =
       kind === 'fabric'
         ? 'canvas-240g'
@@ -1586,23 +1657,26 @@ function buildMaterials(
               ? 'h250'
               : kind === 'batting'
                 ? 'vlies-80g'
-                : 'vinyl-03mm';
+                : kind === 'mesh'
+                  ? 'netzstoff'
+                  : 'vinyl-03mm';
     lines.push({
       kind,
       spec,
       labelKey: MAT_LABEL[kind],
-      amount: areaMm2 > 0 ? Math.max(0.0001, Math.round((areaMm2 / 1e6) * 10000) / 10000) : 0,
+      amount: contourAreaMm2 > 0 ? Math.max(0.0001, Math.round((contourAreaMm2 / 1e6) * 10000) / 10000) : 0,
       unit: 'm2',
       meters: plan.meters,
       certainty: 'estimated',
       basisKey: relevant.reduce((a, pc) => a + pc.count, 0) === 1 ? 'basis.flaecheOne' : 'basis.flaeche',
       basisValues: {
         teile: relevant.reduce((a, pc) => a + pc.count, 0),
-        flaeche: (areaMm2 / 10000).toFixed(1).replace('.', ','),
+        flaeche: (contourAreaMm2 / 10000).toFixed(1).replace('.', ','),
+        bbox: (bboxAreaMm2 / 10000).toFixed(1).replace('.', ','),
         breite: planWidth,
         verschnitt: plan.wastePct,
       },
-      sources: relevant.map((pc) => pc.id),
+      sources: relevant.map((pc) => qualifiedPieceId(pc)),
     });
   }
 
@@ -1613,8 +1687,9 @@ function buildMaterials(
     if (pc.kind !== 'length' || !pc.sourceModuleId) continue;
     const mkKey = `${pc.sourceModuleId}:${pc.material}`;
     const arr = modLengthSources.get(mkKey);
-    if (arr) arr.push(pc.id);
-    else modLengthSources.set(mkKey, [pc.id]);
+    const qid = qualifiedPieceId(pc);
+    if (arr) arr.push(qid);
+    else modLengthSources.set(mkKey, [qid]);
   }
 
   const extra: (ExtraMaterial & { sources: string[] })[] = [];
@@ -1643,42 +1718,77 @@ function buildMaterials(
   }
 
   const lengthPieces = pieces.filter((pc) => pc.kind === 'length');
-  const grouped = new Map<string, { mat: MaterialKind; total: number; certainty: Certainty; sources: string[] }>();
+  const grouped = new Map<
+    string,
+    { mat: MaterialKind; total: number; certainty: Certainty; sources: string[]; parts: MaterialBasisPart[] }
+  >();
   for (const pc of lengthPieces) {
     if (pc.sourceModuleId && coveredByExtra.has(`${pc.sourceModuleId}:${pc.material}`)) continue;
-    const key = `${pc.material}:${pc.id}`;
+    // Herkunfts-Schlüssel ist die QUALIFIZIERTE ID (#58): zwei Modulinstanzen
+    // mit gleicher Teil-ID („rv-band“) dürfen nicht zu einem Posten verschmelzen.
+    const qid = qualifiedPieceId(pc);
+    const key = `${pc.material}:${qid}`;
+    const part: MaterialBasisPart = {
+      amount: Math.round(pc.w * pc.count),
+      unit: 'mm',
+      certainty: pc.certainty,
+      basisKey: 'basis.laenge',
+      basisValues: { laenge: Math.round(pc.w * pc.count) },
+      sources: [qid],
+    };
     const prev = grouped.get(key);
-    const certainty: Certainty = pc.certainty;
     if (prev) {
       prev.total += pc.w * pc.count;
-      if (!prev.sources.includes(pc.id)) prev.sources.push(pc.id);
-      if (certainty === 'estimated') prev.certainty = 'estimated';
+      prev.parts.push(part);
+      if (!prev.sources.includes(qid)) prev.sources.push(qid);
+      if (pc.certainty === 'estimated') prev.certainty = 'estimated';
     } else {
-      grouped.set(key, { mat: pc.material, total: pc.w * pc.count, certainty: [certainty][0]!, sources: [pc.id] });
+      grouped.set(key, {
+        mat: pc.material,
+        total: pc.w * pc.count,
+        certainty: pc.certainty,
+        sources: [qid],
+        parts: [part],
+      });
     }
   }
   for (const [, g] of [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     if (g.mat === 'thread') continue;
+    const total = Math.round(g.total);
+    const merged = g.parts.length > 1;
     lines.push({
       kind: g.mat,
       spec: `${g.mat}-standard`,
       labelKey: MAT_LABEL[g.mat],
-      amount: Math.round(g.total),
+      amount: total,
       unit: 'mm',
       certainty: g.certainty,
-      basisKey: 'basis.laenge',
-      basisValues: { laenge: Math.round(g.total) },
+      basisKey: merged ? 'basis.summe' : g.certainty === 'estimated' ? 'basis.laengeGeschaetzt' : 'basis.laenge',
+      basisValues: merged ? { teile: g.parts.length, summe: total } : { laenge: total },
       sources: g.sources,
+      ...(merged ? { parts: g.parts } : {}),
     });
   }
 
-  const extraGroups = new Map<string, ExtraMaterial & { amount: number; parts: number; sources: string[] }>();
+  const extraGroups = new Map<
+    string,
+    ExtraMaterial & { amount: number; parts: number; sources: string[]; posten: MaterialBasisPart[] }
+  >();
   for (const e of extra) {
     const key = `${e.kind}:${e.spec}`;
+    const part: MaterialBasisPart = {
+      amount: e.amount,
+      unit: e.unit,
+      certainty: e.certainty,
+      basisKey: e.basisKey,
+      basisValues: e.basisValues,
+      sources: [...e.sources],
+    };
     const prev = extraGroups.get(key);
     if (prev) {
       prev.amount += e.amount;
       prev.parts += 1;
+      prev.posten.push(part);
       for (const s of e.sources) if (!prev.sources.includes(s)) prev.sources.push(s);
       extraGroups.set(key, {
         ...prev,
@@ -1686,26 +1796,37 @@ function buildMaterials(
         ...(e.totalLengthMm !== undefined ? { totalLengthMm: (prev.totalLengthMm ?? 0) + e.totalLengthMm } : {}),
       });
     } else {
-      extraGroups.set(key, { ...e, parts: 1, sources: [...e.sources] });
+      extraGroups.set(key, { ...e, parts: 1, sources: [...e.sources], posten: [part] });
     }
   }
   for (const [, e] of [...extraGroups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const partial = e.parts > 1 && e.unit === 'mm';
+    const amount = e.unit === 'mm' ? Math.round(e.amount) : e.amount;
     lines.push({
       kind: e.kind,
       spec: e.spec,
       labelKey: e.labelKey,
-      amount: e.unit === 'mm' ? Math.round(e.amount) : e.amount,
+      amount,
       unit: e.unit,
       certainty: e.certainty,
       basisKey: partial ? 'basis.summe' : e.basisKey === 'basis.druckknopf' && e.amount !== 1 ? 'basis.druckknopfMany' : e.basisKey,
-      basisValues: partial ? { teile: e.parts, summe: Math.round(e.amount) } : e.basisKey === 'basis.druckknopf' ? { ...e.basisValues, anzahl: e.amount } : e.basisValues,
+      basisValues: partial
+        ? { teile: e.parts, summe: amount }
+        : e.basisKey === 'basis.druckknopf'
+          ? { ...e.basisValues, anzahl: e.amount }
+          : e.basisValues,
       ...(e.totalLengthMm !== undefined ? { totalLengthMm: e.totalLengthMm } : {}),
       ...(e.purchaseHintKey ? { purchaseHintKey: e.purchaseHintKey } : {}),
       sources: e.sources,
+      // Aggregation ohne Informationsverlust (#58): Einzelposten mit eigener
+      // Basis bleiben vollständig erhalten; die Summe ist exakt ihre Summe.
+      ...(e.parts > 1 ? { parts: e.posten } : {}),
     });
   }
 
+  // Garn (#58): Herkunft ist die Nahtlänge aller Schnittteile — keine leere
+  // Provenienz. Die Quellen sind die qualifizierten Teil-IDs (jede Naht zählt).
+  const seamSources = pieces.filter((pc) => pc.kind === 'cut').map((pc) => qualifiedPieceId(pc));
   const seamLength = pieces
     .filter((pc) => pc.kind === 'cut')
     .reduce((acc, pc) => acc + 2 * (pc.w + pc.h) * pc.count, 0);
@@ -1720,7 +1841,7 @@ function buildMaterials(
       certainty: 'estimated',
       basisKey: 'basis.garn',
       basisValues: { naht: Math.round(seamLength), faktor: String(PRACTICE.threadDensityFactor).replace('.', ',') },
-      sources: [],
+      sources: seamSources,
     });
   }
 
@@ -1802,7 +1923,8 @@ function buildOperations(p: Project, normBase: ProjectBase, d: DesignView, piece
 
   let seq = 0;
   const cutId = 'op-cut';
-  push({ id: cutId, kind: 'cut', titleKey: 'op.cut-pieces', values: { teile: pieces.filter((x) => x.kind === 'cut').length }, seq: seq++ });
+  // Stückzahl = Summe aller physischen Teile (Σ count), nicht Anzahl der Teil-Definitionen (#95).
+  push({ id: cutId, kind: 'cut', titleKey: 'op.cut-pieces', values: { teile: pieces.filter((x) => x.kind === 'cut').reduce((a, x) => a + x.count, 0) }, seq: seq++ });
 
   const preCloseOps: { id: string; kind: string }[] = [];
   const fDef = formDef(normBase.form);
@@ -2242,7 +2364,7 @@ export function construct(input: Project): Construction {
     metrics: {
       moduleCount: p.modules.length,
       pieceCount: pieces.length,
-      cutPieceCount: pieces.filter((x) => x.kind === 'cut').length,
+      cutPieceCount: pieces.filter((x) => x.kind === 'cut').reduce((a, x) => a + x.count, 0),
       fabricAreaM2: Math.round(fabricAreaM2 * 1000) / 1000,
       seamLengthMm: Math.round(seamLengthMm),
       channelFillPct: totalAvail > 0 ? Math.round((totalUsed / totalAvail) * 100) : 0,

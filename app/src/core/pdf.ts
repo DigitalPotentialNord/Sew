@@ -32,6 +32,10 @@ const CP1252_EXTRA = new Set([
 export function safe(text: string): string {
   return text
     .replace(/[–—]/g, '-')
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
+    .replace(/↔/g, '<->')
+    .replace(/⌀/g, 'Ø')
     .replace(/→/g, '->')
     .replace(/×/g, 'x')
     .replace(/·/g, '-')
@@ -95,6 +99,12 @@ export interface PdfStrings {
   readonly calibrationHint: string;
   readonly materials: readonly { label: string; amount: string; certainty: string }[];
   readonly cutList: readonly { label: string; size: string; count: string; tiles: string }[];
+  /**
+   * Sichtbare (nicht quittierte) Warnungen als vollständig gerenderte Zeilen
+   * (`[severity] ruleId · Modul · Text`) — das PDF druckt exakt, was es zählt
+   * (#100). Fehlt das Feld, werden keine Warnungen gelistet.
+   */
+  readonly warnings?: readonly string[];
   readonly instructions: readonly { index: number; phase: string; text: string }[];
   readonly footer: string;
   /** Zählwort für „{n} Teil(e)“ auf dem Deckblatt — Pluralwahl trifft der Aufrufer. */
@@ -364,6 +374,13 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
   doc.setTitle(safe(s.title));
   doc.setCreator('Organizer Studio');
   doc.setProducer('Organizer Studio');
+  // Determinismus-Vertrag (#98): pdf-lib setzt bei `save()` ModDate = jetzt
+  // (updateInfoDict überschreibt ModificationDate unbedingt). Ohne Fix wären
+  // zwei Exporte desselben Projekts niemals bytegleich. Wir pinnen beide
+  // Daten auf ein festes Datum — die Dateiidentität hängt dann nur am Inhalt.
+  const FIXED_DATE = new Date(Date.UTC(2026, 0, 1, 0, 0, 0));
+  doc.setCreationDate(FIXED_DATE);
+  doc.setModificationDate(FIXED_DATE);
   const cut = c.pieces.filter((p) => p.kind === 'cut');
 
   // ── Seite 1: Deckblatt mit Kalibrierquadrat ────────────────────────────────
@@ -390,27 +407,57 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
     p.page.drawText(safe(stats.join('   ·   ')), { x: p.left, y, size: 9, color: INK });
     y -= mm(12);
 
-    const errors = c.findings.filter((f) => f.severity === 'error');
-    const warns = c.findings.filter((f) => f.severity === 'warn');
+    // Warnungsvertrag (#100): Das PDF zählt und listet ausschließlich die
+    // SICHTBAREN Befunde (vom Aufrufer quittiert-gefiltert übergeben). Was
+    // gezählt wird, wird gedruckt — keine Zahl ohne Zeile, keine Zeile ohne Zahl.
+    const errorCount = c.findings.filter((f) => f.severity === 'error').length;
+    const visibleWarnings = s.warnings ?? [];
     p.page.drawText(
-      errors.length === 0 && warns.length === 0
+      errorCount === 0 && visibleWarnings.length === 0
         ? 'Alle Prüfungen bestanden.'
-        : `${errors.length} Fehler · ${warns.length} Hinweise — vor dem Zuschnitt prüfen.`,
-      { x: p.left, y, size: 9, color: errors.length ? rgb(0.6, 0.1, 0.1) : INK },
+        : `${errorCount} Fehler · ${visibleWarnings.length} Hinweise — vor dem Zuschnitt prüfen.`,
+      { x: p.left, y, size: 9, color: errorCount ? rgb(0.6, 0.1, 0.1) : INK },
     );
     y -= mm(10);
+    const warnLines = visibleWarnings.flatMap((w) => wrapText(safe(w), p.width, 7.5));
+    if (warnLines.length > 0) {
+      p.page.drawText(safe('Offene Hinweise'), { x: p.left, y, size: 8.5, color: GREY });
+      y -= mm(5);
+      for (const ln of warnLines) {
+        if (y < p.bottom + mm(14)) break;
+        p.page.drawText(safe(ln), { x: p.left, y, size: 7.5, color: INK });
+        y -= mm(4.2);
+      }
+      y -= mm(4);
+    }
     if (c.modules.length > 0) {
       p.page.drawText(safe('Modul-Auslegung (Außenmaß · Nutzmaß · Kapazität)'), { x: p.left, y, size: 8.5, color: GREY });
       y -= mm(5);
-      for (const m of c.modules.slice(0, 14)) {
-        if (y < p.bottom + mm(14)) break;
+      // KEINE harte Obergrenze (#101): alle Module werden gelistet; bei
+      // Platzmangel folgt eine Fortsetzungsseite statt stiller Kürzung.
+      let page = p;
+      for (const m of c.modules) {
+        if (y < page.bottom + mm(14)) {
+          footer(page, s.footer);
+          page = newPage(doc);
+          y = page.top - mm(6);
+        }
         const pm = m.parametric;
         const rowTxt = `${m.typeId} · ${m.summary} · ${pm.outerWidthMm}x${pm.outerHeightMm} mm (Nutz ${pm.usableWidthMm}x${pm.usableHeightMm} mm, Kap. ${pm.capacity.current}/${pm.capacity.maxAtCurrentSize})`;
-        p.page.drawText(safe(rowTxt), { x: p.left, y, size: 7.5, color: INK });
-        y -= mm(4.2);
+        for (const ln of wrapText(safe(rowTxt), p.width, 7.5)) {
+          if (y < page.bottom + mm(14)) {
+            footer(page, s.footer);
+            page = newPage(doc);
+            y = page.top - mm(6);
+          }
+          page.page.drawText(safe(ln), { x: page.left, y, size: 7.5, color: INK });
+          y -= mm(4.2);
+        }
       }
+      footer(page, s.footer);
+    } else {
+      footer(p, s.footer);
     }
-    footer(p, s.footer);
   }
 
   // ── Material ──────────────────────────────────────────────────────────────
@@ -634,6 +681,14 @@ function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText
   }
   for (const cy of piece.crossLines ?? []) {
     stroke([2, cy], [piece.w - 2, cy], { color: GREY, width: 0.5, dash: [6, 2, 1, 2] });
+  }
+
+  // Reißverschluss-Linien (#87) — identische Felder wie SVG/Druck/Ansicht
+  for (const zx of piece.zipV ?? []) {
+    stroke([zx, 2], [zx, piece.h - 2], { color: INK, width: 0.3, dash: [1.5, 1.5] });
+  }
+  for (const zy of piece.zipH ?? []) {
+    stroke([2, zy], [piece.w - 2, zy], { color: INK, width: 0.3, dash: [1.5, 1.5] });
   }
 
   // Aufnäh-/Platzierungsfelder der Module auf dem Hauptteil

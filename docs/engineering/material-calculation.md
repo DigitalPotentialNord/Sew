@@ -334,7 +334,7 @@ Gesamtfläche Zuschnitt: 0,071 m²  ·  Verschnitt: ca. 18 %
 | **T-M-09** | Meter ist auf 10 mm aufgerundet | `% 10 === 0` |
 | **T-M-10** | Geschätzte Mengen ≤ exakte Mengen anzeigen? **Nein** — Reihenfolge ist Materialart | – |
 | **T-M-11** | Property: Für jedes Projekt ist `meter ≥ fläche / breite` (Packen kann nicht besser als Fläche sein) | fast-check, 5.000 Fälle |
-| **T-M-12** | Property: `+1 Modul` erhöht Meter **nie** | fast-check |
+| **T-M-12** | ~~Property: `+1 Modul` erhöht Meter **nie**~~ — **korrigiert in Phase 4**: Der Nesting-Turnier-Heuristik ist Monotonie NICHT garantiert (ein zusätzliches Teil kann eine bessere Gesamtpackung freischalten und `usedHeightMm` senken). Garantiert sind nur: gültiger Plan (Abstand ≥ gap, Konturen disjunkt) und die Flächen-Untergrenze T-M-11. Die Kaufmenge stammt immer aus einem gültigen Plan — sie ist nie als „optimal“ ausgewiesen. | Heuristik-Vertrag, s. PHASE-4.md |
 
 **T-M-11 ist die wichtigste Invariante:** Der gepackte Meter kann **nie kleiner** sein als Fläche
 geteilt durch Breite — sonst ist der Packing-Algorithmus kaputt (Überlappung). Das ist ein

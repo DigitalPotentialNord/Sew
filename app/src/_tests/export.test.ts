@@ -1,6 +1,6 @@
 /** T-X: Exportvertrag — SVG (1 Einheit = 1 mm), A4-Kachelung, Druck-HTML, Dateinamen. */
 import { describe, it, expect } from 'vitest';
-import { buildPrintHtml, fileName, PAGE, tilePiece, timestampForFile, toSvg, totalPages, type PrintStrings } from '../core/export';
+import { buildPrintHtml, fileName, manufacturingFileName, PAGE, tilePiece, timestampForFile, toSvg, totalPages, type PrintStrings } from '../core/export';
 import { construct } from '../core/construction';
 import { mm } from '../core/geometry';
 import { buildTemplate } from '../core/project';
@@ -119,9 +119,15 @@ describe('A4-Kachelung (T-X-03)', () => {
     }
   });
 
-  it('Seitenzahl ist 5 + Summe aller Kacheln (inkl. Anleitung)', () => {
+  it('Seitenzahl spiegelt die Druck-Paginierung exakt (#99)', () => {
+    // Vertrag: totalPages == Anzahl der `.page`-Abschnitte in buildPrintHtml.
+    // Deckblatt/Material/Zuschnitt/Klebematrix/Anleitung paginieren nach
+    // Zeilenkapazität — die alte Formel „5 + Kacheln“ galt nur, solange jede
+    // Sektion auf eine Seite passte.
     const cut = strick.pieces.filter((p) => p.kind === 'cut');
-    expect(totalPages(strick)).toBe(5 + cut.reduce((a, p) => a + tilePiece(p).length, 0));
+    const tiles = cut.reduce((a, p) => a + tilePiece(p).length, 0);
+    expect(totalPages(strick)).toBeGreaterThanOrEqual(5 + tiles);
+    expect(totalPages(strick)).toBeLessThanOrEqual(5 + tiles + strick.operations.length);
   });
 });
 
@@ -166,9 +172,20 @@ describe('Druck-HTML (Slice I)', () => {
     expect(evil).toContain('&lt;script&gt;');
   });
 
-  it('offene Warnungen erscheinen auf dem Deckblatt', () => {
-    const withWarn = buildPrintHtml(schmuck, 'X', strings, [], [], ['Kanal zu 99 % voll']);
+  it('offene Warnungen erscheinen vollständig auf eigenen Druckseiten', () => {
+    const warnings = ['Kanal zu 99 % voll'];
+    const withWarn = buildPrintHtml(
+      schmuck,
+      'X',
+      strings,
+      schmuck.materials.map((m) => ({ label: m.labelKey, amount: `${m.amount} ${m.unit}`, certainty: m.certainty, basis: m.basisKey })),
+      schmuck.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
+      warnings,
+    );
+    expect(withWarn).toContain('class="page warning-page"');
     expect(withWarn).toContain('Kanal zu 99 % voll');
+    expect((withWarn.match(/class="page warning-page"/g) ?? []).length).toBe(1);
+    expect((withWarn.match(/<section class="page/g) ?? []).length).toBe(totalPages(schmuck, warnings.length));
   });
 });
 
@@ -184,6 +201,35 @@ describe('Dateinamen (T-X-06)', () => {
   it('leerer Name bekommt einen Fallback', () => {
     expect(fileName('', 'muster', 'svg')).toBe('organizer_muster.svg');
     expect(fileName('---', 'muster', 'svg')).toBe('organizer_muster.svg');
+  });
+
+  it('Fertigungsdateien enthalten Projekt, Form, Maße und UTC-Datum stabil', () => {
+    const date = new Date('2026-12-05T23:59:00Z');
+    const svg = manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'svg', 'book', 240, 200, date);
+    expect(svg).toBe('creme-brulee-taeschen_schnittmuster_book-240x200-2026-12-05.svg');
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'pdf', 'book', 240, 200, date)).toMatch(/\.pdf$/);
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'anleitung', 'html', 'book', 240, 200, date)).toMatch(/\.html$/);
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'einkaufsliste', 'txt', 'book', 240, 200, date)).toMatch(/\.txt$/);
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'svg', 'book', 240, 200, date)).toBe(svg);
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'svg', 'book', 241, 200, date)).not.toBe(svg);
+    expect(manufacturingFileName('Etui', 'schnittmuster', 'svg', 'book', 240.5, 200, date)).toContain('240p5x200');
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'svg', 'round', 240, 200, date)).not.toBe(svg);
+    expect(manufacturingFileName('Crème brûlée / Täschen', 'schnittmuster', 'svg', 'book', 240, 200, new Date('2026-12-06T00:00:00Z'))).not.toBe(svg);
+    const hostile = manufacturingFileName('../..\\\\CON\u0000|?*', 'schnittmuster', 'svg', 'book', 240, 200, date);
+    expect(hostile).not.toMatch(/[\\/<>:"|?*]/);
+    expect([...hostile].every((char) => char.charCodeAt(0) >= 32)).toBe(true);
+    expect(svg).not.toMatch(/[\\/<>:"|?*]/);
+  });
+
+  it('lange Unicode-Projektnamen bleiben sicher und begrenzt', () => {
+    const name = manufacturingFileName(`${'Ö'.repeat(200)} Organizer`, 'schnittmuster', 'svg', 'book', 240, 200, new Date('2026-01-01T00:00:00Z'));
+    expect(name.length).toBeLessThan(150);
+    expect(name).toMatch(/^[a-z0-9-]+_[a-z0-9-]+_[a-z0-9-]+\.svg$/);
+  });
+
+  it('ungültige Maße werden abgelehnt', () => {
+    expect(() => manufacturingFileName('Etui', 'schnittmuster', 'svg', 'book', NaN, 200, new Date('2026-01-01T00:00:00Z'))).toThrow(RangeError);
+    expect(() => manufacturingFileName('Etui', 'schnittmuster', 'svg', 'book', 240, -1, new Date('2026-01-01T00:00:00Z'))).toThrow(RangeError);
   });
 
   it('Zeitstempel ist sortierbar und ohne Doppelpunkte', () => {

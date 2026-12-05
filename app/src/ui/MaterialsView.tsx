@@ -1,7 +1,7 @@
 /** Materialplan: echte regelbasierte Berechnung, Einkaufs-Checkliste, Export & Stoffbreiten-Presets. */
 import { useEffect, useState } from 'react';
 import { mm } from '../core/geometry';
-import { downloadText, fileName } from '../core/export';
+import { downloadText, manufacturingFileName } from '../core/export';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { fmtMm, materialSpec, t } from '../i18n/de';
@@ -16,6 +16,7 @@ const ORDER: readonly string[] = [
   'interfacing',
   'batting',
   'vinyl',
+  'mesh',
   'elastic',
   'zipper',
   'webbing',
@@ -86,6 +87,18 @@ export function MaterialsView(): JSX.Element {
     saveChecked(project.id, empty);
   };
 
+  // Quellen-Namen aus den qualifizierten IDs ableiten: `modulId:teilId` →
+  // „<Teilname> (<Modul-Typ>)“. Modul-Typ aus der Konstruktion (instanceId → typeId).
+  const sourceLabel = (qid: string): string => {
+    const sep = qid.indexOf(':');
+    const piecePart = sep >= 0 ? qid.slice(sep + 1) : qid;
+    const modPart = sep >= 0 ? qid.slice(0, sep) : undefined;
+    const modType = modPart ? c.modules.find((mm2) => mm2.instanceId === modPart)?.typeId : undefined;
+    const piece = c.pieces.find((pc) => pc.id === piecePart);
+    const pieceName = piece ? t(piece.nameKey) : piecePart;
+    return modType ? `${pieceName} · ${modType}` : pieceName;
+  };
+
   const buildPlainList = (): string => {
     const lines = [
       `Einkaufsliste – ${project.name}`,
@@ -95,7 +108,21 @@ export function MaterialsView(): JSX.Element {
         const mark = checked.has(itemKey(m)) ? '[x]' : '[ ]';
         const amt = m.display ?? formatAmount(m.amount, m.unit);
         const length = m.totalLengthMm !== undefined ? ` · ${t('mat.lengthTotal', { length: m.totalLengthMm })}` : '';
-        return `${mark} ${labelOf(m)} (${materialSpec(m.spec, m.labelKey)}): ${amt}${length}`;
+        // Ehrliche Kennzeichnung (#96): geschätzte Mengen IMMER als „ca.“,
+        // plus Grundlage, Herkunft, Einzelposten und Kaufhinweis — die
+        // Kopie darf keine Information verlieren, die die Ansicht zeigt.
+        const cert = m.certainty === 'estimated' ? ` (${t('mat.tab.certaintyEstimatedShort')})` : '';
+        const basis =
+          (m.basisKey === 'basis.flaeche' || m.basisKey === 'basis.flaecheOne') && typeof m.basisValues.breite === 'number'
+            ? t(`${m.basisKey}Display`, { ...m.basisValues, breite: fmtMm(m.basisValues.breite, unit) })
+            : t(m.basisKey, m.basisValues);
+        const src = m.sources.length > 0 ? ` · ${t('mat.tab.sources')}: ${m.sources.map(sourceLabel).join(', ')}` : '';
+        const parts =
+          m.parts && m.parts.length > 0
+            ? ` · ${t('mat.tab.partsLabel')}: ${m.parts.map((pp) => `${formatAmount(pp.amount, pp.unit)} (${pp.sources.map(sourceLabel).join(', ')})`).join(' + ')}`
+            : '';
+        const hint = m.purchaseHintKey ? ` · ${t(m.purchaseHintKey)}` : '';
+        return `${mark} ${labelOf(m)} (${materialSpec(m.spec, m.labelKey)}): ${amt}${cert}${length} — ${basis}${src}${parts}${hint}`;
       }),
     ];
     return lines.join('\n');
@@ -106,7 +133,11 @@ export function MaterialsView(): JSX.Element {
       await navigator.clipboard.writeText(buildPlainList());
       toast(t('mat.copied'), 'ok');
     } catch {
-      downloadText(fileName(project.name, 'einkaufsliste', 'txt'), 'text/plain;charset=utf-8', buildPlainList());
+      downloadText(
+        manufacturingFileName(project.name, 'einkaufsliste', 'txt', project.base.form, c.flap.w, c.flap.h),
+        'text/plain;charset=utf-8',
+        buildPlainList(),
+      );
       toast(t('mat.exportedTxt'), 'ok');
     }
   };
@@ -137,7 +168,11 @@ export function MaterialsView(): JSX.Element {
               icon="download"
               disabled={sorted.length === 0}
               onClick={() => {
-                downloadText(fileName(project.name, 'einkaufsliste', 'txt'), 'text/plain;charset=utf-8', buildPlainList());
+                downloadText(
+                  manufacturingFileName(project.name, 'einkaufsliste', 'txt', project.base.form, c.flap.w, c.flap.h),
+                  'text/plain;charset=utf-8',
+                  buildPlainList(),
+                );
                 toast(t('mat.exportedTxt'), 'ok');
               }}
             >
@@ -190,6 +225,25 @@ export function MaterialsView(): JSX.Element {
                         {(m.basisKey === 'basis.flaeche' || m.basisKey === 'basis.flaecheOne') && typeof m.basisValues.breite === 'number'
                           ? t(`${m.basisKey}Display`, { ...m.basisValues, breite: fmtMm(m.basisValues.breite, unit) })
                           : t(m.basisKey, m.basisValues)}
+                        {m.sources.length > 0 ? (
+                          <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>
+                            {t('mat.tab.sourcesLabel')}: {m.sources.map(sourceLabel).join(', ')}
+                          </div>
+                        ) : null}
+                        {m.parts && m.parts.length > 0 ? (
+                          <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>
+                            {t('mat.tab.partsLabel')}:{' '}
+                            {m.parts.map((pp, pi) => (
+                              <span key={pi}>
+                                {pi > 0 ? ' + ' : ''}
+                                {formatAmount(pp.amount, pp.unit)} ({pp.sources.map(sourceLabel).join(', ')})
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {m.purchaseHintKey ? (
+                          <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>{t(m.purchaseHintKey)}</div>
+                        ) : null}
                       </td>
                     </tr>
                   );

@@ -1,7 +1,7 @@
 /** Schnittmuster: echte Teile aus der Konstruktion, Detail-Vorschau, SVG- und PDF-Export, A4-Aufteilung. */
 import { useState } from 'react';
-import { mm, polygonPath, roundedRectPath } from '../core/geometry';
-import { canExport, downloadText, fileName, tilePiece, timestampForFile, toSvg, totalPages } from '../core/export';
+import { mm } from '../core/geometry';
+import { buildSinglePieceSvg, canExport, downloadText, fileName, manufacturingFileName, pieceVisualMarkings, tilePiece, toSvg, totalPages } from '../core/export';
 import { industrialSpec } from '../core/industrial';
 import type { ComputedPiece } from '../core/construction';
 import { useStore } from '../state/store';
@@ -14,58 +14,43 @@ import { Button, Panel, Switch } from './parts/primitives';
 const SEAM_PRESETS = [7, 10, 12, 15] as const;
 const pieceKey = (piece: ComputedPiece): string => `${piece.sourceModuleId ?? 'base'}:${piece.id}`;
 
-function escXml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function buildSinglePieceSvg(p: ComputedPiece, name: string): string {
-  const pad = 10;
-  const safeName = escXml(name);
-  const hasSA = p.netW < p.w || p.netH < p.h;
-  const netRadius = Math.max(0, p.radius - Math.min(p.netRect.x, p.netRect.y));
-  const outer = p.cutPoly && p.cutPoly.length >= 3
-    ? polygonPath(p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })))
-    : roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius);
-  const net = hasSA
-    ? (p.poly && p.poly.length >= 3
-      ? polygonPath(p.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })))
-      : roundedRectPath(p.netRect, netRadius))
-    : '';
-  const foldPath =
-    p.foldEdge === 'top'
-      ? `M2,0 H${p.w - 2}`
-      : p.foldEdge === 'bottom'
-        ? `M2,${p.h} H${p.w - 2}`
-        : p.foldEdge === 'left'
-          ? `M0,2 V${p.h - 2}`
-          : p.foldEdge === 'right'
-            ? `M${p.w},2 V${p.h - 2}`
-            : '';
-  const grainSvg =
-    p.grain === 'crosswise'
-      ? `  <path d="M6,${p.h / 2} H${Math.max(12, p.w - 6)} M${Math.max(12, p.w - 6) - 4},${p.h / 2 - 2.5} L${Math.max(12, p.w - 6)},${p.h / 2} L${Math.max(12, p.w - 6) - 4},${p.h / 2 + 2.5}" fill="none" stroke="#5e5c57" stroke-width="0.3" />`
-      : p.grain === 'lengthwise'
-        ? `  <path d="M${p.w / 2},6 V${Math.max(12, p.h - 6)} M${p.w / 2 - 2.5},10 L${p.w / 2},6 L${p.w / 2 + 2.5},10" fill="none" stroke="#5e5c57" stroke-width="0.3" />`
-        : '';
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${p.w + pad * 2}mm" height="${p.h + pad * 2}mm" viewBox="${-pad} ${-pad} ${p.w + pad * 2} ${p.h + pad * 2}">`,
-    `  <title>${safeName}</title>`,
-    `  <path d="${outer}" fill="none" stroke="#181715" stroke-width="0.4" />`,
-    hasSA ? `  <path d="${net}" fill="none" stroke="#706e68" stroke-width="0.3" stroke-dasharray="3 2" />` : '',
-    foldPath ? `  <path d="${foldPath}" fill="none" stroke="#2d6e5f" stroke-width="0.5" stroke-dasharray="4 2" />` : '',
-    ...(p.spineLines ?? []).map((sx) => `  <path d="M${sx},2 V${p.h - 2}" fill="none" stroke="#2d6e5f" stroke-width="0.5" stroke-dasharray="4 2" />`),
-    ...(p.placements ?? []).map(
-      (pl) =>
-        `  <rect x="${pl.rect.x}" y="${pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" fill="none" stroke="#5e5c57" stroke-width="0.3" stroke-dasharray="2 2" />` +
-        `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.2}" text-anchor="middle" font-size="3.2" fill="#5e5c57">${escXml(pl.label)}</text>`,
-    ),
-    grainSvg,
-    `  <text x="${p.w / 2}" y="${p.h / 2}" text-anchor="middle" font-family="sans-serif" font-size="5" fill="#181715">${safeName} (${p.count}x, ${p.w}x${p.h} mm)</text>`,
-    `</svg>`,
-  ]
-    .flat()
-    .filter(Boolean)
-    .join('\n');
+/** Einzelteil-Karte aus der gemeinsamen Markierungsquelle (#87). */
+function PieceCardSvg({ p }: { p: ComputedPiece }): JSX.Element {
+  const m = pieceVisualMarkings(p);
+  const maxW = 200;
+  const maxH = 130;
+  const s = Math.min(maxW / Math.max(1, p.w), maxH / Math.max(1, p.h));
+  const sw = (base: number): number => Math.max(0.3, base / s);
+  return (
+    <svg width={Math.max(20, p.w * s)} height={Math.max(20, p.h * s)} viewBox={`0 0 ${p.w} ${p.h}`} role="img" aria-label={t(p.nameKey)}>
+      <path d={m.cutPath} fill="#fff" stroke="var(--ink)" strokeWidth={sw(1)} />
+      {m.sewPath ? <path d={m.sewPath} fill="none" stroke="var(--ink-3)" strokeWidth={sw(0.8)} strokeDasharray={`${4 / s} ${3 / s}`} /> : null}
+      {m.foldPath ? <path d={m.foldPath} fill="none" stroke="var(--geo-fold)" strokeWidth={sw(1)} strokeDasharray={`${5 / s} ${2 / s}`} /> : null}
+      {m.spinePaths.map((d, i) => (
+        <path key={`sp${i}`} d={d} fill="none" stroke="var(--geo-fold)" strokeWidth={sw(1)} strokeDasharray={`${5 / s} ${2 / s}`} />
+      ))}
+      {m.crossPaths.map((d, i) => (
+        <path key={`cr${i}`} d={d} fill="none" stroke="var(--geo-fold)" strokeWidth={sw(1)} strokeDasharray={`${5 / s} ${2 / s}`} />
+      ))}
+      {m.zipPaths.map((d, i) => (
+        <path key={`zp${i}`} d={d} fill="none" stroke="var(--ink)" strokeWidth={sw(0.9)} strokeDasharray={`${1.5 / s} ${1.5 / s}`} />
+      ))}
+      {m.placements.map((pl, i) => (
+        <rect
+          key={`pl${i}`}
+          x={pl.rect.x}
+          y={pl.rect.y}
+          width={pl.rect.w}
+          height={pl.rect.h}
+          fill="none"
+          stroke="var(--ink-2)"
+          strokeWidth={sw(0.7)}
+          strokeDasharray={`${3 / s} ${2 / s}`}
+        />
+      ))}
+      {m.grainPath ? <path d={m.grainPath} fill="none" stroke="var(--ink-2)" strokeWidth={sw(0.8)} /> : null}
+    </svg>
+  );
 }
 
 export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => void; onPrintInstructions: () => void }): JSX.Element {
@@ -87,7 +72,11 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
       toast(eligibility.errorCount > 0 ? t('toast.blocked', { n: eligibility.errorCount }) : t('toast.blockedPlan'), 'error');
       return;
     }
-    downloadText(fileName(project.name, 'schnittmuster', 'svg'), 'image/svg+xml', toSvg(c));
+    downloadText(
+      manufacturingFileName(project.name, 'schnittmuster', 'svg', project.base.form, c.flap.w, c.flap.h),
+      'image/svg+xml',
+      toSvg(c),
+    );
     toast(t('toast.svgSaved'), 'ok');
   };
 
@@ -207,11 +196,6 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
 
         <div className="piece-grid">
           {cut.map((p) => {
-            const maxW = 200;
-            const maxH = 130;
-            const s = Math.min(maxW / Math.max(1, p.w), maxH / Math.max(1, p.h));
-            const hasSA = p.netW < p.w || p.netH < p.h;
-            const netRadius = Math.max(0, p.radius - Math.min(p.netRect.x, p.netRect.y));
             const srcMod = p.sourceModuleId ? c.modules.find((m) => m.instanceId === p.sourceModuleId) : undefined;
             const srcSpec = srcMod ? industrialSpec(srcMod.typeId) : undefined;
             return (
@@ -227,72 +211,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                   </div>
                 ) : null}
                 <div className="piece-card-svg">
-                  <svg width={Math.max(20, p.w * s)} height={Math.max(20, p.h * s)} viewBox={`0 0 ${p.w} ${p.h}`} role="img" aria-label={t(p.nameKey)}>
-                    <path
-                      d={p.cutPoly && p.cutPoly.length >= 3 ? polygonPath(p.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath({ x: mm(0), y: mm(0), w: p.w, h: p.h }, p.radius)}
-                      fill="#fff"
-                      stroke="var(--ink)"
-                      strokeWidth={Math.max(0.4, 1 / s)}
-                    />
-                    {hasSA ? (
-                      <path
-                        d={p.poly && p.poly.length >= 3 ? polygonPath(p.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath(p.netRect, netRadius)}
-                        fill="none"
-                        stroke="var(--ink-3)"
-                        strokeWidth={Math.max(0.3, 0.8 / s)}
-                        strokeDasharray={`${4 / s} ${3 / s}`}
-                      />
-                    ) : null}
-                    {p.foldEdge === 'top' ? (
-                      <path d={`M2,0 H${p.w - 2}`} stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ) : p.foldEdge === 'bottom' ? (
-                      <path d={`M2,${p.h} H${p.w - 2}`} stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ) : p.foldEdge === 'left' ? (
-                      <path d={`M0,2 V${p.h - 2}`} stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ) : p.foldEdge === 'right' ? (
-                      <path d={`M${p.w},2 V${p.h - 2}`} stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ) : null}
-                    {(p.spineLines ?? []).map((sx) => (
-                      <path key={`sp${sx}`} d={`M${sx},2 V${p.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ))}
-                    {(p.crossLines ?? []).map((cy) => (
-                      <path key={`cr${cy}`} d={`M2,${cy} H${p.w - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
-                    ))}
-                    {(p.placements ?? []).map((pl) => (
-                      <rect
-                        key={`pl-${pl.label}-${Math.round(pl.rect.x)}-${Math.round(pl.rect.y)}`}
-                        x={pl.rect.x}
-                        y={pl.rect.y}
-                        width={pl.rect.w}
-                        height={pl.rect.h}
-                        fill="none"
-                        stroke="var(--ink-2)"
-                        strokeWidth={Math.max(0.3, 0.7 / s)}
-                        strokeDasharray={`${3 / s} ${2 / s}`}
-                      />
-                    ))}
-                    {p.grain === 'crosswise' ? (
-                      <>
-                        <path d={`M${3 / s},${p.h / 2} H${Math.max(6 / s, p.w - 3 / s)}`} stroke="var(--ink-2)" strokeWidth={Math.max(0.3, 0.8 / s)} />
-                        <path
-                          d={`M${p.w - 8 / s},${p.h / 2 - 3 / s} L${p.w - 3 / s},${p.h / 2} L${p.w - 8 / s},${p.h / 2 + 3 / s}`}
-                          fill="none"
-                          stroke="var(--ink-2)"
-                          strokeWidth={Math.max(0.3, 0.8 / s)}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <path d={`M${p.w / 2},${3 / s} V${Math.max(6 / s, p.h - 3 / s)}`} stroke="var(--ink-2)" strokeWidth={Math.max(0.3, 0.8 / s)} />
-                        <path
-                          d={`M${p.w / 2 - 3 / s},${8 / s} L${p.w / 2},${3 / s} L${p.w / 2 + 3 / s},${8 / s}`}
-                          fill="none"
-                          stroke="var(--ink-2)"
-                          strokeWidth={Math.max(0.3, 0.8 / s)}
-                        />
-                      </>
-                    )}
-                  </svg>
+                  <PieceCardSvg p={p} />
                 </div>
                 <div className="piece-card-meta">
                   <span>
@@ -306,6 +225,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     {t('pattern.inspect')}
                   </button>
                 </div>
+                {p.noteKey ? <p className="hint" style={{ margin: '6px 0 0' }}>{t(p.noteKey)}</p> : null}
               </div>
             );
           })}
@@ -314,7 +234,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
         {inspected ? (() => {
           const tiles = tilePiece(inspected);
           const hasSA = inspected.netW < inspected.w || inspected.netH < inspected.h;
-          const netRadius = Math.max(0, inspected.radius - Math.min(inspected.netRect.x, inspected.netRect.y));
+          const marks = pieceVisualMarkings(inspected);
           const maxW = 460;
           const maxH = 320;
           const s = Math.min(maxW / Math.max(1, inspected.w), maxH / Math.max(1, inspected.h));
@@ -353,6 +273,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                       {inspected.count}× · {t(`mat.${inspected.material}`)} · {fmtMm(inspected.w, unit)} × {fmtMm(inspected.h, unit)}
                       {hasSA ? ` (Nähmaß ${fmtMm(inspected.netW, unit)} × ${fmtMm(inspected.netH, unit)})` : ''}
                     </p>
+                    {inspected.noteKey ? <p className="hint" style={{ margin: '2px 0 0' }}>{t(inspected.noteKey)}</p> : null}
                   </div>
                   <Button size="sm" icon="close" onClick={() => setInspectId(null)} ariaLabel={t('shortcuts.close')} />
                 </div>
@@ -370,21 +291,17 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     role="img"
                     aria-label={pName}
                   >
-                    <path
-                      d={inspected.cutPoly && inspected.cutPoly.length >= 3 ? polygonPath(inspected.cutPoly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath({ x: mm(0), y: mm(0), w: inspected.w, h: inspected.h }, inspected.radius)}
-                      fill="#fff"
-                      stroke="var(--ink)"
-                      strokeWidth={Math.max(0.5, 1.2 / s)}
-                    />
-                    {hasSA ? (
-                      <path
-                        d={inspected.poly && inspected.poly.length >= 3 ? polygonPath(inspected.poly.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) }))) : roundedRectPath(inspected.netRect, netRadius)}
-                        fill="none"
-                        stroke="var(--ink-3)"
-                        strokeWidth={Math.max(0.4, 0.9 / s)}
-                        strokeDasharray={`${4 / s} ${3 / s}`}
-                      />
+                    <path d={marks.cutPath} fill="#fff" stroke="var(--ink)" strokeWidth={Math.max(0.5, 1.2 / s)} />
+                    {marks.sewPath ? (
+                      <path d={marks.sewPath} fill="none" stroke="var(--ink-3)" strokeWidth={Math.max(0.4, 0.9 / s)} strokeDasharray={`${4 / s} ${3 / s}`} />
                     ) : null}
+                    {marks.foldPath ? (
+                      <path d={marks.foldPath} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    ) : null}
+                    {marks.zipPaths.map((d, zi) => (
+                      <path key={`mzp${zi}`} d={d} fill="none" stroke="var(--ink)" strokeWidth={Math.max(0.4, 0.9 / s)} strokeDasharray={`${1.5 / s} ${1.5 / s}`} />
+                    ))}
+                    {marks.grainPath ? <path d={marks.grainPath} fill="none" stroke="var(--ink-2)" strokeWidth={Math.max(0.4, 0.8 / s)} /> : null}
                     {reinfMarks.length > 0 ? (
                       <g transform={`translate(${inspected.netRect.x}, ${inspected.netRect.y})`}>
                         {reinfMarks.map((mk, idx) =>
@@ -400,11 +317,11 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                         )}
                       </g>
                     ) : null}
-                    {(inspected.spineLines ?? []).map((sx) => (
-                      <path key={`msp${sx}`} d={`M${sx},2 V${inspected.h - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    {marks.spinePaths.map((d, i) => (
+                      <path key={`msp${i}`} d={d} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
                     ))}
-                    {(inspected.crossLines ?? []).map((cy) => (
-                      <path key={`mcr${cy}`} d={`M2,${cy} H${inspected.w - 2}`} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
+                    {marks.crossPaths.map((d, i) => (
+                      <path key={`mcr${i}`} d={d} fill="none" stroke="var(--geo-fold)" strokeWidth={Math.max(0.4, 1 / s)} strokeDasharray={`${5 / s} ${2 / s}`} />
                     ))}
                     {(inspected.placements ?? []).map((pl) => (
                       <g key={`mpl-${pl.label}-${Math.round(pl.rect.x)}-${Math.round(pl.rect.y)}`}>
@@ -491,9 +408,9 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                           return;
                         }
                         downloadText(
-                          fileName(`${project.name}-${pName}`, 'teil', 'svg'),
+                          manufacturingFileName(`${project.name}-${pName}`, 'teil', 'svg', project.base.form, inspected.w, inspected.h),
                           'image/svg+xml',
-                          buildSinglePieceSvg(inspected, pName),
+                          buildSinglePieceSvg(inspected, pName, inspected.noteKey ? t(inspected.noteKey) : undefined),
                         );
                         toast(t('toast.svgSaved'), 'ok');
                       }}
@@ -540,8 +457,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           </Button>
         </div>
         <p className="hint" style={{ marginTop: 12 }}>
-          Dateiname: <span className="mono">{fileName(project.name, 'schnittmuster', 'svg')}</span> · Stand{' '}
-          <span className="mono">{timestampForFile(new Date())}</span> · Praxiswerte{' '}
+          Dateiname: <span className="mono">{manufacturingFileName(project.name, 'schnittmuster', 'svg', project.base.form, c.flap.w, c.flap.h)}</span> · Praxiswerte{' '}
           <span className="mono">{c.practiceVersion}</span> · Konstruktion <span className="mono">{c.projectHash}</span>
         </p>
       </div>

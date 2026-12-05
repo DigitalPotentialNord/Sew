@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440mm" height="623mm" viewBox="0 0 1440 623">
+  <!-- Organizer Studio · Praxiswerte 1.4.0 · Hash edba4069 -->
+  <g id="calibration"><path d="M10,10 h50 v50 h-50 Z" fill="none" stroke="#111" stroke-width="0.3"/>
+    <text x="10" y="8" font-family="Helvetica,Arial,sans-serif" font-size="4" fill="#111">50 mm</text></g>
+  <g id="pieces">
+    <g id="sheet-fabric" data-material="fabric" data-fabric-width="1400" data-usable-width="1372" data-used-height="246" data-gap="10">
+      <rect x="20" y="75" width="1400" height="246" fill="none" stroke="#bbb" stroke-width="0.35"/>
+      <line x1="34" y1="75" x2="34" y2="321" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <line x1="1406" y1="75" x2="1406" y2="321" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <text x="20" y="72" font-family="Helvetica,Arial,sans-serif" font-size="4.5" fill="#444">fabric · 1400 mm (Nutzbreite 1372 mm · Abstand 10 mm · Höhe 246 mm)</text>
+      <g id="piece-panel-aussen" data-piece="panel-aussen" data-instance="p0:panel-aussen#1" data-name-key="form.rect-zip.piece.body" data-count="1" data-copy="1" data-material="fabric" data-rotation="0">
+      <path d="M34,75 H274 V321 H34 Z" class="cut" fill="none" stroke="#111" stroke-width="0.4"/>
+      <path d="M44,85 H264 V311 H44 Z" class="sew" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>
+      <path d="M42,198 H266" class="grain" fill="none" stroke="#111" stroke-width="0.25"/>
+      <path d="M262,195.5 L266,198 L262,200.5" fill="none" stroke="#111" stroke-width="0.25"/>
+      <path d="M36,195 H272" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>
+      <path d="M36,201 H272" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>
+      <path d="M44,77 V319" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>
+      <path d="M264,77 V319" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>
+      <text x="154" y="198" class="label" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">panel-aussen · 240×246 mm</text>
+      </g>
+    </g>
+    <g id="sheet-lining" data-material="lining" data-fabric-width="1400" data-usable-width="1372" data-used-height="246" data-gap="10">
+      <rect x="20" y="349" width="1400" height="246" fill="none" stroke="#bbb" stroke-width="0.35"/>
+      <line x1="34" y1="349" x2="34" y2="595" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <line x1="1406" y1="349" x2="1406" y2="595" stroke="#ccc" stroke-width="0.25" stroke-dasharray="4 3"/>
+      <text x="20" y="346" font-family="Helvetica,Arial,sans-serif" font-size="4.5" fill="#444">lining · 1400 mm (Nutzbreite 1372 mm · Abstand 10 mm · Höhe 246 mm)</text>
+      <g id="piece-panel-futter" data-piece="panel-futter" data-instance="p1:panel-futter#1" data-name-key="piece.panel-futter" data-count="1" data-copy="1" data-material="lining" data-rotation="0">
+      <path d="M34,349 H274 V595 H34 Z" class="cut" fill="none" stroke="#111" stroke-width="0.4"/>
+      <path d="M44,359 H264 V585 H44 Z" class="sew" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>
+      <path d="M42,472 H266" class="grain" fill="none" stroke="#111" stroke-width="0.25"/>
+      <path d="M262,469.5 L266,472 L262,474.5" fill="none" stroke="#111" stroke-width="0.25"/>
+      <path d="M36,469 H272" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>
+      <path d="M36,475 H272" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>
+      <path d="M44,351 V593" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>
+      <path d="M264,351 V593" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>
+      <text x="154" y="472" class="label" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">panel-futter · 240×246 mm</text>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -14,6 +14,8 @@ export type MaterialKind =
   | 'interfacing'
   | 'batting'
   | 'vinyl'
+  /** Netzstoff (Fenster-Netz, M17) — fachlich eigene Materialart, KEINE Vinylfolie (#123). */
+  | 'mesh'
   | 'elastic'
   | 'zipper'
   | 'button'
