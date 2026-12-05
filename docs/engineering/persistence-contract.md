@@ -66,6 +66,24 @@ Alle Lesevorgänge laufen über `safeRead`/`safeParse` und werfen nicht. Alle
 Schreibvorgänge laufen über `writeKey`/`removeKey` und liefern
 `StorageWriteResult { ok, reason?: 'quota'|'unavailable'|'limit'|'unknown' }`.
 
+### 3.1 Sitzungs-Komfortdaten (nicht Projektbestand)
+
+Drei Schlüssel liegen bewusst **außerhalb** dieses Vertrags. Sie sind keine
+Projektdaten, nicht Teil von Undo/Redo, nicht im JSON-Export und nicht
+dirty-relevant:
+
+| Schlüssel | Inhalt | Verhalten bei Fehlern |
+| --- | --- | --- |
+| `sew:steps-done:<projectId>` | `{version, done:{stepId: fingerprint}}` (#109) | Lesen/Schreiben in `try/catch`, Fehler werden ignoriert |
+| `sew:mat-checked:<projectId>` | Array der abgehakten Materialzeilen | dito |
+| `sew:notes:<projectId>` | Freitext-Notizen des Projekt-Tabs | dito |
+
+Begründung: Ein Haken oder eine Notiz darf niemals ein Speichern blockieren
+oder einen Fehler-Toast erzeugen — der Verlust ist ärgerlich, aber kein
+Datenverlust. Preis dieser Entscheidung: Die drei Angaben wandern **nicht** mit
+einem JSON-Export auf ein anderes Gerät und werden beim Löschen eines Projekts
+nicht aufgeräumt (siehe §12.8).
+
 ---
 
 ## 4. Identität: gespeichert vs. geändert (#76, #118)
@@ -236,7 +254,8 @@ leeren Bildschirm endet.
 - **Laden** aktiviert den Eintrag und schreibt `current`.
 - **Löschen** entfernt den Eintrag; war es das aktive Projekt, wird zusätzlich
   `current` entfernt und auf eine Vorlage gewechselt. Der Toast sagt, was
-  passiert ist („aktives Projekt gelöscht“ vs. „Projekt gelöscht“).
+  passiert ist („aktives Projekt gelöscht“ vs. „Projekt gelöscht“). Die
+  Komfortdaten aus §3.1 bleiben dabei stehen (bewusste Grenze, §12.8).
 - **Duplizieren** erzeugt eine neue `id`, schreibt in die Bibliothek und meldet
   Fehler ehrlich; bei Limit wird **nicht** stillschweigend das älteste Projekt
   entfernt.
@@ -271,14 +290,16 @@ Der Haken gehört zum **Inhalt** des Schritts, nicht zu seiner ID:
 | --- | --- |
 | Import-Pipeline strikt/tolerant, Ablehnungsfälle, Bytegleichheit | `src/_tests/persistence-contract.test.ts` |
 | Undo/Redo-Vollzustand, MergeKeys, saved/dirty, Bibliothek, Quota | `src/_tests/store-integrity.test.ts` |
+| 60er-History-Limit, Auswahl-Bereinigung nach Undo, Verwerfen-Rückfrage (`pendingDiscard`) inkl. Bestätigung, `resetToSaved`, „ungültiger Import öffnet keine Rückfrage“ | `src/_tests/store-integrity.test.ts` (Describe „Lebenszyklus-Grenzen“) |
 | Start/Recovery/Quarantäne/Draft, defekte Bibliothek, Lesesperre | `src/_tests/store-bootstrap.test.ts` |
 | Undo/Redo-Property, willkürliche Storage-Inhalte | `src/_tests/persistence-property.test.ts` |
 | Haken-Identität, Stale-Reset, Legacy-Format | `src/_tests/progress.test.ts` |
 | Dismiss-Identität, Fehler nie quittierbar | `src/_tests/fixes.test.ts` |
 | Echter Reload, Tab-Neustart, Datei-Dialog, `beforeunload`, Löschen des aktiven Projekts | `tests/persistence.spec.ts` (Playwright, 7 Tests) |
 
-Stand 5.12.2026: CI-Lauf zu PR #128 grün — Typecheck, Lint, 755 Unit-Tests
-(43 Dateien), Build, Bundle-Budget und Playwright (119 Tests, 0 Fehler).
+Stand 5.12.2026: CI-Läufe grün — PR #128 mit Typecheck, Lint, 755 Unit-Tests
+(43 Dateien), Build, Bundle-Budget und Playwright (119 Tests, 0 Fehler); der
+Nachtrag (5 weitere Lifecycle-Tests, §3.1/§12.8) hebt den Stand auf 760 Tests.
 
 ---
 
@@ -302,3 +323,13 @@ Stand 5.12.2026: CI-Lauf zu PR #128 grün — Typecheck, Lint, 755 Unit-Tests
 7. **Keine Konfliktlösung** zwischen Bibliothek und `current`: Ein bewusst
    geladenes Projekt gewinnt gegen den zuletzt offenen Stand (das ist die
    Nutzerabsicht).
+8. **Komfortdaten werden beim Löschen nicht aufgeräumt** (§3.1): Notizen,
+   Materialhaken und Anleitungs-Fortschritt eines gelöschten Projekts bleiben
+   unter ihrer Projekt-ID im Browser. Sie werden nie gelesen, solange keine
+   Datei mit derselben ID wieder importiert wird (dann sind sie wieder da —
+   für exportierte und erneut importierte Projekte ist das gewollt), belegen
+   aber dauerhaft Platz. Ein Aufräum-Pfad wäre eine eigene, kleine Änderung
+   an drei UI-Modulen und ist hier bewusst nicht enthalten.
+9. **Kein Test für parallele Tabs**: Der Vertrag sagt „letzter Schreiber
+   gewinnt“; ein Test würde ein Verhalten festschreiben, das die Spezifikation
+   nicht zusichert. Die Unit-Tests decken nur einen Tab ab.

@@ -396,7 +396,11 @@ describe('Geometrie-Matrix: 12 Grundformen × 27 Module', () => {
         }
       }
     }
-  });
+    // 324 Kombinationen × zwei Konstruktionen brauchen lokal ~3 s. Der
+    // Vitest-Default von 5 s ist auf geteilten CI-Runnern (43 Worker auf
+    // wenigen vCPUs) zu knapp und erzeugte Timeout-Rot ohne Assertion-Fehler
+    // (PR #128/#129). Der Test ist deterministisch — es fehlt nur die Zeit.
+  }, 60_000);
 
   it('Rotations- und Seam-Rect-Kontrakte gelten für alle Innenmodule', () => {
     for (const def of MODULES.filter((m) => !m.exterior)) {

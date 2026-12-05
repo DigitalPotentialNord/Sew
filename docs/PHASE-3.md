@@ -220,7 +220,7 @@ Zusätzlich:
 ```
 npx tsc --noEmit        → 0 Fehler
 npx eslint .            → 0 Fehler
-npx vitest run          → 755 Tests, 43 Dateien
+npx vitest run          → 760 Tests, 43 Dateien
 npm run build           → OK
 npm run size            → index 386,9 kB (Budget 460) · pdf 441,0 kB (Budget 460)
 npx playwright test     → lokal nicht ausführbar (keine Browser-Binaries,

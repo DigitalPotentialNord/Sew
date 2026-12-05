@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useStore, flushDraft } from '../state/store';
-import { buildTemplate, readDraft, projectFingerprint, STORAGE_KEYS } from '../core/project';
+import { buildTemplate, readDraft, projectFingerprint, toFile, STORAGE_KEYS } from '../core/project';
 import { construct } from '../core/construction';
 import { dismissKey, visibleFindings } from '../core/fixes';
 import { t } from '../i18n/de';
@@ -386,5 +386,93 @@ describe('Arbeitsstand (Auto-Recovery, #77)', () => {
       flushDraft();
     }).not.toThrow();
     expect(useStore.getState().dirty).toBe(true);
+  });
+});
+
+describe('Lebenszyklus-Grenzen (Verwerfen, History-Limit, Auswahl)', () => {
+  beforeEach(reset);
+  afterEach(() => flushDraft());
+
+  it('History ist auf 60 Einträge begrenzt und läuft stabil', () => {
+    for (let i = 0; i < 65; i += 1) {
+      useStore.getState().setPar((p) => ({ ...p, name: `N${i}` }), { mergeKey: `test:${i}` });
+    }
+    const s = useStore.getState();
+    expect(s.past).toHaveLength(60);
+    expect(s.project.name).toBe('N64');
+
+    for (let i = 0; i < 60; i += 1) useStore.getState().undo();
+    // Die ältesten fünf Schritte sind verworfen — der Ausgangsname ist nicht
+    // mehr erreichbar, aber der Zustand ist konsistent statt halb zurückgerollt.
+    expect(useStore.getState().project.name).toBe('N4');
+    expect(useStore.getState().past).toHaveLength(0);
+    useStore.getState().undo();
+    expect(useStore.getState().project.name).toBe('N4');
+
+    for (let i = 0; i < 60; i += 1) useStore.getState().redo();
+    expect(useStore.getState().project.name).toBe('N64');
+  });
+
+  it('Undo räumt eine Auswahl, die auf einem entfernten Modul steht', () => {
+    const id = useStore.getState().addModule('M01');
+    useStore.getState().select([id]);
+    useStore.setState({ session: { ...useStore.getState().session, hovered: id } });
+    expect(useStore.getState().session.selection).toEqual([id]);
+
+    useStore.getState().undo();
+    expect(useStore.getState().session.selection).toEqual([]);
+    expect(useStore.getState().session.hovered).toBeNull();
+  });
+
+  it('gültiger Import bei ungespeicherter Arbeit fragt nach und übernimmt erst nach Bestätigung', () => {
+    const file = toFile(buildTemplate('makeup'));
+    useStore.getState().addModule('M01');
+    const before = useStore.getState().project;
+
+    const res = useStore.getState().importProject(file);
+    expect(res).toEqual({ ok: false, blocked: true });
+    expect(useStore.getState().project).toBe(before);
+    expect(useStore.getState().pendingDiscard).toMatchObject({ kind: 'import' });
+
+    useStore.getState().confirmPendingDiscard();
+    expect(useStore.getState().project.id).toBe(file.project.id);
+    expect(useStore.getState().pendingDiscard).toBeNull();
+  });
+
+  it('ein ungültiger Import öffnet keine Rückfrage, die dann nichts übernimmt', () => {
+    const p = buildTemplate('makeup');
+    const broken = {
+      project: { ...p, modules: p.modules.map((m) => (m.typeId === 'M12' ? { ...m, params: { ...m.params, sections: 2.5 } } : m)) },
+    };
+    useStore.getState().addModule('M01');
+    const res = useStore.getState().importProject(broken);
+    expect(res.ok).toBe(false);
+    expect(res.blocked).toBeUndefined();
+    expect(res.message).toBeTruthy();
+    expect(useStore.getState().pendingDiscard).toBeNull();
+  });
+
+  it('„Auf Speicherstand zurücksetzen“ fragt bei dirty nach und stellt erst mit force wieder her', () => {
+    useStore.getState().save();
+    expect(useStore.getState().saved).toBe(true);
+    const savedId = useStore.getState().project.id;
+    const savedModules = useStore.getState().project.modules.length;
+
+    useStore.getState().addModule('M01');
+    expect(useStore.getState().project.modules).toHaveLength(savedModules + 1);
+
+    useStore.getState().resetToSaved();
+    expect(useStore.getState().pendingDiscard).toEqual({ kind: 'reset' });
+    expect(useStore.getState().project.modules).toHaveLength(savedModules + 1);
+
+    useStore.getState().resetToSaved({ force: true });
+    const s = useStore.getState();
+    expect(s.project.id).toBe(savedId);
+    expect(s.project.modules).toHaveLength(savedModules);
+    expect(s.past).toHaveLength(0);
+    expect(s.future).toHaveLength(0);
+    expect(readDraft()).toBeNull();
+    expect(s.saved).toBe(true);
+    expect(s.dirty).toBe(false);
   });
 });

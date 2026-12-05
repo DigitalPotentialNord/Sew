@@ -327,7 +327,7 @@ Eine Änderung ist fertig, wenn **alle** Zeilen grün sind:
 cd app
 npx tsc --noEmit                     # 0 Fehler
 npx eslint src                       # 0 Fehler
-npx vitest run                       # 755 Tests, 43 Dateien
+npx vitest run                       # 760 Tests, 43 Dateien
 npm run dev &                        # Dev-Server für E2E
 PW_NO_SERVER=1 npx playwright test   # 119 Tests
 npm run build                        # Build OK
