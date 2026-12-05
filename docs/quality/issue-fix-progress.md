@@ -197,10 +197,14 @@ Abarbeitungsliste der Issues.
 **Prüfstand lokal:** `tsc` 0 · `eslint .` 0 · vitest **755 / 43** · `build` OK ·
 `size` innerhalb Budget.
 
-**Ehrlich offen:** Playwright ist in dieser Arbeitsumgebung nicht ausführbar
-(keine Browser-Binaries, `cdn.playwright.dev` gesperrt). Die sechs neuen
-Abnahmetests laufen im CI-Job „Abnahmetests (Playwright)“; das Ergebnis wird vor
-dem Merge geprüft. Weitere Grenzen: parallele Tabs (letzter Schreiber gewinnt),
-`beforeunload` ist Best-Effort, Draft ersetzt kein Speichern (anderes Gerät,
-gelöschte Website-Daten). Keines der Issues wird vor Merge und reproduzierter
+**E2E:** lokal nicht ausführbar (keine Browser-Binaries, `cdn.playwright.dev`
+gesperrt). CI-Lauf zu PR #128: **Playwright 119 Tests, 0 Fehler** (7 davon neu
+in `tests/persistence.spec.ts`), Typecheck/Lint/Build/Budget grün. Ein
+Unit-Test-Lauf auf demselben PR war einmalig rot (`geometry-regressions`, 324er-
+Matrix) und im Rerun ohne Codeänderung grün — dieselbe runner-abhängige
+Flakiness wie nach PR #126 dokumentiert, hier erneut beobachtet.
+
+Weitere Grenzen: parallele Tabs (letzter Schreiber gewinnt), `beforeunload` ist
+Best-Effort, Draft ersetzt kein Speichern (anderes Gerät, gelöschte
+Website-Daten). Keines der Issues wird vor Merge und reproduzierter
 Verifikation geschlossen.

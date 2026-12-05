@@ -275,7 +275,10 @@ Der Haken gehört zum **Inhalt** des Schritts, nicht zu seiner ID:
 | Undo/Redo-Property, willkürliche Storage-Inhalte | `src/_tests/persistence-property.test.ts` |
 | Haken-Identität, Stale-Reset, Legacy-Format | `src/_tests/progress.test.ts` |
 | Dismiss-Identität, Fehler nie quittierbar | `src/_tests/fixes.test.ts` |
-| Echter Reload, Tab-Neustart, Datei-Dialog, `beforeunload` | `tests/persistence.spec.ts` (Playwright) |
+| Echter Reload, Tab-Neustart, Datei-Dialog, `beforeunload`, Löschen des aktiven Projekts | `tests/persistence.spec.ts` (Playwright, 7 Tests) |
+
+Stand 5.12.2026: CI-Lauf zu PR #128 grün — Typecheck, Lint, 755 Unit-Tests
+(43 Dateien), Build, Bundle-Budget und Playwright (119 Tests, 0 Fehler).
 
 ---
 

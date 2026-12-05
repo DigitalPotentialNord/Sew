@@ -223,15 +223,16 @@ npx eslint .            → 0 Fehler
 npx vitest run          → 755 Tests, 43 Dateien
 npm run build           → OK
 npm run size            → index 386,9 kB (Budget 460) · pdf 441,0 kB (Budget 460)
-npx playwright test     → in dieser Umgebung nicht ausführbar:
-                          Browser-Binaries fehlen, cdn.playwright.dev ist gesperrt.
-                          Läuft über den CI-Job „Abnahmetests (Playwright)“.
+npx playwright test     → lokal nicht ausführbar (keine Browser-Binaries,
+                          cdn.playwright.dev gesperrt); CI-Job grün:
+                          119 Tests, 0 Fehler (PR #128).
 ```
 
 Neue Tests: `persistence-contract.test.ts`, `store-integrity.test.ts`,
 `store-bootstrap.test.ts`, `persistence-property.test.ts`, `progress.test.ts`
-sowie `tests/persistence.spec.ts` (6 Abnahmetests: echter Reload, defekter
-Speicher, Bytegleichheit nach abgelehntem Import, `beforeunload`).
+sowie `tests/persistence.spec.ts` (7 Abnahmetests: echter Reload, defekter
+Speicher, Bytegleichheit nach abgelehntem Import, `beforeunload`, Löschen des
+aktiven Projekts mit Reload).
 
 **Bewusste Grenzen** (Details im Vertrag §12): `beforeunload` ist Best-Effort;
 der Draft überlebt kein „Website-Daten löschen“ und kein anderes Gerät;
