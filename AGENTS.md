@@ -327,9 +327,9 @@ Eine Änderung ist fertig, wenn **alle** Zeilen grün sind:
 cd app
 npx tsc --noEmit                     # 0 Fehler
 npx eslint src                       # 0 Fehler
-npx vitest run                       # 670 Tests, 38 Dateien
+npx vitest run                       # 755 Tests, 43 Dateien
 npm run dev &                        # Dev-Server für E2E
-PW_NO_SERVER=1 npx playwright test   # 112 Tests
+PW_NO_SERVER=1 npx playwright test   # 119 Tests
 npm run build                        # Build OK
 ```
 
@@ -349,9 +349,9 @@ Behauptung „sieht gut aus“ überprüfbar bleibt.
 | --- | --- |
 | `tsc --noEmit` | 0 Fehler |
 | `eslint src` | 0 Fehler |
-| `vitest run` | 670 Tests / 38 Dateien |
-| `playwright test` | 112 Tests |
-| `npm run build` | OK, Editor-Chunk ≈ 368 kB (pdf-Chunk ≈ 441 kB) |
+| `vitest run` | 755 Tests / 43 Dateien |
+| `playwright test` | 119 Tests |
+| `npm run build` | OK, Editor-Chunk ≈ 387 kB (pdf-Chunk ≈ 441 kB) |
 | Vorlagen | je 0 Fehler / 0 Warnungen |
 | Hashes (Referenz) | schmuck `8cc11318`, makeup `16b4a049`, strick `0d3b80e4` |
 
