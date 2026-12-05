@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { construct, isFreePositioned, type Construction, type Project, type Side } from '../core/construction';
 import { computeSpineBulk } from '../core/evaluation';
-import { applyFix, findingKey, fixTargetRemains } from '../core/fixes';
+import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
 import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase } from '../core/forms';
 import { clamp, mm } from '../core/geometry';
@@ -34,30 +34,39 @@ import {
 import { LIMITS, PRACTICE } from '../core/practice';
 import { fmtMm, t } from '../i18n/de';
 import {
+  MAX_LIBRARY_PROJECTS,
   addRow,
   blankProject,
   buildTemplate,
   clearCurrent,
+  clearDraft,
   deleteFromLibrary,
   duplicateInstance,
-  fromFile,
   loadCurrent,
   loadLibrary,
+  loadLibraryDetailed,
   makeInstance,
   mirrorExteriorAnchor,
   moveInstance,
   moveToSide,
   newId,
   nowIso,
+  prepareProject,
+  projectFingerprint,
+  quarantineCurrent,
+  readCurrent,
+  readDraft,
   removeInstance,
   removeRow,
   renameRow,
   saveCurrent,
+  saveDraft,
   saveToLibrary,
   toFile,
   updateParams,
   type StoredProject,
   type TemplateId,
+  type ValidationIssue,
 } from '../core/project';
 import type { BaseDimKey, BaseFormId, Finding, FixKind, ModuleTypeId, Params, ParamValue } from '../core/types';
 
@@ -166,14 +175,51 @@ interface EditorSession {
   readonly snapToolActive: boolean;
 }
 
+/**
+ * Ein Historien-Eintrag ist der VOLLSTÄNDIGE fachliche Zustand, den Undo/Redo
+ * wiederherstellen muss: Projekt + Quittierungen. Geometrie, Construction,
+ * Findings, Materialplan, Exportfreigabe und Hash werden ausschließlich aus dem
+ * Projekt abgeleitet und sind damit automatisch konsistent (#64).
+ */
+export interface HistoryEntry {
+  readonly project: Project;
+  readonly dismissed: readonly string[];
+}
+
+/** Persistenz-/Recovery-Lage der Sitzung (reine Anzeige, kein Projektzustand). */
+export interface StorageStatus {
+  readonly current: 'ok' | 'empty' | 'invalid';
+  readonly currentIssues: readonly string[];
+  readonly currentRaw: string | null;
+  /** Bibliothekseinträge, die nicht gelesen werden konnten (#104-Rand). */
+  readonly skippedLibrary: number;
+  /** Der Arbeitstand wurde nach Reload aus dem Auto-Recovery übernommen (#77). */
+  readonly recoveredDraft: boolean;
+  readonly draftSavedAt: string | null;
+  /** Letzter fehlgeschlagener Schreibvorgang — Grund für eine ehrliche Meldung. */
+  readonly lastWriteFailure: 'quota' | 'limit' | 'unavailable' | 'unknown' | null;
+}
+
 interface StoreState {
   project: Project;
-  past: Project[];
-  future: Project[];
+  /**
+   * Historie. `past`/`future` tragen Projekt + Quittierungen, `length` bleibt
+   * für die UI relevant (Undo/Redo-Knöpfe).
+   */
+  past: HistoryEntry[];
+  future: HistoryEntry[];
   construction: Construction;
   session: EditorSession;
   library: StoredProject[];
+  /** Projektinhalt == Bibliothekseintrag desselben Projekts (Identität, #118). */
   saved: boolean;
+  /** Fingerabdruck des gespeicherten Bibliotheksstands (`null` = nicht gespeichert). */
+  savedSnapshot: string | null;
+  /** Fingerabdruck dessen, was ein Reload aus `os.current.v2` wiederherstellt. */
+  persistedBaseline: string;
+  /** Es gibt Arbeit, die ein Reload nicht reproduziert (Verwerfen-Schutz, #77). */
+  dirty: boolean;
+  storage: StorageStatus;
   toasts: Toast[];
   /** Bumped on every project change — memo key. */
   revision: number;
@@ -181,7 +227,7 @@ interface StoreState {
   pendingDiscard: PendingDiscard | null;
 
   // Actions
-  setPar: (updater: (p: Project) => Project, opts?: { undoable?: boolean }) => void;
+  setPar: (updater: (p: Project) => Project, opts?: { undoable?: boolean; mergeKey?: string }) => void;
   addModule: (typeId: ModuleTypeId, rowId?: string, side?: Side, anchorId?: string) => string;
   addModuleAt: (typeId: ModuleTypeId, target: PlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
   addModuleFree: (typeId: ModuleTypeId, target: FreePlacementTarget) => { readonly id: string | null; readonly evaluation: PlacementEvaluation };
@@ -241,8 +287,10 @@ interface StoreState {
   moveRowOrder: (rowId: string, delta: -1 | 1) => void;
   save: () => void;
   loadStored: (id: string, opts?: { force?: boolean }) => void;
-  removeStored: (id: string) => void;
-  duplicateStored: (id: string) => void;
+  removeStored: (id: string) => boolean;
+  duplicateStored: (id: string) => boolean;
+  acknowledgeRecovery: () => void;
+  discardBrokenCurrent: () => void;
   loadTemplate: (id: TemplateId, opts?: { force?: boolean }) => void;
   newProject: (opts?: { force?: boolean; preset?: NewProjectPreset }) => void;
   importProject: (raw: unknown, opts?: { force?: boolean }) => { ok: boolean; message?: string; blocked?: boolean };
@@ -303,40 +351,169 @@ export function compute(p: Project): Construction {
   return value;
 }
 
-function initialProject(): Project | null {
-  // Erstsbesuch: kein gespeichertes Projekt → null signalisiert den Einstieg
-  // über die Landingpage. Die konkrete Vorlage (schmuck) wird nur als
-  // Hintergrund geladen, damit ein direkter Sandbox-Aufruf nicht leer ist.
-  return typeof localStorage !== 'undefined' ? loadCurrent() : null;
+/**
+ * Startzustand: Recovery hat Vorrang vor dem zuletzt aktivierten Stand, weil
+ * ein Reload mit ungespeicherten Änderungen genau diesen Arbeitsstand verlieren
+ * würde (#77). Defekte Bestandsdaten werden quarantänisiert und gemeldet, statt
+ * die App mit einer Exception zu beenden (#86).
+ */
+interface Bootstrap {
+  readonly project: Project;
+  readonly storage: StorageStatus;
+  readonly persistedBaseline: string;
+  /** Es gibt Arbeit, die ein Reload NICHT reproduziert (Recovery/defekter Stand). */
+  readonly dirty: boolean;
+}
+
+function bootstrap(): Bootstrap {
+  if (typeof localStorage === 'undefined') {
+    const project = buildTemplate('schmuck');
+    return {
+      project,
+      persistedBaseline: projectFingerprint(project),
+      dirty: false,
+      storage: {
+        current: 'empty',
+        currentIssues: [],
+        currentRaw: null,
+        skippedLibrary: 0,
+        recoveredDraft: false,
+        draftSavedAt: null,
+        lastWriteFailure: null,
+      },
+    };
+  }
+  const read = readCurrent();
+  if (read.status === 'invalid') {
+    // Vor dem ersten Schreiben sichern — der defekte Datensatz darf für den
+    // Nutzer exportierbar bleiben (#86).
+    quarantineCurrent(
+      read.raw,
+      read.issues.map((i) => `${i.path}: ${i.message}`),
+    );
+  }
+  const library = loadLibraryDetailed();
+  const currentProject = read.status === 'ok' ? read.project : null;
+  const draft = readDraft();
+  const draftDiffers =
+    draft !== null && (currentProject === null || projectFingerprint(draft.project) !== projectFingerprint(currentProject));
+  const project = draftDiffers ? draft!.project : (currentProject ?? buildTemplate('schmuck'));
+  const fingerprint = projectFingerprint(project);
+  // Baseline = was ein Reload ohne Draft liefern würde. Existiert kein
+  // ladbarer Current-Stand, ist der wiederhergestellte Arbeitsstand nicht
+  // reproduzierbar → dirty, damit der Verwerfen-Schutz greift.
+  const persistedBaseline = currentProject ? projectFingerprint(currentProject) : draftDiffers ? '' : fingerprint;
+  return {
+    project,
+    persistedBaseline,
+    dirty: draftDiffers,
+    storage: {
+      current: read.status,
+      currentIssues: read.status === 'invalid' ? read.issues.map((i) => `${i.path}: ${i.message}`) : [],
+      currentRaw: read.status === 'invalid' ? read.raw : null,
+      skippedLibrary: library.skipped.length,
+      recoveredDraft: draftDiffers,
+      draftSavedAt: draft?.savedAt ?? null,
+      lastWriteFailure: null,
+    },
+  };
+}
+
+/** Verdichtet Validierungsfehler auf eine kurze, verständliche Meldung. */
+function formatIssues(issues: readonly ValidationIssue[]): string {
+  return issues
+    .slice(0, 3)
+    .map((i) => `${i.path}: ${i.message}`)
+    .join(' · ');
 }
 
 let toastId = 0;
 
+/** Letzte zusammenfassbare Eingabe (Merge-Fenster für Undo-Transaktionen). */
+let lastMerge: { readonly key: string; readonly at: number } | null = null;
+
+/** Entprelltes Auto-Recovery: schreibt den Arbeitsstand höchstens alle 300 ms. */
+const DRAFT_DEBOUNCE_MS = 300;
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+let draftPending: Project | null = null;
+
+function scheduleDraft(p: Project): void {
+  draftPending = p;
+  if (draftTimer !== null) clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    draftTimer = null;
+    const pending = draftPending;
+    draftPending = null;
+    if (pending) saveDraft(pending);
+  }, DRAFT_DEBOUNCE_MS);
+}
+
+/**
+ * Ein neuer Projektwechsel/Speichervorgang macht den geplanten Arbeitsstand
+ * gegenstandslos — sonst würde ein Timer kurz danach den ALTEN Stand schreiben.
+ */
+function dropScheduledDraft(): void {
+  if (draftTimer !== null) {
+    clearTimeout(draftTimer);
+    draftTimer = null;
+  }
+  draftPending = null;
+}
+
+/** Schreibt einen ausstehenden Arbeitsstand sofort (Reload/Tab-Schließen). */
+export function flushDraft(): void {
+  if (draftTimer !== null) {
+    clearTimeout(draftTimer);
+    draftTimer = null;
+  }
+  const pending = draftPending;
+  draftPending = null;
+  if (pending) saveDraft(pending);
+}
+
 export const useStore = create<StoreState>((set, get) => {
-  const storedOnEntry = initialProject();
-  const project = storedOnEntry ?? buildTemplate('schmuck');
-  // Erster Besuch ohne gespeichertes Projekt → Starter öffnen. Wer schon ein
-  // Projekt hat, landet direkt im Editor (kein again-and-again-Dialog).
-  // Erster Besuch ohne gespeichertes Projekt → Landingpage ist der Einstieg
-  // (App rendert sie über die Route). `startOpen` bleibt aus: die alte
-  // Starter-Überlagerung würde den neuen Einstieg sonst doppelt zeigen.
+  const start = bootstrap();
+  const project = start.project;
   const initialSession: EditorSession = { ...emptySession };
-  // Dirty = seit dem Laden/Speichern wurde editiert UND der Stand ist nicht gespeichert:
-  // `past` trägt die zurücknehmbaren Bearbeitungen, `saved` wird von jeder
-  // Bearbeitung gelöscht und nur von save()/applyFreshProject gesetzt. Nach save()
-  // ist `past` noch gefüllt (Undo bleibt möglich), aber `saved: true` → nicht
-  // mehr dirty, also keine Verwerfen-Rückfrage. Undo hinter den Speicherpunkt
-  // zurück leert `past` und ist damit ebenfalls sauber.
-  const isDirty = (): boolean => get().past.length > 0 && !get().saved;
-  const applyFreshProject = (p: Project, saved: boolean, keepView = false): void => {
-    saveCurrent(p);
+  const libraryOnEntry = typeof localStorage !== 'undefined' ? loadLibrary() : [];
+  const inLibrary = libraryOnEntry.some(
+    (item) => item.id === project.id && projectFingerprint(item.project) === projectFingerprint(project),
+  );
+  const savedSnapshot = inLibrary ? projectFingerprint(project) : null;
+
+  /** Verwerfen-Schutz: der Speicherstand, den ein Reload herstellt, weicht ab. */
+  const isDirty = (): boolean => get().dirty;
+
+  /**
+   * Projektwechsel (Vorlage, neu, Import, gespeichertes Projekt, Reset):
+   * setzt Historie und Session zurück, persistiert den neuen Stand als
+   * `os.current.v2` und leitet `saved`/`dirty` aus dem Inhalt ab.
+   */
+  const applyFreshProject = (p: Project, opts?: { keepView?: boolean }): void => {
+    const write = saveCurrent(p);
+    const fingerprint = projectFingerprint(p);
+    const inLib = get().library.some((item) => item.id === p.id && projectFingerprint(item.project) === fingerprint);
+    if (write.ok) {
+      dropScheduledDraft();
+      clearDraft();
+    }
     set({
       project: p,
       past: [],
       future: [],
       construction: compute(p),
-      saved,
-      session: keepView ? { ...emptySession, view: get().session.view } : { ...emptySession },
+      saved: inLib,
+      savedSnapshot: inLib ? fingerprint : null,
+      persistedBaseline: write.ok ? fingerprint : get().persistedBaseline,
+      dirty: !write.ok,
+      storage: {
+        ...get().storage,
+        current: write.ok ? 'ok' : get().storage.current,
+        recoveredDraft: false,
+        draftSavedAt: null,
+        lastWriteFailure: write.ok ? get().storage.lastWriteFailure : (write.reason ?? 'unknown'),
+      },
+      session: opts?.keepView ? { ...emptySession, view: get().session.view } : { ...emptySession },
       revision: get().revision + 1,
     });
   };
@@ -346,8 +523,12 @@ export const useStore = create<StoreState>((set, get) => {
     future: [],
     construction: compute(project),
     session: initialSession,
-    library: typeof localStorage !== 'undefined' ? loadLibrary() : [],
-    saved: false,
+    library: libraryOnEntry,
+    saved: savedSnapshot !== null,
+    savedSnapshot,
+    persistedBaseline: start.persistedBaseline,
+    dirty: start.dirty,
+    storage: start.storage,
     toasts: [],
     revision: 0,
     pendingDiscard: null,
@@ -357,15 +538,28 @@ export const useStore = create<StoreState>((set, get) => {
       const next = updater(prev);
       if (next === prev) return;
       const undoable = opts?.undoable ?? true;
-      const past = undoable ? [...get().past, prev].slice(-60) : get().past;
+      const now = Date.now();
+      const mergeKey = opts?.mergeKey;
+      // Mehrere Eingaben derselben Transaktion (Tippen im Namensfeld, Ziehen
+      // eines Reglers) ergeben EINEN Undo-Schritt: gleicher Schlüssel, kurzes
+      // Zeitfenster, kein zwischenzeitlicher anderer Schritt.
+      const merge =
+        undoable && mergeKey !== undefined && lastMerge !== null && lastMerge.key === mergeKey && now - lastMerge.at < 900;
+      lastMerge = undoable && mergeKey !== undefined ? { key: mergeKey, at: now } : null;
+      const entry: HistoryEntry = { project: prev, dismissed: get().session.dismissed };
+      const past = undoable && !merge ? [...get().past, entry].slice(-60) : get().past;
+      const fingerprint = projectFingerprint(next);
+      const snapshot = get().savedSnapshot;
       set({
         project: next,
         past,
         future: undoable ? [] : get().future,
         construction: compute(next),
-        saved: false,
+        saved: snapshot !== null && snapshot === fingerprint,
+        dirty: fingerprint !== get().persistedBaseline,
         revision: get().revision + 1,
       });
+      scheduleDraft(next);
     },
 
     addModule: (typeId, rowId, side, anchorId) => {
@@ -494,7 +688,9 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     setBaseDim: (key, valueMm) => {
-      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() }));
+      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() }), {
+        mergeKey: `base:${key}`,
+      });
     },
 
     setBaseOption: (key, value) => {
@@ -993,13 +1189,17 @@ export const useStore = create<StoreState>((set, get) => {
         spineWidthMm: mm(d0.closedD),
       };
       const resolved = resolveParametricChange(inst.typeId, inst.params, key, value, ctx, maxAvailW);
-      get().setPar((p) => {
-        let cur = updateParams(p, id, key, resolved.params[key] ?? value);
-        for (const adj of resolved.adjustments) {
-          cur = updateParams(cur, id, adj.key, adj.to);
-        }
-        return cur;
-      });
+      get().setPar(
+        (p) => {
+          let cur = updateParams(p, id, key, resolved.params[key] ?? value);
+          for (const adj of resolved.adjustments) {
+            cur = updateParams(cur, id, adj.key, adj.to);
+          }
+          return cur;
+        },
+        // Ein Reglerzug/Stepper-Serie ist EINE Transaktion, kein History-Spam.
+        { mergeKey: `param:${id}:${key}` },
+      );
       if (resolved.limitNoteKey && resolved.limitNoteValues) {
         get().toast(t(resolved.limitNoteKey, resolved.limitNoteValues), 'info');
       } else if (resolved.adjustments.length > 0) {
@@ -1059,34 +1259,48 @@ export const useStore = create<StoreState>((set, get) => {
     setWarnOpen: (v) => set({ session: { ...get().session, warnOpen: v } }),
     setGuides: (g) => set({ session: { ...get().session, guides: g } }),
 
+    /**
+     * Undo stellt den VOLLEN Eintrag wieder her: Projekt UND Quittierungen.
+     * Damit kann ein zurückgenommener Fix keine Warnung „nur in der UI“
+     * ausblenden (#64) und eine Quittierung überlebt keine Zustandsänderung,
+     * die sie nicht betrifft (#116).
+     */
     undo: () => {
       const past = get().past;
       if (past.length === 0) return;
       const prev = past[past.length - 1]!;
+      const fingerprint = projectFingerprint(prev.project);
+      lastMerge = null;
       set({
-        project: prev,
+        project: prev.project,
         past: past.slice(0, -1),
-        future: [get().project, ...get().future].slice(0, 60),
-        construction: compute(prev),
-        session: pruneSessionIds(get().session, prev),
-        saved: false,
+        future: [{ project: get().project, dismissed: get().session.dismissed }, ...get().future].slice(0, 60),
+        construction: compute(prev.project),
+        session: { ...pruneSessionIds(get().session, prev.project), dismissed: [...prev.dismissed] },
+        saved: get().savedSnapshot !== null && get().savedSnapshot === fingerprint,
+        dirty: fingerprint !== get().persistedBaseline,
         revision: get().revision + 1,
       });
+      scheduleDraft(prev.project);
     },
 
     redo: () => {
       const future = get().future;
       if (future.length === 0) return;
       const next = future[0]!;
+      const fingerprint = projectFingerprint(next.project);
+      lastMerge = null;
       set({
-        project: next,
-        past: [...get().past, get().project],
+        project: next.project,
+        past: [...get().past, { project: get().project, dismissed: get().session.dismissed }].slice(-60),
         future: future.slice(1),
-        construction: compute(next),
-        session: pruneSessionIds(get().session, next),
-        saved: false,
+        construction: compute(next.project),
+        session: { ...pruneSessionIds(get().session, next.project), dismissed: [...next.dismissed] },
+        saved: get().savedSnapshot !== null && get().savedSnapshot === fingerprint,
+        dirty: fingerprint !== get().persistedBaseline,
         revision: get().revision + 1,
       });
+      scheduleDraft(next.project);
     },
 
     applyFindingFix: (f) => {
@@ -1125,7 +1339,7 @@ export const useStore = create<StoreState>((set, get) => {
       // Fehler sind nicht quittierbar (INV-09/#64): Ein Quittier-Schlüssel
       // würde nach einem späteren Undo das wiederkehrende Fehler-Finding
       // unsichtbar machen — genau der „nur in der UI weg“-Zustand aus #64.
-      if (f.severity !== 'error') get().dismiss(findingKey(f));
+      if (f.severity !== 'error') get().dismiss(dismissKey(f));
     },
 
     applyAllFixes: () => {
@@ -1136,7 +1350,7 @@ export const useStore = create<StoreState>((set, get) => {
       for (let pass = 0; pass < 12; pass += 1) {
         const c = construct(cur);
         const fixable = c.findings
-          .filter((f) => f.fix && !dismissed.includes(findingKey(f)) && !seenKeys.has(findingKey(f)))
+          .filter((f) => f.fix && !dismissed.includes(dismissKey(f)) && !seenKeys.has(dismissKey(f)))
           .sort((a, b) => (a.severity === 'error' ? 0 : 1) - (b.severity === 'error' ? 0 : 1));
         let chosen: { key: string; next: Project } | null = null;
         for (const f of fixable) {
@@ -1144,7 +1358,7 @@ export const useStore = create<StoreState>((set, get) => {
           if (step.blockedByLock || step.project === cur) continue;
           const nextC = construct(step.project);
           if (nextC.projectHash === c.projectHash) continue;
-          chosen = { key: findingKey(f), next: step.project };
+          chosen = { key: dismissKey(f), next: step.project };
           break;
         }
         if (!chosen) break;
@@ -1205,18 +1419,48 @@ export const useStore = create<StoreState>((set, get) => {
       });
     },
 
+    /**
+     * Speichern ist erst erfolgreich, wenn Bibliothek UND Current geschrieben
+     * sind. Ein Limit der Bibliothek ist kein Erfolg und kein stiller Verlust
+     * (#104); ein Quota-Fehler wird ehrlich gemeldet (#81).
+     */
     save: () => {
       // Leerer Name wäre exportiert/zurückgeladen nicht valide — auf gültigen Namen setzen.
       const p = { ...get().project, name: get().project.name.trim() || t('proj.untitled'), updatedAt: nowIso() };
-      const okLibrary = saveToLibrary(p);
-      const okCurrent = saveCurrent(p);
-      if (!okLibrary || !okCurrent) {
-        // Ehrlich bleiben: nicht als gespeichert melden, wenn es nicht persistiert ist.
-        set({ project: p, saved: false, library: loadLibrary() });
-        get().toast(t('toast.saveFailed'), 'error');
+      const lib = saveToLibrary(p);
+      const cur = saveCurrent(p);
+      const fingerprint = projectFingerprint(p);
+      if (!lib.ok || !cur.ok) {
+        const reason = !lib.ok ? (lib.reason ?? 'unknown') : (cur.reason ?? 'unknown');
+        set({
+          project: p,
+          construction: compute(p),
+          saved: false,
+          savedSnapshot: null,
+          // Wenn Current geschrieben wurde, reproduziert ein Reload diesen
+          // Stand: dirty bleibt dann false, obwohl „nicht gespeichert“ gilt.
+          persistedBaseline: cur.ok ? fingerprint : get().persistedBaseline,
+          dirty: cur.ok ? false : get().dirty,
+          library: loadLibrary(),
+          storage: { ...get().storage, lastWriteFailure: reason },
+          revision: get().revision + 1,
+        });
+        get().toast(reason === 'limit' ? t('toast.libraryFull', { max: MAX_LIBRARY_PROJECTS }) : t('toast.saveFailed'), 'error');
         return;
       }
-      set({ project: p, saved: true, library: loadLibrary() });
+      dropScheduledDraft();
+      clearDraft();
+      set({
+        project: p,
+        construction: compute(p),
+        saved: true,
+        savedSnapshot: fingerprint,
+        persistedBaseline: fingerprint,
+        dirty: false,
+        library: loadLibrary(),
+        storage: { ...get().storage, lastWriteFailure: null },
+        revision: get().revision + 1,
+      });
       get().toast(t('toast.saved'), 'ok');
     },
 
@@ -1227,32 +1471,60 @@ export const useStore = create<StoreState>((set, get) => {
         set({ pendingDiscard: { kind: 'loadStored', id } });
         return;
       }
-      applyFreshProject(item.project, true, true);
+      applyFreshProject(item.project, { keepView: true });
       get().toast(t('toast.projectLoaded'), 'ok');
     },
 
+    /**
+     * Löschen meldet Fehler ehrlich (#81). Wird das AKTIVE Projekt gelöscht,
+     * ist der offene Stand danach eine ungespeicherte Kopie — „gelöscht“ und
+     * gleichzeitig „gespeichert“ ist ausgeschlossen (#80): Current und Draft
+     * werden entfernt, damit ein Reload das Projekt nicht wieder auferstehen
+     * lässt.
+     */
     removeStored: (id) => {
-      deleteFromLibrary(id);
-      set({ library: loadLibrary() });
+      const res = deleteFromLibrary(id);
+      if (!res.ok) {
+        set({ library: loadLibrary(), storage: { ...get().storage, lastWriteFailure: res.reason ?? 'unknown' } });
+        get().toast(t('toast.deleteFailed'), 'error');
+        return false;
+      }
+      const wasActive = id === get().project.id;
+      if (wasActive) {
+        clearCurrent();
+        dropScheduledDraft();
+        clearDraft();
+      }
+      set({
+        library: loadLibrary(),
+        ...(wasActive ? { saved: false, savedSnapshot: null, dirty: true } : {}),
+      });
+      get().toast(wasActive ? t('toast.deletedActive') : t('toast.deleted'), wasActive ? 'info' : 'ok');
+      return true;
     },
 
     /**
      * Duplikat in die Bibliothek legen — ohne den Editor zu öffnen und ohne
      * den aktuellen Stand anzufassen. Rückgängig-sicher per Konstruktion:
-     * es ersetzt nichts.
+     * es ersetzt nichts. Ein voller Speicher ist eine ehrliche Ablehnung.
      */
     duplicateStored: (id) => {
       const item = get().library.find((s) => s.id === id);
-      if (!item) return;
+      if (!item) return false;
       const copy: Project = {
         ...item.project,
         id: newId('p'),
         name: `${item.project.name} (Kopie)`,
         updatedAt: nowIso(),
       };
-      saveToLibrary(copy);
-      set({ library: loadLibrary() });
+      const res = saveToLibrary(copy);
+      set({ library: loadLibrary(), storage: { ...get().storage, lastWriteFailure: res.ok ? null : (res.reason ?? 'unknown') } });
+      if (!res.ok) {
+        get().toast(res.reason === 'limit' ? t('toast.libraryFull', { max: MAX_LIBRARY_PROJECTS }) : t('toast.duplicateFailed'), 'error');
+        return false;
+      }
       get().toast(t('toast.duplicated'), 'ok');
+      return true;
     },
 
     loadTemplate: (id, opts) => {
@@ -1260,7 +1532,7 @@ export const useStore = create<StoreState>((set, get) => {
         set({ pendingDiscard: { kind: 'template', id } });
         return;
       }
-      applyFreshProject(buildTemplate(id), false);
+      applyFreshProject(buildTemplate(id));
       get().toast(t('toast.loaded'), 'ok');
     },
 
@@ -1285,21 +1557,29 @@ export const useStore = create<StoreState>((set, get) => {
           }),
         };
       }
-      applyFreshProject(fresh, false);
+      applyFreshProject(fresh);
     },
 
+    /**
+     * Atomarer Import (#67/#86):
+     * Datei → JSON → Migration → Struktur → Feldverträge → vollständige
+     * Konstruktion → Invarianten. Erst dann wird der Kandidat übernommen und
+     * persistiert. Bei jeder Ablehnung bleiben Projekt, Historie, Bibliothek,
+     * Current UND der Arbeitsstand bytegleich.
+     */
     importProject: (raw, opts) => {
-      const parsed = fromFile(raw);
-      if (!parsed.ok) {
-        return { ok: false, message: parsed.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join(' · ') };
+      const prepared = prepareProject(raw, { mode: 'strict' });
+      if (!prepared.ok) {
+        return { ok: false, message: formatIssues(prepared.issues) };
       }
       // Erst validieren — eine kaputte Datei verdient die Fehlermeldung,
-      // nicht den Rückfrage-Dialog.
+      // nicht den Rückfrage-Dialog. Und sie darf nie eine Rückfrage öffnen,
+      // die dann doch nichts übernimmt.
       if (!opts?.force && isDirty()) {
         set({ pendingDiscard: { kind: 'import', payload: raw } });
         return { ok: false, blocked: true };
       }
-      applyFreshProject(parsed.project, false);
+      applyFreshProject(prepared.project);
       get().toast(t('toast.imported'), 'ok');
       return { ok: true };
     },
@@ -1354,8 +1634,25 @@ export const useStore = create<StoreState>((set, get) => {
       const stored = loadCurrent();
       const p = stored ?? buildTemplate('schmuck');
       clearCurrent();
-      applyFreshProject(p, true);
+      dropScheduledDraft();
+      clearDraft();
+      applyFreshProject(p);
       get().toast(t('toast.reset'), 'info');
+    },
+
+    /** Recovery-Hinweis bestätigen: Arbeitsstand behalten, Hinweis ausblenden. */
+    acknowledgeRecovery: () => set({ storage: { ...get().storage, recoveredDraft: false } }),
+
+    /**
+     * Defekten Current-Datensatz verwerfen. Die Rohdaten bleiben in der
+     * Quarantäne erhalten (Export/Diagnose), der Editor arbeitet weiter.
+     */
+    discardBrokenCurrent: () => {
+      clearCurrent();
+      set({
+        storage: { ...get().storage, current: 'empty', currentIssues: [], currentRaw: null },
+      });
+      get().toast(t('toast.storageReset'), 'info');
     },
   };
 });

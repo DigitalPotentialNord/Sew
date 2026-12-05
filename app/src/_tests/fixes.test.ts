@@ -4,7 +4,7 @@
  * stabiler Finding-Key (sonst feuern Ausblenden/Dedup wahllos).
  */
 import { describe, expect, it } from 'vitest';
-import { applyFix, findingKey } from '../core/fixes';
+import { applyFix, dismissKey, findingKey, visibleFindings } from '../core/fixes';
 import { blankProject, makeInstance } from '../core/project';
 import { LIMITS } from '../core/practice';
 import type { Finding } from '../core/types';
@@ -28,6 +28,29 @@ describe('findingKey', () => {
 
   it('dokumentiert das Format Regel|Kind|ID|Werte (Reihenfolge = Insertion)', () => {
     expect(findingKey(finding())).toBe('V-G-01|panel||{"zeile":"A","belegt":300}');
+  });
+});
+
+describe('dismissKey (#116/M-40)', () => {
+  it('ändert sich nicht, wenn sich nur ein Messwert ändert', () => {
+    const a = finding({ ruleId: 'V-G-10', severity: 'warn', values: { zeile: 'A', belegt: 300, pct: 82 } });
+    const b = finding({ ruleId: 'V-G-10', severity: 'warn', values: { zeile: 'A', belegt: 302, pct: 84 } });
+    expect(dismissKey(a)).toBe(dismissKey(b));
+    expect(visibleFindings([b], [dismissKey(a)])).toHaveLength(0);
+  });
+
+  it('unterscheidet Regel, Subjekt und fachlichen Diskriminator (Zeile)', () => {
+    const a = finding({ ruleId: 'V-G-10', severity: 'warn', values: { zeile: 'A', belegt: 300 } });
+    const b = finding({ ruleId: 'V-G-10', severity: 'warn', values: { zeile: 'B', belegt: 300 } });
+    const c = finding({ ruleId: 'V-G-10', severity: 'warn', subject: { kind: 'module', id: 'm1' }, values: { zeile: 'A' } });
+    expect(dismissKey(a)).not.toBe(dismissKey(b));
+    expect(dismissKey(a)).not.toBe(dismissKey(c));
+    expect(dismissKey(a)).not.toBe(dismissKey(finding({ ruleId: 'V-G-11', severity: 'warn' })));
+  });
+
+  it('Fehler sind grundsätzlich nicht ausblendbar (#64)', () => {
+    const err = finding();
+    expect(visibleFindings([err], [dismissKey(err), findingKey(err)])).toHaveLength(1);
   });
 });
 

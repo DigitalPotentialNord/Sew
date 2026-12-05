@@ -165,8 +165,8 @@ describe('Automatische Zielsuche & Layout-Optimierung', () => {
 
 describe('Store-Integration: Strenge Platzierung, Sperre, Atomares Undo & Zeilenlimit', () => {
   beforeEach(() => {
-    useStore.setState({ past: [], future: [], saved: true, pendingDiscard: null });
-    useStore.getState().loadTemplate('schmuck');
+    useStore.setState({ past: [], future: [], saved: true, dirty: false, pendingDiscard: null });
+    useStore.getState().loadTemplate('schmuck', { force: true });
     if (!useStore.getState().session.strictPlacement) {
       useStore.getState().toggleStrictPlacement();
     }

@@ -43,9 +43,22 @@ const reset = (): void => {
       future: [],
       session: { ...initial.session, selection: [], view: 'editor' },
       saved: false,
+      savedSnapshot: null,
+      persistedBaseline: '',
+      dirty: false,
       toasts: [],
       revision: 0,
       library: [],
+      pendingDiscard: null,
+      storage: {
+        current: 'empty',
+        currentIssues: [],
+        currentRaw: null,
+        skippedLibrary: 0,
+        recoveredDraft: false,
+        draftSavedAt: null,
+        lastWriteFailure: null,
+      },
     },
     true,
   );
@@ -180,7 +193,11 @@ describe('Store: Persistenz', () => {
     useStore.getState().resetToSaved();
     const s = useStore.getState();
     expect(s.project.name).toBe('Schmuck-Organizer');
-    expect(s.saved).toBe(true);
+    // „saved“ heißt seit Phase 3: identisch mit dem Bibliothekseintrag (#118).
+    // Ein frisch zurückgesetzter Stand ohne Bibliothekseintrag ist sauber
+    // (dirty=false) aber nicht gespeichert (saved=false).
+    expect(s.dirty).toBe(false);
+    expect(s.saved).toBe(false);
   });
 
   it('Speicherfehler beim initialen Laden crasht nicht (loadLibrary tolerant)', () => {

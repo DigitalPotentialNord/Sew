@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { construct, type Project } from '../core/construction';
 import { blankProject, buildTemplate, makeInstance } from '../core/project';
 import { buildPrintHtml, canExport, invalidSheetPlans, type PrintStrings } from '../core/export';
-import { findingKey, visibleFindings } from '../core/fixes';
+import { dismissKey, findingKey, visibleFindings } from '../core/fixes';
 import { assertConstructionInvariants, checkConstructionInvariants } from '../core/invariants';
 
 const settings400 = { seamAllowanceMm: 10, fabricWidthMm: 400, unit: 'mm' } as const;
@@ -332,7 +332,10 @@ describe('R-10/R-11: tote Regel V-G-04 und stabile findingKeys', () => {
     expect(a).not.toBe(c);
     // Sichtbarkeit: Fehler sind nie quittierbar, Warnungen schon.
     const err = { ...base, ruleId: 'V-G-12', severity: 'error' as const, values: { teil: 'piece.panel-aussen' }, dismissible: false };
-    const visible = visibleFindings([err, { ...base, values: { zeile: 'Z1', pct: 10.001 } }], [findingKey(err), findingKey({ ...base, values: { zeile: 'Z1', pct: 10.004 } })]);
+    const visible = visibleFindings(
+      [err, { ...base, values: { zeile: 'Z1', pct: 10.001 } }],
+      [dismissKey(err), dismissKey({ ...base, values: { zeile: 'Z1', pct: 10.004 } })],
+    );
     expect(visible.map((f) => f.ruleId)).toEqual(['V-G-12']);
   });
 });

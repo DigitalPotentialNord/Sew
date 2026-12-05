@@ -5,11 +5,22 @@ import { version as appVersion } from '../../package.json';
  */
 import { z } from 'zod';
 import { FORM_IDS, anchorsFor, designView, formDef, normalizeBase } from './forms';
+import { hashString } from './geometry';
+import { checkConstructionInvariants } from './invariants';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
 import { relocateInModules } from './fixes';
 import { minimumRingSizeFor } from './parametric';
-import { SCHEMA_VERSION, resolveModuleAnchor, type Instance, type Project, type ProjectBase, type RowSpec } from './construction';
+import {
+  construct,
+  SCHEMA_VERSION,
+  resolveModuleAnchor,
+  type Construction,
+  type Instance,
+  type Project,
+  type ProjectBase,
+  type RowSpec,
+} from './construction';
 import type { ModuleTypeId, Params, Side } from './types';
 
 // ─── Zod ─────────────────────────────────────────────────────────────────────
@@ -93,7 +104,53 @@ function findForbiddenKey(val: unknown): string | null {
   return null;
 }
 
-export function validateProject(input: unknown): { ok: true; project: Project } | { ok: false; issues: ValidationIssue[] } {
+/**
+ * Ein „Hinweis“ ist eine akzeptierte, aber auffällige Abweichung (z. B. ein
+ * Längenmaß außerhalb der im Formular erlaubten Spanne). Hinweise blockieren
+ * NIE — sie werden angezeigt, damit der Nutzer entscheiden kann. `issues`
+ * blockieren dagegen. Der Unterschied ist bewusst: eigene Bestandsdaten dürfen
+ * durch eine verschärfte Feldgrenze nicht unlesbar werden (#86/§4), ein
+ * fremder Import darf aber keine Zustände erzeugen, die das Formular nie
+ * hervorbringt (#67).
+ */
+export interface ValidationNote {
+  readonly path: string;
+  readonly message: string;
+}
+
+export type ValidationMode = 'strict' | 'tolerant';
+
+export interface ValidateOptions {
+  /**
+   * `strict` (Import): Feldgrenzen (`min`/`max`) sind Fehler.
+   * `tolerant` (eigener Speicher): Feldgrenzen sind Hinweise, damit ältere
+   * Bestände nach einer Grenzänderung weiterhin ladbar bleiben.
+   */
+  readonly mode?: ValidationMode;
+}
+
+export interface ValidatedProject {
+  readonly ok: true;
+  readonly project: Project;
+  readonly notes: readonly ValidationNote[];
+}
+
+export type ValidateResult = ValidatedProject | { readonly ok: false; readonly issues: readonly ValidationIssue[] };
+
+/**
+ * Fachliche Validierung eines (bereits migrierten) Projekts.
+ *
+ * Vertrag der Module-Parameter — bewusst getrennt nach „blockiert“ und „Hinweis“:
+ * - Struktur/Typ (Zahl/String/Bool), Ganzzahligkeit, `kind === 'count'` ≥ 1,
+ *   Enum-Zugehörigkeit, endliche Werte: **Fehler** (beide Modi).
+ * - `min`/`max` eines Feldes: im Import Fehler, beim Laden Hinweis.
+ * - `step` ist eine **Bedieninkrement-Vorgabe** (Slider/+-Schritte), kein
+ *   Datenvertrag: die mitgelieferten Vorlagen enthalten z. B. `M16.laenge=176`
+ *   bei `step: 5`. Ein physikalisch gültiges Maß darf daran nicht scheitern;
+ *   ein nicht schritttreuer Wert erzeugt lediglich einen Hinweis.
+ */
+export function validateProject(input: unknown, opts?: ValidateOptions): ValidateResult {
+  const strict = (opts?.mode ?? 'tolerant') === 'strict';
   const forbidden = findForbiddenKey(input);
   if (forbidden) {
     return { ok: false, issues: [{ path: forbidden, message: `Ungültiger Schlüssel: ${forbidden}.` }] };
@@ -107,6 +164,7 @@ export function validateProject(input: unknown): { ok: true; project: Project } 
   }
   const p = parsed.data as unknown as Project;
   const issues: ValidationIssue[] = [];
+  const notes: ValidationNote[] = [];
   if (p.schemaVersion < 1 || p.schemaVersion > SCHEMA_VERSION) {
     issues.push({
       path: 'schemaVersion',
@@ -139,32 +197,159 @@ export function validateProject(input: unknown): { ok: true; project: Project } 
     }
     const def = moduleDef(m.typeId);
     for (const [k, v] of Object.entries(m.params)) {
+      const path = `modules.${m.id}.params.${k}`;
       const f = def.fields.find((x) => x.key === k);
-      if (typeof v === 'number') {
-        if (!Number.isFinite(v) || v < 0 || v > 5000) {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Wert außerhalb zulässiger Grenzen: ${v}.` });
+      // Unbekannte Schlüssel bleiben erhalten (Vorwärtskompatibilität: ein
+      // neueres Exportformat darf beim Zurück-Import nichts verlieren). Sie
+      // werden nicht in die Konstruktion aufgenommen und ändern keinen Hash-
+      // Bestandteil, der nicht ohnehin im Projekt steht.
+      if (!f) continue;
+      if (f.kind === 'bool') {
+        if (typeof v !== 'boolean') issues.push({ path, message: `Falscher Typ für ${k} (Wahrheitswert erwartet).` });
+        continue;
+      }
+      if (f.kind === 'enum') {
+        if (typeof v !== 'string') {
+          issues.push({ path, message: `Falscher Typ für ${k} (Auswahl erwartet).` });
+        } else if (f.options && !f.options.some((o) => o.value === v)) {
+          issues.push({ path, message: `Unbekannte Option „${v}“ für ${k}.` });
         }
-        if (f?.kind === 'count' && v < 1) {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Anzahl ${k} muss ≥ 1 sein.` });
-        }
-        if (f && (f.kind === 'bool' || f.kind === 'enum')) {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Falscher Typ für ${k}.` });
-        }
-      } else if (typeof v === 'boolean') {
-        if (f && f.kind !== 'bool') {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Falscher Typ für ${k}.` });
-        }
-      } else if (typeof v === 'string') {
-        if (f && f.kind !== 'enum') {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Falscher Typ für ${k}.` });
-        } else if (f?.options && !f.options.some((o) => o.value === v)) {
-          issues.push({ path: `modules.${m.id}.params.${k}`, message: `Unbekannte Option „${v}“ für ${k}.` });
-        }
+        continue;
+      }
+      // length | count — beide sind ganzzahlige mm- bzw. Stückwerte.
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        issues.push({ path, message: `Zahl erwartet für ${k}.` });
+        continue;
+      }
+      if (!Number.isInteger(v)) {
+        issues.push({ path, message: `Wert ${k} = ${v} muss ganzzahlig sein.` });
+        continue;
+      }
+      // Negative Maße/Stückzahlen sind unabhängig von Feldgrenzen unmöglich.
+      if (v < 0 || v > 5000) {
+        issues.push({ path, message: `Wert außerhalb zulässiger Grenzen: ${v}.` });
+        continue;
+      }
+      const min = f.min ?? 0;
+      const max = f.max ?? 5000;
+      if (v < min || v > max) {
+        const message = `Wert ${k} = ${v} liegt außerhalb [${min}, ${max}].`;
+        if (strict) issues.push({ path, message: `${message} Zulässig sind nur Werte, die das Formular erzeugen kann.` });
+        else notes.push({ path, message });
+      }
+      if (f.kind === 'count' && v < 1) {
+        issues.push({ path, message: `Anzahl ${k} muss ≥ 1 sein.` });
+      }
+      // `step` ist ein Bedieninkrement (Slider/Stepper), kein Datenvertrag —
+      // siehe Funktionskommentar. Auffällige Abweichungen werden berichtet.
+      if (f.step !== undefined && f.step > 1 && (v - min) % f.step !== 0) {
+        notes.push({ path, message: `Wert ${k} = ${v} ist kein Vielfaches der Schrittweite ${f.step}.` });
       }
     }
   }
   if (issues.length > 0) return { ok: false, issues };
-  return { ok: true, project: p };
+  return { ok: true, project: p, notes };
+}
+
+/** Konstruiert ohne zu werfen — ein kaputter Datensatz darf nie die App töten. */
+export function tryConstruct(p: Project): { readonly ok: true; readonly construction: Construction } | { readonly ok: false; readonly error: string } {
+  try {
+    return { ok: true, construction: construct(p) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Der EINE Import-/Ladeweg mit Datenvertrag (Reihenfolge ist bindend):
+ * einlesen → migrieren → Struktur prüfen → Feldverträge prüfen →
+ * Konstruktion vollständig aufbauen → Invarianten prüfen.
+ * Erst wenn all das gelingt, darf der Aufrufer den Zustand übernehmen und
+ * persistieren (#67, #86).
+ */
+export interface PrepareOptions extends ValidateOptions {
+  /**
+   * Zusätzlich alle Konstruktions-Invarianten prüfen. Nur der Import braucht
+   * das (`true`); beim Laden wäre es doppelte Arbeit für jedes Projekt.
+   */
+  readonly checkInvariants?: boolean;
+}
+
+export function prepareProject(
+  raw: unknown,
+  opts?: PrepareOptions,
+): ValidatedProject | { readonly ok: false; readonly issues: readonly ValidationIssue[] } {
+  const forbidden = findForbiddenKey(raw);
+  if (forbidden) {
+    return { ok: false, issues: [{ path: forbidden, message: `Ungültiger Schlüssel: ${forbidden}.` }] };
+  }
+  const migrated = migrate(raw);
+  const checked = validateProject(migrated, opts);
+  if (!checked.ok) return checked;
+  const built = tryConstruct(checked.project);
+  if (!built.ok) {
+    return { ok: false, issues: [{ path: 'construction', message: `Konstruktion nicht möglich: ${built.error}` }] };
+  }
+  if (opts?.checkInvariants !== true) return { ok: true, project: checked.project, notes: checked.notes };
+  const violations = checkConstructionInvariants(checked.project, built.construction);
+  if (violations.length > 0) {
+    return {
+      ok: false,
+      issues: violations.map((v) => ({ path: v.code, message: v.message })),
+    };
+  }
+  return { ok: true, project: checked.project, notes: checked.notes };
+}
+
+/**
+ * Inhalts-Fingerabdruck eines Projekts — die Identität eines „gespeicherten
+ * Stands“ (#118/#76). Bewusst OHNE Zeitstempel (`updatedAt`/`createdAt`):
+ * Speichern stempelt die Uhr und darf den Stand nicht wieder dirty machen.
+ * Schlüssel der Parameter werden sortiert, damit die Reihenfolge im JSON keine
+ * Rolle spielt.
+ */
+export function canonicalProjectJson(p: Project): string {
+  const options = p.base.options;
+  return JSON.stringify({
+    schemaVersion: p.schemaVersion,
+    id: p.id,
+    name: p.name,
+    base: {
+      form: p.base.form,
+      widthMm: p.base.widthMm,
+      heightMm: p.base.heightMm,
+      spineWidthMm: p.base.spineWidthMm,
+      cornerRadiusMm: p.base.cornerRadiusMm,
+      hasLining: p.base.hasLining,
+      ...(p.base.depthMm !== undefined ? { depthMm: p.base.depthMm } : {}),
+      ...(options !== undefined
+        ? { options: Object.fromEntries(Object.keys(options).sort().map((k) => [k, options[k]!])) }
+        : {}),
+    },
+    rows: p.rows.map((r) => ({ id: r.id, name: r.name })),
+    modules: p.modules.map((m) => ({
+      id: m.id,
+      typeId: m.typeId,
+      rowId: m.rowId,
+      params: Object.keys(m.params).sort().map((k) => [k, m.params[k]]),
+      rotation: m.rotation,
+      locked: m.locked,
+      side: m.side,
+      ...(m.xMm !== undefined ? { xMm: m.xMm } : {}),
+      ...(m.yMm !== undefined ? { yMm: m.yMm } : {}),
+      ...(m.anchorId !== undefined ? { anchorId: m.anchorId } : {}),
+    })),
+    settings: {
+      seamAllowanceMm: p.settings.seamAllowanceMm,
+      fabricWidthMm: p.settings.fabricWidthMm,
+      unit: p.settings.unit,
+      ...(p.settings.pieceGapMm !== undefined ? { pieceGapMm: p.settings.pieceGapMm } : {}),
+    },
+  });
+}
+
+export function projectFingerprint(p: Project): string {
+  return hashString(canonicalProjectJson(p));
 }
 
 const moduleTypes: Record<string, true> = {
@@ -469,18 +654,60 @@ export function toFile(p: Project): ProjectFile {
   };
 }
 
-export function fromFile(raw: unknown): { ok: true; project: Project } | { ok: false; issues: ValidationIssue[] } {
-  const forbidden = findForbiddenKey(raw);
-  if (forbidden) {
-    return { ok: false, issues: [{ path: forbidden, message: `Ungültiger Schlüssel: ${forbidden}.` }] };
-  }
-  const migrated = migrate(raw);
-  return validateProject(migrated);
+/**
+ * Datei-Import: streng. `strict` heißt: Feldgrenzen sind Fehler, und die
+ * Konstruktion muss vollständig gelingen, BEVOR der Aufrufer irgendetwas
+ * übernimmt (#67/#86). `fromFile` verändert nie Storage.
+ */
+export function fromFile(raw: unknown): ValidatedProject | { ok: false; issues: readonly ValidationIssue[] } {
+  return prepareProject(raw, { mode: 'strict', checkInvariants: true });
 }
 
 // ─── localStorage ────────────────────────────────────────────────────────────
+/**
+ * Persistenz-Vertrag (siehe `docs/engineering/persistence-contract.md`):
+ *
+ * | Schlüssel              | Inhalt                                  | Schreibzeitpunkt                     |
+ * | ---------------------- | --------------------------------------- | ------------------------------------ |
+ * | `os.projects.v2`       | Projektbibliothek (max. 30)             | nur `save`/`duplizieren`/`löschen`   |
+ * | `os.current.v2`        | zuletzt aktivierter Projektstand        | aktivieren/speichern                 |
+ * | `os.draft.v2`          | automatischer Arbeitsstand (Recovery)   | jede gültige Änderung (entprellt)    |
+ * | `os.current.v2.quarantine` | abgelehnte/defekte Current-Rohdaten | nur bei erkanntem Defekt             |
+ *
+ * Grundsätze:
+ * 1. Lesen ist immer tolerant: defekte Daten führen zu einem Status, nie zu
+ *    einer Exception (kein Blank Screen, #86).
+ * 2. Schreiben meldet Erfolg ehrlich (`StorageWriteResult`) — Quota, gesperrtes
+ *    Storage und Limits werden unterschieden (#81).
+ * 3. Die Bibliothek verwirft NIE still einen Eintrag: ist das Limit erreicht,
+ *    schlägt der Schreibvorgang fehl und der Aufrufer entscheidet (#104).
+ * 4. Ein Import schreibt erst, wenn Konstruktion und Invarianten gelingen.
+ */
 const STORE_KEY = 'os.projects.v2';
 const CURRENT_KEY = 'os.current.v2';
+const DRAFT_KEY = 'os.draft.v2';
+const QUARANTINE_KEY = 'os.current.v2.quarantine';
+
+/** Harte Obergrenze der Bibliothek. Kein Kürzen, sondern ehrliches Ablehnen. */
+export const MAX_LIBRARY_PROJECTS = 30;
+/** Wie viele abgelehnte Datensätze für den Export aufbewahrt werden. */
+const MAX_QUARANTINE_ENTRIES = 3;
+
+export const STORAGE_KEYS = {
+  library: STORE_KEY,
+  current: CURRENT_KEY,
+  draft: DRAFT_KEY,
+  quarantine: QUARANTINE_KEY,
+} as const;
+
+export type StorageFailure = 'quota' | 'unavailable' | 'limit' | 'unknown';
+
+export interface StorageWriteResult {
+  readonly ok: boolean;
+  readonly reason?: StorageFailure;
+  /** Technische Ursache (nur für Diagnose/Logs, nie als UI-Text). */
+  readonly detail?: string;
+}
 
 export interface StoredProject {
   readonly id: string;
@@ -498,18 +725,107 @@ function safeParse<T>(raw: string | null): T | null {
   }
 }
 
-export function loadLibrary(): StoredProject[] {
-  const list = safeParse<unknown[]>(safeRead(STORE_KEY));
-  if (!Array.isArray(list)) return [];
-  const out: StoredProject[] = [];
-  for (const item of list) {
-    const candidate = item as { project?: unknown };
-    const parsed = fromFile(candidate?.project ?? item);
-    if (parsed.ok) {
-      out.push({ id: parsed.project.id, name: parsed.project.name, updatedAt: parsed.project.updatedAt, project: parsed.project });
-    }
+function storageAvailable(): boolean {
+  return typeof localStorage !== 'undefined';
+}
+
+function failureOf(err: unknown): StorageWriteResult {
+  const name = typeof err === 'object' && err !== null ? String((err as { name?: unknown }).name ?? '') : '';
+  const detail = err instanceof Error ? err.message : String(err);
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || name === 'QuotaExceeded') {
+    return { ok: false, reason: 'quota', detail };
   }
-  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  if (name === 'SecurityError' || name === 'NotAllowedError') return { ok: false, reason: 'unavailable', detail };
+  return { ok: false, reason: 'unknown', detail };
+}
+
+function writeKey(key: string, value: string): StorageWriteResult {
+  if (!storageAvailable()) return { ok: false, reason: 'unavailable' };
+  try {
+    localStorage.setItem(key, value);
+    if (key === STORE_KEY) libraryCacheRaw = undefined;
+    return { ok: true };
+  } catch (err) {
+    return failureOf(err);
+  }
+}
+
+function removeKey(key: string): StorageWriteResult {
+  if (!storageAvailable()) return { ok: false, reason: 'unavailable' };
+  try {
+    localStorage.removeItem(key);
+    if (key === STORE_KEY) libraryCacheRaw = undefined;
+    return { ok: true };
+  } catch (err) {
+    return failureOf(err);
+  }
+}
+
+/** Alle Bibliothekseinträge, die nicht gelesen werden konnten (für die UI). */
+export interface SkippedLibraryEntry {
+  readonly index: number;
+  readonly issues: readonly ValidationIssue[];
+}
+
+export interface LibraryRead {
+  readonly items: StoredProject[];
+  readonly skipped: readonly SkippedLibraryEntry[];
+  /** Rohdaten vorhanden, aber kein JSON-Array → Totalverlust-Signal. */
+  readonly unreadable: boolean;
+  /**
+   * Die unveränderten Roh-Einträge, die nicht gelesen werden konnten. Ein
+   * Schreibvorgang schreibt sie mit zurück, statt sie beim nächsten Speichern
+   * stillschweigend zu verlieren (#104).
+   */
+  readonly skippedRaw: readonly unknown[];
+}
+
+/**
+ * Bibliothek tolerant lesen. Defekte Einträge werden NICHT verworfen, sondern
+ * gemeldet; der Aufrufer zeigt sie an. `strict`-Importregeln gelten hier nicht,
+ * damit ein älteres Projekt mit einer inzwischen engeren Feldgrenze ladbar
+ * bleibt (Hinweis statt Ablehnung).
+ */
+let libraryCacheRaw: string | null | undefined;
+let libraryCache: LibraryRead | null = null;
+
+export function loadLibraryDetailed(): LibraryRead {
+  const raw = safeRead(STORE_KEY);
+  if (libraryCache !== null && libraryCacheRaw === raw) return libraryCache;
+  const read = parseLibrary(raw);
+  libraryCacheRaw = raw;
+  libraryCache = read;
+  return read;
+}
+
+function parseLibrary(raw: string | null): LibraryRead {
+  const list = safeParse<unknown>(raw);
+  if (!Array.isArray(list)) {
+    return { items: [], skipped: [], unreadable: Boolean(raw), skippedRaw: [] };
+  }
+  const items: StoredProject[] = [];
+  const skipped: SkippedLibraryEntry[] = [];
+  const skippedRaw: unknown[] = [];
+  list.forEach((item, index) => {
+    const candidate = item as { project?: unknown };
+    const parsed = prepareProject(candidate?.project ?? item, { mode: 'tolerant' });
+    if (parsed.ok) {
+      items.push({ id: parsed.project.id, name: parsed.project.name, updatedAt: parsed.project.updatedAt, project: parsed.project });
+    } else {
+      skipped.push({ index, issues: parsed.issues });
+      skippedRaw.push(item);
+    }
+  });
+  return {
+    items: items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    skipped,
+    unreadable: false,
+    skippedRaw,
+  };
+}
+
+export function loadLibrary(): StoredProject[] {
+  return loadLibraryDetailed().items;
 }
 
 /**
@@ -518,6 +834,7 @@ export function loadLibrary(): StoredProject[] {
  * „nicht gespeichert“, statt mit einer Exception im Klick-Handler abzustürzen.
  */
 function safeRead(key: string): string | null {
+  if (!storageAvailable()) return null;
   try {
     return localStorage.getItem(key);
   } catch {
@@ -525,39 +842,128 @@ function safeRead(key: string): string | null {
   }
 }
 
-function safeWrite(fn: () => void): boolean {
-  try {
-    fn();
-    return true;
-  } catch {
-    return false;
+/**
+ * Projekt in die Bibliothek schreiben. Das Limit führt zu `reason: 'limit'`
+ * und lässt den bisherigen Inhalt unangetastet — kein stiller Verlust (#104).
+ */
+export function saveToLibrary(p: Project): StorageWriteResult {
+  const current = loadLibraryDetailed();
+  const exists = current.items.some((s) => s.id === p.id);
+  // Nicht lesbare Einträge zählen mit: sie belegen Platz und bleiben erhalten.
+  const occupied = current.items.length + current.skippedRaw.length;
+  if (!exists && occupied >= MAX_LIBRARY_PROJECTS) {
+    return { ok: false, reason: 'limit', detail: `${occupied}/${MAX_LIBRARY_PROJECTS}` };
   }
-}
-
-export function saveToLibrary(p: Project): boolean {
-  const list = loadLibrary().filter((s) => s.id !== p.id);
+  const list = current.items.filter((s) => s.id !== p.id);
   list.unshift({ id: p.id, name: p.name, updatedAt: p.updatedAt, project: p });
-  return safeWrite(() => localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, 30))));
+  return writeKey(STORE_KEY, JSON.stringify([...list, ...current.skippedRaw]));
 }
 
-export function deleteFromLibrary(id: string): boolean {
-  const list = loadLibrary().filter((s) => s.id !== id);
-  return safeWrite(() => localStorage.setItem(STORE_KEY, JSON.stringify(list)));
+export function deleteFromLibrary(id: string): StorageWriteResult & { readonly removed: boolean } {
+  const current = loadLibraryDetailed();
+  const removed = current.items.some((s) => s.id === id);
+  if (!removed) return { ok: true, removed: false };
+  const list = current.items.filter((s) => s.id !== id);
+  // Unlesbare Einträge bleiben auch beim Löschen im Bestand.
+  const res = writeKey(STORE_KEY, JSON.stringify([...list, ...current.skippedRaw]));
+  return { ...res, removed: res.ok };
+}
+
+export type CurrentRead =
+  | { readonly status: 'empty' }
+  | { readonly status: 'ok'; readonly project: Project; readonly notes: readonly ValidationNote[] }
+  | { readonly status: 'invalid'; readonly issues: readonly ValidationIssue[]; readonly raw: string };
+
+/**
+ * Aktuellen Stand lesen — inklusive Konstruktionsprobe. Ein Datensatz, der
+ * nicht konstruierbar ist (z. B. fraktionales `sections` aus einem alten
+ * fehlerhaften Import), wird als `invalid` gemeldet und NICHT als Projekt
+ * zurückgegeben. Der rohe Inhalt bleibt erhalten (Quarantäne/Export).
+ */
+export function readCurrent(): CurrentRead {
+  const raw = safeRead(CURRENT_KEY);
+  if (!raw) return { status: 'empty' };
+  const parsedJson = safeParse<unknown>(raw);
+  if (parsedJson === null) {
+    return { status: 'invalid', issues: [{ path: 'json', message: 'Gespeicherter Datensatz ist kein gültiges JSON.' }], raw };
+  }
+  const parsed = prepareProject(parsedJson, { mode: 'tolerant' });
+  if (!parsed.ok) return { status: 'invalid', issues: parsed.issues, raw };
+  return { status: 'ok', project: parsed.project, notes: parsed.notes };
 }
 
 export function loadCurrent(): Project | null {
-  const raw = safeParse<unknown>(safeRead(CURRENT_KEY));
-  if (!raw) return null;
-  const parsed = fromFile(raw);
-  return parsed.ok ? parsed.project : null;
+  const read = readCurrent();
+  return read.status === 'ok' ? read.project : null;
 }
 
-export function saveCurrent(p: Project): boolean {
-  return safeWrite(() => localStorage.setItem(CURRENT_KEY, JSON.stringify(p)));
+export function saveCurrent(p: Project): StorageWriteResult {
+  return writeKey(CURRENT_KEY, JSON.stringify(p));
 }
 
-export function clearCurrent(): void {
-  safeWrite(() => localStorage.removeItem(CURRENT_KEY));
+export function clearCurrent(): StorageWriteResult {
+  return removeKey(CURRENT_KEY);
+}
+
+// ─── Arbeitsstand (Auto-Recovery, #77) ───────────────────────────────────────
+export interface DraftSnapshot {
+  readonly savedAt: string;
+  readonly project: Project;
+}
+
+/**
+ * Der Arbeitsstand ist kein „Speichern“: er hält nur den letzten gültigen
+ * Bearbeitungszustand für den Fall eines Reloads/Absturzes. Er wird bewusst
+ * getrennt von `os.current.v2` geführt, damit „gespeichert“ und „wiederher-
+ * gestellter Entwurf“ nie verwechselt werden können.
+ */
+export function saveDraft(p: Project): StorageWriteResult {
+  const snapshot: DraftSnapshot = { savedAt: nowIso(), project: p };
+  return writeKey(DRAFT_KEY, JSON.stringify(snapshot));
+}
+
+export function readDraft(): DraftSnapshot | null {
+  const raw = safeRead(DRAFT_KEY);
+  const snapshot = safeParse<{ savedAt?: unknown; project?: unknown }>(raw);
+  if (!snapshot || typeof snapshot.savedAt !== 'string') return null;
+  const parsed = prepareProject(snapshot.project, { mode: 'tolerant' });
+  if (!parsed.ok) return null;
+  return { savedAt: snapshot.savedAt, project: parsed.project };
+}
+
+export function clearDraft(): StorageWriteResult {
+  return removeKey(DRAFT_KEY);
+}
+
+// ─── Quarantäne (defekte Bestandsdaten, #86) ─────────────────────────────────
+export interface QuarantineEntry {
+  readonly at: string;
+  readonly issues: readonly string[];
+  readonly raw: string;
+}
+
+export function loadQuarantine(): QuarantineEntry[] {
+  const list = safeParse<unknown>(safeRead(QUARANTINE_KEY));
+  if (!Array.isArray(list)) return [];
+  return list.filter((e): e is QuarantineEntry => {
+    const c = e as Partial<QuarantineEntry>;
+    return typeof c?.raw === 'string' && typeof c?.at === 'string' && Array.isArray(c?.issues);
+  });
+}
+
+/**
+ * Defekten Current-Datensatz für Export/Diagnose aufbewahren, BEVOR der
+ * Nutzer ihn zurücksetzt. Best effort: schlägt die Quarantäne fehl (Quota),
+ * bleibt der Originaleintrag unangetastet.
+ */
+export function quarantineCurrent(raw: string, issues: readonly string[]): StorageWriteResult {
+  const entry: QuarantineEntry = { at: nowIso(), issues: [...issues], raw };
+  const list = [entry, ...loadQuarantine()].slice(0, MAX_QUARANTINE_ENTRIES);
+  return writeKey(QUARANTINE_KEY, JSON.stringify(list));
+}
+
+export function clearQuarantine(): StorageWriteResult {
+  return removeKey(QUARANTINE_KEY);
 }
 
 // ─── Vorlagen ────────────────────────────────────────────────────────────────

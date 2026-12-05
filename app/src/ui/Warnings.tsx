@@ -5,7 +5,7 @@ import { Button } from './parts/primitives';
 import { fixLabel } from './Properties';
 import { QualityInspector } from './QualityCard';
 
-import { findingKey, visibleFindings } from '../core/fixes';
+import { dismissKey, findingKey, visibleFindings } from '../core/fixes';
 
 export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.Element {
   const project = useStore((s) => s.project);
@@ -93,7 +93,10 @@ export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.
                         <Button
                           size="sm"
                           onClick={() => {
-                            dismiss(key);
+                            // Quittier-Identität bewusst ohne Messwerte (#116):
+                            // eine geänderte Prozentzahl darf eine bewusst
+                            // ausgeblendete Warnung nicht zurückholen.
+                            dismiss(dismissKey(f));
                           }}
                           title={t('warn.dismiss')}
                         >

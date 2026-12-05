@@ -170,3 +170,41 @@ sichert `ci.yml` bei rotem Unit-Tests-Schritt den Vitest-Log als
 `unit-tests-log`-Artifact. Restrisiken: R-08/R-14 (Modulregeln), duplizierte
 Stück-IDs in `strick` (M-06), keine generische Überhangsregel für
 Legitim-Überstände (False-Positive-Gefahr) — siehe PR #126.
+
+---
+
+## Phase 3 — Datenintegrität, Persistenz & Zustandswissenschaft (2026-12-05)
+
+Branch `arena/e735a324-sew`, Basis `8d6f6a8` (PR #127). Der verbindliche Vertrag
+steht in `docs/engineering/persistence-contract.md`; dieser Abschnitt ist die
+Abarbeitungsliste der Issues.
+
+| # | Issue | Status | Kern der Korrektur | Regressionstest |
+|---|---|---|---|---|
+| #67 | Import nicht atomar | ✅ implementiert, lokal verifiziert | `prepareProject()` als einziger Weg: Migration → strikte Felder → `construct()` → Invarianten → erst dann aktivieren | `persistence-contract.test.ts` (Ablehnungsfälle), `tests/persistence.spec.ts` (Bytegleichheit) |
+| #86 | Kaputter Speicher = leerer Bildschirm | ✅ | `readCurrent()` liefert `invalid` + Rohdaten; Quarantäne (max. 3); Banner; Error-Boundary mit Export/Reset | `store-bootstrap.test.ts`, `tests/persistence.spec.ts` |
+| #77 | Kein Schutz vor Datenverlust | ✅ | 300-ms-Draft + `beforeunload` + `pendingDiscard`; Draft-Timer wird bei Speichern/Wechsel gecancelt | `store-bootstrap.test.ts`, `tests/persistence.spec.ts` |
+| #76 | Umbenennen umgeht Dirty-Tracking | ✅ | Umbenennen ist undo-fähig (`mergeKey rename:<id>`), Fingerabdruck enthält den Namen | `store-integrity.test.ts` |
+| #118 | `saved` startet `false` | ✅ | `savedSnapshot`/`persistedBaseline` per Fingerabdruck statt Sitzungsflag | `store-bootstrap.test.ts` |
+| #64 | Fix + Undo versteckt Fehler | ✅ | `HistoryEntry` trägt `dismissed`; Fehler nie quittierbar | `store-integrity.test.ts` (Fix→Undo→Redo→Änderung→Undo) |
+| #116 | Quittung an Messwert gebunden | ✅ | `dismissKey` = Regel + Subjekt + fachlicher Diskriminator | `fixes.test.ts`, `store-integrity.test.ts` |
+| #80 | Gelöschtes Projekt kehrt nach Reload zurück | ✅ | `removeStored` löscht Current + Draft des aktiven Projekts und wechselt auf Vorlage | `store-integrity.test.ts` |
+| #81 | Duplizieren ignoriert Fehler | ✅ | Schreib­ergebnis wird geprüft, Fehler-Toast, keine stille Änderung | `store-integrity.test.ts` |
+| #104 | 30er-Limit verliert still Daten | ✅ | `reason:'limit'` + sichtbarer Hinweis; kein Verdrängen | `persistence-contract.test.ts`, `store-integrity.test.ts` |
+| #109 | Fortschritt an `op.id` gebunden | ✅ | `stepFingerprint` (Phase + Label), `reconcileProgress` setzt veraltete Haken zurück | `progress.test.ts` |
+| #94 | Hash ohne `locked` | ✅ | `projectHash` nimmt `locked` auf (nur wenn `true`) | `construction.test.ts`-Hashfälle |
+
+**Prüfstand lokal:** `tsc` 0 · `eslint .` 0 · vitest **755 / 43** · `build` OK ·
+`size` innerhalb Budget.
+
+**E2E:** lokal nicht ausführbar (keine Browser-Binaries, `cdn.playwright.dev`
+gesperrt). CI-Lauf zu PR #128: **Playwright 119 Tests, 0 Fehler** (7 davon neu
+in `tests/persistence.spec.ts`), Typecheck/Lint/Build/Budget grün. Ein
+Unit-Test-Lauf auf demselben PR war einmalig rot (`geometry-regressions`, 324er-
+Matrix) und im Rerun ohne Codeänderung grün — dieselbe runner-abhängige
+Flakiness wie nach PR #126 dokumentiert, hier erneut beobachtet.
+
+Weitere Grenzen: parallele Tabs (letzter Schreiber gewinnt), `beforeunload` ist
+Best-Effort, Draft ersetzt kein Speichern (anderes Gerät, gelöschte
+Website-Daten). Keines der Issues wird vor Merge und reproduzierter
+Verifikation geschlossen.
