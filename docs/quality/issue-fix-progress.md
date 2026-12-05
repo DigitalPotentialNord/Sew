@@ -194,7 +194,7 @@ Abarbeitungsliste der Issues.
 | #109 | Fortschritt an `op.id` gebunden | ✅ | `stepFingerprint` (Phase + Label), `reconcileProgress` setzt veraltete Haken zurück | `progress.test.ts` |
 | #94 | Hash ohne `locked` | ✅ | `projectHash` nimmt `locked` auf (nur wenn `true`) | `construction.test.ts`-Hashfälle |
 
-**Prüfstand lokal:** `tsc` 0 · `eslint .` 0 · vitest **755 / 43** · `build` OK ·
+**Prüfstand lokal:** `tsc` 0 · `eslint .` 0 · vitest **760 / 43** · `build` OK ·
 `size` innerhalb Budget.
 
 **E2E:** lokal nicht ausführbar (keine Browser-Binaries, `cdn.playwright.dev`
