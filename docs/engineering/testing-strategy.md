@@ -376,6 +376,21 @@ fixtures/
 die Migrations-Infrastruktur getestet, **bevor** sie gebraucht wird — und nicht erst dann, wenn
 Nutzer:innen Daten verlieren.
 
+### 10.x Zeitbudget schwerer Tests (Nachtrag 2026-12-05)
+
+Der Default-Timeout von Vitest (5 s) ist auf geteilten CI-Runnern zu knapp für
+den schwersten Test: `geometry-regressions.test.ts` prüft 12 Grundformen ×
+27 Module × zwei Konstruktionen und braucht lokal **2,6–3,0 s** (gemessen,
+`--reporter=verbose`), wenn 43 Testdateien parallel laufen. Auf dem Runner
+führte das zu **Timeout-Rot ohne Assertion-Fehler**, das im Rerun ohne
+Codeänderung grün war (beobachtet bei PR #128 und #129).
+
+Konsequenz: Der Test hat jetzt ein explizites Budget von 60 s
+(`it(..., 60_000)`), damit ein echtes Rot wieder eine echte Assertion ist.
+Bewusst **kein** globales `testTimeout`: ein langsamer Test soll auffallen,
+nicht die Schwelle für alle senken. Ein Timeout bleibt ein Fehlschlag — er darf
+nur nicht aus Ressourcenmangel entstehen.
+
 ---
 
 ## 11. Was diese Strategie nicht leistet
