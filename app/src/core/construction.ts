@@ -2213,6 +2213,10 @@ export function construct(input: Project): Construction {
           .map((k) => [k, m.params[k]]),
         rotation: m.rotation,
         side: m.side,
+        // Lock-Zustand ist fixrelevant: V-G-21 wählt sein Zielmodul danach aus
+        // (#94/M-68). Er wird nur bei gesperrten Modulen aufgenommen, damit
+        // Bestandshashes ungesperrter Projekte unverändert bleiben.
+        ...(m.locked ? { locked: true } : {}),
         ...(isFreePositioned(m) ? { xMm: m.xMm, yMm: m.yMm } : {}),
         ...(m.anchorId ? { anchorId: m.anchorId } : {}),
       })),

@@ -639,6 +639,9 @@ export const de = {
   'proj.templatesHint': 'Drei fertige Projekte — im Editor vollständig bearbeitbar.',
   'proj.myProjects': 'Meine Projekte',
   'proj.noProjects': 'Noch nichts gespeichert.',
+  'proj.libraryCount': '{n} / {max} Projekte',
+  'proj.libraryFullHint':
+    'Die Bibliothek ist voll ({max} Projekte). Neue Projekte werden nicht gespeichert, bis ein Eintrag gelöscht oder als JSON exportiert ist — nichts wird automatisch verworfen.',
   'proj.confirmDelete': 'Projekt wirklich löschen?',
   'proj.discardUnsaved': 'Du hast ungespeicherte Änderungen. Verwerfen?',
   'proj.discard': 'Verwerfen',
@@ -711,6 +714,31 @@ export const de = {
   'toast.svgSaved': 'SVG heruntergeladen',
   'toast.projectExported': 'Projekt exportiert',
   'toast.popupBlocked': 'Popup blockiert — HTML-Datei heruntergeladen',
+  'toast.libraryFull':
+    'Bibliothek voll ({max} Projekte) — nichts gespeichert. Ein Projekt löschen oder als JSON exportieren, dann erneut speichern.',
+  'toast.deleteFailed': 'Löschen fehlgeschlagen — der Eintrag ist weiterhin gespeichert',
+  'toast.deleted': 'Projekt gelöscht',
+  'toast.deletedActive':
+    'Aktives Projekt gelöscht — der offene Stand ist jetzt eine ungespeicherte Kopie und wird beim Neuladen nicht wiederhergestellt.',
+  'toast.duplicateFailed': 'Duplizieren fehlgeschlagen — nichts wurde gespeichert',
+  'toast.storageReset': 'Beschädigter Datensatz verworfen — die Rohdaten bleiben als Quarantäne erhalten',
+  'toast.draftRestored': 'Arbeitsstand nach dem Neuladen wiederhergestellt — nicht gespeichert',
+
+  // ── Speicherzustand / Recovery ─────────────────────────────────────────────
+  'storage.corrupt.title': 'Gespeicherter Datensatz ist beschädigt',
+  'storage.corrupt.detail':
+    'Die Anwendung läuft weiter und hat nichts überschrieben. Der defekte Datensatz wurde für den Export gesichert ({n} Befund(e)).',
+  'storage.corrupt.export': 'Rohdaten exportieren',
+  'storage.corrupt.exported': 'Rohdaten heruntergeladen',
+  'storage.corrupt.reset': 'Defekten Datensatz verwerfen',
+  'storage.recovered.title': 'Arbeitsstand wiederhergestellt',
+  'storage.recovered.detail':
+    'Es gab ungespeicherte Änderungen aus der letzten Sitzung. Sie sind übernommen, aber nicht in der Bibliothek gespeichert.',
+  'storage.recovered.keep': 'Arbeitsstand behalten',
+  'storage.recovered.discard': 'Auf Speicherstand zurücksetzen',
+  'storage.librarySkipped.title': 'Projektbibliothek teilweise unlesbar',
+  'storage.librarySkipped.detail':
+    '{n} Eintrag/Einträge konnten nicht gelesen werden. Sie bleiben unangetastet im Browser-Speicher; ein Export der Rohdaten ist über den defekten Current-Datensatz möglich.',
 
   // ── Mobile ─────────────────────────────────────────────────────────────────
   'mobile.lib': 'Bibliothek',
@@ -974,6 +1002,8 @@ export const de = {
   'instr.progress': '{done} von {total} Nähschritten erledigt',
   'instr.estTime': 'ca. {min} Min.',
   'instr.resetProgress': 'Fortschritt zurücksetzen',
+  'instr.progressReset':
+    '{n} Haken wurden zurückgesetzt, weil sich die Anweisung geändert hat — bitte den Schritt erneut prüfen.',
 
   'pattern.inspect': 'Details',
   'pattern.downloadPiece': 'Einzel-SVG',

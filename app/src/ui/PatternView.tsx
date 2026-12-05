@@ -159,7 +159,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                     key={sa}
                     type="button"
                     aria-pressed={project.settings.seamAllowanceMm === sa}
-                    onClick={() => setPar((p) => ({ ...p, settings: { ...p.settings, seamAllowanceMm: mm(sa) } }))}
+                    onClick={() => setPar((p) => ({ ...p, settings: { ...p.settings, seamAllowanceMm: mm(sa) } }), { mergeKey: 'setting:seamAllowanceMm' })}
                   >
                     {sa} mm
                   </button>
@@ -518,8 +518,8 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
               pieces={c.pieces}
               unit={unit}
               seamAllowanceMm={project.settings.seamAllowanceMm}
-              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }))}
-              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }))}
+              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }), { mergeKey: 'setting:fabricWidthMm' })}
+              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }), { mergeKey: 'setting:pieceGapMm' })}
             />
           </Panel>
         ) : null}

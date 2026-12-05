@@ -12,7 +12,7 @@ function useIsMobile(): boolean {
   return mobile;
 }
 import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, tilePiece, toSvg, type PrintStrings } from '../core/export';
-import { useStore } from '../state/store';
+import { flushDraft, useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { industrialSpec } from '../core/industrial';
 import { t } from '../i18n/de';
@@ -21,7 +21,7 @@ import { Library } from './Library';
 import { Properties } from './Properties';
 import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
-import { findingKey, visibleFindings } from '../core/fixes';
+import { dismissKey, visibleFindings } from '../core/fixes';
 import { StartScreen } from './StartScreen';
 import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
@@ -30,6 +30,7 @@ import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
 import { operationLabel } from './operationLabel';
+import { StorageBanner } from './StorageBanner';
 
 /** Code-gesplitteter Tab mit sofortigem Hintergrund-Preload: hält das Haupt-Bundle schlank, rendert aber ohne Suspense-Flackern synchron. */
 function preloaded<P extends object>(loader: () => Promise<{ default: (props: P) => JSX.Element }>): (props: P) => JSX.Element {
@@ -57,8 +58,46 @@ const ProjectView = preloaded<Record<string, never>>(() => import('./ProjectView
 
 type View = 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
 
+/**
+ * Schutz gegen Datenverlust beim Verlassen der Seite (#77).
+ *
+ * Zwei Ebenen, weil `beforeunload` allein nicht ausreicht:
+ * 1. **Auto-Recovery (immer):** Der Arbeitsstand wird entprellt in
+ *    `os.draft.v2` gesichert und bei `pagehide`/`visibilitychange` sofort
+ *    geschrieben. Ein Reload oder ein abgestürzter Tab verliert damit nichts.
+ * 2. **Rückfrage (best effort):** `beforeunload` zeigt den Browser-Dialog —
+ *    aber nur wenn der Browser ihn zulässt und der Nutzer die Navigation selbst
+ *    ausgelöst hat. Chrome/Safari verlangen eine Nutzergeste, mobile Browser und
+ *    ein abgeschossener Prozess zeigen ihn NIE. Der Dialogtext ist nicht
+ *    gestaltbar. Deshalb ist Ebene 1 die Garantie, Ebene 2 die Erinnerung.
+ */
+function useUnsavedGuard(): void {
+  useEffect(() => {
+    const flush = (): void => flushDraft();
+    const onBeforeUnload = (e: BeforeUnloadEvent): void => {
+      flush();
+      if (!useStore.getState().dirty) return;
+      e.preventDefault();
+      // Ältere Browser verlangen einen gesetzten String; moderne ignorieren ihn.
+      e.returnValue = '';
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+}
+
 export function App(): JSX.Element {
   const route = useRoute();
+  useUnsavedGuard();
   const view = useStore((s) => s.session.view);
   const setView = useStore((s) => s.setView);
   const c = useStore((s) => s.construction);
@@ -166,6 +205,7 @@ export function App(): JSX.Element {
   if (route === 'landing') {
     return (
       <ErrorBoundary>
+        <StorageBanner />
         <LandingPage />
         <DiscardConfirm variant="landing" />
       </ErrorBoundary>
@@ -175,6 +215,7 @@ export function App(): JSX.Element {
   return (
     <ErrorBoundary>
       <div className="app">
+        <StorageBanner />
         <Topbar errors={errors} warns={warns} saved={saved} planBlocked={planBlocked} />
         <Tabbar view={view} setView={setView} errors={errors} warns={warns} modules={project.modules.length} pieces={c.metrics.cutPieceCount} />
         {startOpen ? <StartScreen /> : null}
@@ -237,10 +278,13 @@ function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: 
       <input
         className="project-name"
         value={project.name}
-        onChange={(e) => setPar((p) => ({ ...p, name: e.target.value }), { undoable: false })}
+        // Umbenennen ist eine echte Projektänderung (#76): undo-fähig, dirty-
+        // wirksam und damit vom Verwerfen-Schutz erfasst. Alle Tastendrücke
+        // derselben Umbenennung bilden EINEN Undo-Schritt (mergeKey).
+        onChange={(e) => setPar((p) => ({ ...p, name: e.target.value }), { mergeKey: `rename:${project.id}` })}
         onBlur={() => {
           if (!project.name.trim()) {
-            setPar((p) => ({ ...p, name: t('proj.untitled') }), { undoable: false });
+            setPar((p) => ({ ...p, name: t('proj.untitled') }), { mergeKey: `rename:${project.id}` });
           }
         }}
         aria-label={t('proj.name')}
@@ -661,7 +705,7 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
   });
 
   const openWarnings = c.findings
-    .filter((f) => f.severity === 'warn' && !state.session.dismissed.includes(findingKey(f)))
+    .filter((f) => f.severity === 'warn' && !state.session.dismissed.includes(dismissKey(f)))
     .map((f) => t(`rule.${f.ruleId}.detail`, f.values));
 
   const html = buildPrintHtml(c, project.name, strings, materialLines, instructions, openWarnings, {
@@ -724,18 +768,31 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
             <pre className="mono" style={{ textAlign: 'left', background: 'var(--surface-3)', padding: 10, borderRadius: 6, fontSize: 10, overflow: 'auto', maxHeight: 160 }}>
               {this.state.error.message}
             </pre>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12 }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12, flexWrap: 'wrap' }}>
               <Button variant="primary" onClick={() => window.location.reload()}>
                 {t('err.reload')}
               </Button>
               <Button
                 variant="outline"
                 onClick={() => {
+                  // Zurücksetzen entfernt Current + Arbeitsstand, damit der
+                  // Fehler nicht beim nächsten Rendern erneut auftritt; die
+                  // Rohdaten liegen weiterhin in der Quarantäne.
                   useStore.getState().resetToSaved({ force: true });
                   this.setState({ error: null });
                 }}
               >
                 {t('err.reset')}
+              </Button>
+              <Button
+                variant="outline"
+                icon="download"
+                onClick={() => {
+                  const raw = useStore.getState().storage.currentRaw;
+                  if (raw) downloadText(fileName('datensatz', 'beschaedigt', 'json'), 'application/json', raw);
+                }}
+              >
+                {t('storage.corrupt.export')}
               </Button>
             </div>
           </div>

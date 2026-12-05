@@ -430,7 +430,7 @@ const M03: ModuleDef = {
   defaults: { breite: 160, hoehe: 90, ziptype: 'endlos', bauart: 'eingesetzt', inhaltTiefe: 0 },
   fields: [
     { key: 'breite', labelKey: 'f.breite', kind: 'length', role: 'bounded', min: 90, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
-    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 50, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
+    { key: 'hoehe', labelKey: 'f.hoehe', kind: 'length', role: 'free', min: 40, max: 300, step: 1, unitKey: 'u.mm', groupKey: 'g.masse' },
     {
       key: 'ziptype',
       labelKey: 'f.rvtyp',

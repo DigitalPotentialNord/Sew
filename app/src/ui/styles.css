@@ -2686,3 +2686,31 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .template-thumb { display: grid; place-items: center; }
 .template-thumb > div { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .template-thumb .tpl-illu { width: 100%; height: 100%; object-fit: contain; }
+
+/* ── Speicherzustand / Recovery ─────────────────────────────────────────────
+ * Fixierter Balken: muss auch dann sichtbar sein, wenn das Projekt selbst
+ * nicht renderbar ist (Landingpage, Error-Boundary). Er liegt über der
+ * Statusleiste, nicht im Grid — `.app` hat feste Zeilen. */
+.storage-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--statusbar-h) + 10px);
+  z-index: 70;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  width: min(760px, calc(100vw - 24px));
+  padding: 10px var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+}
+.storage-banner-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.storage-banner-detail { font-size: var(--fs-xs); color: var(--ink-3); overflow-wrap: anywhere; }
+.storage-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+.instr-stale-hint { color: var(--warn); margin: 0 0 var(--s3); }

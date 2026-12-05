@@ -67,6 +67,17 @@ describe('Determinismus (P-02, I7)', () => {
     expect(construct({ ...p, modules: [a] }).projectHash).not.toBe(construct({ ...p, modules: [a, b] }).projectHash);
   });
 
+  it('Sperren eines Moduls ändert den Hash (#94) — nur wenn gesperrt', () => {
+    const p = baseProject();
+    const a = makeInstance('M01', 'r1');
+    const plain = construct({ ...p, modules: [{ ...a, locked: false }] }).projectHash;
+    const locked = construct({ ...p, modules: [{ ...a, locked: true }] }).projectHash;
+    expect(locked).not.toBe(plain);
+    // `undefined` und `false` beschreiben denselben Zustand — kein Hash-Sprung
+    // für Bestandsdaten ohne das Feld.
+    expect(construct({ ...p, modules: [a] }).projectHash).toBe(plain);
+  });
+
   it('Hash ist ein 8-stelliger Hex-String', () => {
     expect(construct(baseProject()).projectHash).toMatch(/^[0-9a-f]{8}$/);
   });

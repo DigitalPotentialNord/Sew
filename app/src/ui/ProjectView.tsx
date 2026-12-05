@@ -1,7 +1,7 @@
 /** Projektverwaltung: neu, Vorlagen, speichern, öffnen, duplizieren, import, export. */
 import { useEffect, useRef, useState } from 'react';
 import { FORMS } from '../core/forms';
-import { TEMPLATES, type TemplateId } from '../core/project';
+import { MAX_LIBRARY_PROJECTS, TEMPLATES, type TemplateId } from '../core/project';
 import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
@@ -164,10 +164,10 @@ export function ProjectView(): JSX.Element {
                 className="project-name"
                 style={{ border: '1px solid var(--line-strong)', flex: 1 }}
                 value={project.name}
-                onChange={(e) => setPar((p) => ({ ...p, name: e.target.value }))}
+                onChange={(e) => setPar((p) => ({ ...p, name: e.target.value }), { mergeKey: `rename:${project.id}` })}
                 onBlur={() => {
                   if (!project.name.trim()) {
-                    setPar((p) => ({ ...p, name: t('proj.untitled') }), { undoable: false });
+                    setPar((p) => ({ ...p, name: t('proj.untitled') }), { mergeKey: `rename:${project.id}` });
                   }
                 }}
                 aria-label={t('proj.name')}
@@ -190,7 +190,7 @@ export function ProjectView(): JSX.Element {
               max={20}
               unit="mm"
               displayUnit={project.settings.unit}
-              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, seamAllowanceMm: v } }))}
+              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, seamAllowanceMm: v } }), { mergeKey: 'setting:seamAllowanceMm' })}
             />
             <NumberField
               label={t('proj.fabric')}
@@ -201,7 +201,7 @@ export function ProjectView(): JSX.Element {
               unit="mm"
               displayUnit={project.settings.unit}
               slider
-              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: v } }))}
+              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: v } }), { mergeKey: 'setting:fabricWidthMm' })}
             />
             <NumberField
               label={t('proj.pieceGap')}
@@ -211,7 +211,7 @@ export function ProjectView(): JSX.Element {
               step={1}
               unit="mm"
               displayUnit={project.settings.unit}
-              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: v } }))}
+              onChange={(v) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: v } }), { mergeKey: 'setting:pieceGapMm' })}
             />
           </Panel>
 
@@ -280,7 +280,20 @@ export function ProjectView(): JSX.Element {
           </div>
         </div>
 
-        <Panel title={t('proj.myProjects')} flush>
+        <Panel
+          title={t('proj.myProjects')}
+          right={
+            <span className="mono" style={{ fontSize: 11, color: library.length >= MAX_LIBRARY_PROJECTS ? 'var(--error)' : 'var(--ink-3)' }}>
+              {t('proj.libraryCount', { n: library.length, max: MAX_LIBRARY_PROJECTS })}
+            </span>
+          }
+          flush
+        >
+          {library.length >= MAX_LIBRARY_PROJECTS ? (
+            <p className="hint" style={{ padding: '10px 14px 0', margin: 0, color: 'var(--error)' }}>
+              {t('proj.libraryFullHint', { max: MAX_LIBRARY_PROJECTS })}
+            </p>
+          ) : null}
           {library.length === 0 ? (
             <p className="hint" style={{ padding: 14, margin: 0 }}>
               {t('proj.noProjects')}
@@ -322,10 +335,20 @@ export function ProjectView(): JSX.Element {
             {confirmId ? (
               <div className="project-delete-confirm">
                 <span>{library.find((item) => item.id === confirmId)?.name}</span>
-                <Button size="sm" variant="danger" onClick={() => { removeStored(confirmId); setConfirmId(null); }}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    // Bestätigung bleibt bei einem Schreibfehler offen (#81):
+                    // ein geschlossener Dialog würde Erfolg suggerieren.
+                    if (removeStored(confirmId)) setConfirmId(null);
+                  }}
+                >
                   {t('proj.confirmDelete')}
                 </Button>
-                <Button size="sm" onClick={() => setConfirmId(null)} ariaLabel={t('mobile.close')}>✕</Button>
+                <Button size="sm" onClick={() => setConfirmId(null)} ariaLabel={t('mobile.close')}>
+                  ✕
+                </Button>
               </div>
             ) : null}
             </>

@@ -45,7 +45,7 @@ export function relocateInModules(
 }
 
 /**
- * Stabile Identität eines Findings — für Ausblenden und Deduplizieren.
+ * Stabile Identität eines Findings — für Deduplizieren und React-Keys.
  * Float-Werte werden auf 0,01 gerundet (#64/M-40): sonst würde schon das
  * Runden einer Prozentanzeige den Quittier-Schlüssel verschieben und ein
  * ausgeblendetes Finding kehrt „neu“ zurück.
@@ -56,13 +56,38 @@ export function findingKey(f: Finding): string {
 }
 
 /**
+ * Diskriminator-Werte, die ein Finding fachlich zu einem ANDEREN Finding machen
+ * (gleiche Regel am gleichen Subjekt, z. B. je Zeile oder je Schnittteil).
+ * Reine Messwerte (`belegt`, `pct`, `mass` …) gehören bewusst NICHT dazu.
+ */
+const DISMISS_DISCRIMINATORS = ['teil', 'zeile', 'seite', 'sachverhalt'] as const;
+
+/**
+ * Identität einer Quittierung (#116/M-40): Regel + Subjekt (+ fachlicher
+ * Diskriminator). Ändert sich nur ein Messwert, bleibt die Quittierung gültig;
+ * eine andere Zeile oder ein anderes Schnittteil ist ein eigener Eintrag.
+ */
+export function dismissKey(f: Finding): string {
+  const subjectId = 'id' in f.subject ? f.subject.id : '';
+  const discriminator = DISMISS_DISCRIMINATORS.filter((k) => f.values[k] !== undefined)
+    .map((k) => `${k}=${String(f.values[k])}`)
+    .join('&');
+  return `${f.ruleId}|${f.subject.kind}|${subjectId}${discriminator ? `|${discriminator}` : ''}`;
+}
+
+/**
  * Sichtbarkeit von Findings: Quittierungen (`session.dismissed`) betreffen nur
  * warn/info. Fehler sind per INV-09 nie quittierbar und dürfen nach Fix+Undo
  * nie „nur in der UI“ verschwinden (#64) — die Karte bleibt sichtbar, bis der
  * Kern sie nicht mehr meldet.
  */
 export function visibleFindings(findings: readonly Finding[], dismissed: readonly string[]): Finding[] {
-  return findings.filter((f) => f.severity === 'error' || !dismissed.includes(findingKey(f)));
+  return findings.filter((f) => f.severity === 'error' || !dismissed.includes(dismissKey(f)));
+}
+
+/** Nur warn/info sind quittierbar; Fehler sind es nie (eine Wahrheit für alle Ansichten). */
+export function isDismissible(f: Finding): boolean {
+  return f.severity !== 'error';
 }
 
 /**

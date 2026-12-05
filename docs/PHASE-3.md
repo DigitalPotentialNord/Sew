@@ -186,6 +186,60 @@ Parametrik, Seam-Rects, Determinismus und Fix-Nachvalidierung.
 
 ---
 
+### 2.8 Datenintegrität, Persistenz und Zustandswissenschaft (2026-12-05)
+
+Der Vertrag steht vollständig in `docs/engineering/persistence-contract.md`.
+Kurzfassung der Änderungen und ihrer Ursachen:
+
+| Issue | Ursache (recherchiert, nicht vermutet) | Korrektur |
+| --- | --- | --- |
+| #86/#67 | Import schrieb `current`, bevor `construct()` lief | `prepareProject()`: Migration → strikte Feldprüfung → `construct()` → Invarianten; erst dann `applyFreshProject()` |
+| #80 | Löschen ließ `os.current.v2` stehen — Reload holte das Projekt zurück | `removeStored` löscht bei aktivem Projekt zusätzlich Current **und** Draft |
+| #81 | Duplizieren ignorierte das Schreib­ergebnis | `StorageWriteResult` wird ausgewertet, Fehler-Toast, Bibliothek unverändert |
+| #104 | `slice(0, 30)` verdrängte still das älteste Projekt | `saveToLibrary` liefert `reason:'limit'`, Oberfläche erklärt das Limit, nichts wird verdrängt |
+| #76/#118 | `saved` startete `false`; Umbenennen war `undoable:false` und umging Dirty | `savedSnapshot`/`persistedBaseline` per Fingerabdruck; Umbenennen ist eine echte, gemergte Transaktion |
+| #64/#116 | Quittungen wurden beim Undo nicht mitgeführt; `findingKey` enthielt Messwerte | `HistoryEntry` trägt `dismissed`; `dismissKey` = Regel + Subjekt + fachlicher Diskriminator; Fehler nie quittierbar |
+| #77 | Kein Schutz vor Reload/Tab-Schließen | 300-ms-Draft (Garantie) + `beforeunload` (Best-Effort) + `pendingDiscard`-Dialog |
+| #109/M-42 | Fortschritt hing an `op.id`, nicht am Text | `stepFingerprint` (Phase + Label), `reconcileProgress` setzt veraltete Haken zurück |
+| #94 | Hash ignorierte `locked` | `projectHash` nimmt `locked` auf, nur wenn `true` (Hashes unverändert) |
+
+Zusätzlich:
+
+- **Zwei Validierungsmodi**: `strict` für Dateiimport, `tolerant` für eigenen
+  Speicher. Grund: ausgelieferte Vorlagen verletzen deklarierte `step`-Werte
+  (z. B. `M16.laenge 176`), Grenzwerte dagegen nie. `step` ist Hinweis, nicht Fehler.
+- **Recovery**: defekter `current` wird quarantänisiert (max. 3, exportierbar),
+  gemeldet (Banner auf Landingpage und im Editor) und nie blind überschrieben.
+- **Undo-Transaktionen** über `mergeKey` (900 ms): Umbenennen, Grundmaße,
+  Parameter-Regler, Einstellungs-Regler — je ein Schritt; alles andere je Aktion.
+- **Fortschritt** ist an den sichtbaren Text gebunden; reine Umsortierung
+  verliert keinen Haken, geänderte Maße setzen ihn sichtbar zurück.
+
+**Prüfstand (lokal, 5.12.2026):**
+
+```
+npx tsc --noEmit        → 0 Fehler
+npx eslint .            → 0 Fehler
+npx vitest run          → 755 Tests, 43 Dateien
+npm run build           → OK
+npm run size            → index 386,9 kB (Budget 460) · pdf 441,0 kB (Budget 460)
+npx playwright test     → in dieser Umgebung nicht ausführbar:
+                          Browser-Binaries fehlen, cdn.playwright.dev ist gesperrt.
+                          Läuft über den CI-Job „Abnahmetests (Playwright)“.
+```
+
+Neue Tests: `persistence-contract.test.ts`, `store-integrity.test.ts`,
+`store-bootstrap.test.ts`, `persistence-property.test.ts`, `progress.test.ts`
+sowie `tests/persistence.spec.ts` (6 Abnahmetests: echter Reload, defekter
+Speicher, Bytegleichheit nach abgelehntem Import, `beforeunload`).
+
+**Bewusste Grenzen** (Details im Vertrag §12): `beforeunload` ist Best-Effort;
+der Draft überlebt kein „Website-Daten löschen“ und kein anderes Gerät;
+parallele Tabs überschreiben `current` (letzter Schreiber gewinnt); der
+`step`-Vertrag bleibt Hinweis.
+
+---
+
 ## 3. Abweichungen Spezifikation → Implementierung
 
 Die IDs wurden **nicht** umbenannt (Bestandsdaten, Tests, Hash hängen daran).

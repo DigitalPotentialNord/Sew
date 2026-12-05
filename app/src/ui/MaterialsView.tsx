@@ -218,8 +218,8 @@ export function MaterialsView(): JSX.Element {
               pieces={c.pieces}
               unit={unit}
               seamAllowanceMm={project.settings.seamAllowanceMm}
-              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }))}
-              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }))}
+              onChangeFabricWidth={(w) => setPar((p) => ({ ...p, settings: { ...p.settings, fabricWidthMm: mm(w) } }), { mergeKey: 'setting:fabricWidthMm' })}
+              onChangePieceGap={(g) => setPar((p) => ({ ...p, settings: { ...p.settings, pieceGapMm: mm(g) } }), { mergeKey: 'setting:pieceGapMm' })}
             />
           </Panel>
         ) : null}
