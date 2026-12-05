@@ -13,7 +13,8 @@ function useIsMobile(): boolean {
 }
 import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, tilePiece, toSvg, type PrintStrings } from '../core/export';
 import { flushDraft, useStore } from '../state/store';
-import { formatAmount } from '../core/construction';
+import { formatAmount, type Construction } from '../core/construction';
+import type { Finding } from '../core/types';
 import { industrialSpec } from '../core/industrial';
 import { t } from '../i18n/de';
 import { Canvas } from './Canvas';
@@ -402,7 +403,9 @@ function PrintButton({ errors, planBlocked }: { errors: number; planBlocked: boo
         materials: c.materials.map((m) => ({
           label: t(m.labelKey) === m.labelKey ? t(`mat.${m.kind}`) : t(m.labelKey),
           amount: m.display ?? formatAmount(m.amount, m.unit),
-          certainty: m.certainty === 'exact' ? t('mat.tab.exact') : t('mat.tab.estimated'),
+          // Basis + Kaufhinweis wandern mit ins PDF (#96): die gedruckte
+          // Einkaufsliste muss dieselbe Nachrechenbarkeit haben wie die Ansicht.
+          certainty: `${m.certainty === 'exact' ? t('mat.tab.exact') : t('mat.tab.estimated')} · ${t(m.basisKey, m.basisValues)}${m.purchaseHintKey ? ` · ${t(m.purchaseHintKey)}` : ''}`,
         })),
         cutList: c.pieces
           .filter((pc) => pc.kind === 'cut')
@@ -417,11 +420,16 @@ function PrintButton({ errors, planBlocked }: { errors: number; planBlocked: boo
           phase: t(`phase.${op.phase}`),
           text: operationLabel(op, project),
         })),
+        // Warnungsvertrag (#100): nur SICHTBARE Warnungen — quittierte
+        // erscheinen weder in der Zahl noch in der Liste des PDF.
+        warnings: visibleFindings(c.findings, state.session.dismissed)
+          .filter((f) => f.severity === 'warn')
+          .map((f) => warningLine(f, c)),
         piece: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
         footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash}`,
       };
       const { bytes, pages } = await buildPdf(c, strings);
-      downloadText(fileName(project.name, 'schnittmuster', 'pdf'), 'application/pdf', bytes);
+      downloadText(fileName(project.name, 'schnittmuster', 'pdf', `${c.flap.w}x${c.flap.h}`), 'application/pdf', bytes);
       toast(t('toast.pdfSaved', { n: pages }), 'ok');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'PDF fehlgeschlagen', 'error');
@@ -654,6 +662,20 @@ function Statusbar(): JSX.Element {
 
 // ─────────────────────────────────────────────────────────────────────────────
 /** Druckfenster für Pfad A: der Browser druckt vektoriell in 100 %. */
+/** Vollständige Warnzeile für Druck/PDF (#100): Schweregrad + Regel-ID + Modul-Kontext + Detail. */
+function warningLine(f: Finding, c: Construction): string {
+  const sev = f.severity === 'error' ? 'Fehler' : f.severity === 'warn' ? 'Hinweis' : 'Info';
+  let ctx = '';
+  if (f.subject.kind === 'module') {
+    const sid = f.subject.id;
+    const mod = c.modules.find((m) => m.instanceId === sid);
+    ctx = mod ? ` · ${mod.typeId}` : '';
+  } else if (f.subject.kind === 'panel') {
+    ctx = ' · Hauptteil';
+  }
+  return `[${sev}] ${f.ruleId}${ctx} — ${t(`rule.${f.ruleId}.detail`, f.values)}`;
+}
+
 function openPrintWindow(mode: 'full' | 'instructions'): void {
   const state = useStore.getState();
   const c = state.construction;

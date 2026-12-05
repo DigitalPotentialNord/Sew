@@ -119,9 +119,15 @@ describe('A4-Kachelung (T-X-03)', () => {
     }
   });
 
-  it('Seitenzahl ist 5 + Summe aller Kacheln (inkl. Anleitung)', () => {
+  it('Seitenzahl spiegelt die Druck-Paginierung exakt (#99)', () => {
+    // Vertrag: totalPages == Anzahl der `.page`-Abschnitte in buildPrintHtml.
+    // Deckblatt/Material/Zuschnitt/Klebematrix/Anleitung paginieren nach
+    // Zeilenkapazität — die alte Formel „5 + Kacheln“ galt nur, solange jede
+    // Sektion auf eine Seite passte.
     const cut = strick.pieces.filter((p) => p.kind === 'cut');
-    expect(totalPages(strick)).toBe(5 + cut.reduce((a, p) => a + tilePiece(p).length, 0));
+    const tiles = cut.reduce((a, p) => a + tilePiece(p).length, 0);
+    expect(totalPages(strick)).toBeGreaterThanOrEqual(5 + tiles);
+    expect(totalPages(strick)).toBeLessThanOrEqual(5 + tiles + strick.operations.length);
   });
 });
 

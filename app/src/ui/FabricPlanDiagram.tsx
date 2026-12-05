@@ -15,7 +15,7 @@ interface Props {
   readonly onChangePieceGap?: (gapMm: number) => void;
 }
 
-const SHEET_KINDS: readonly MaterialKind[] = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl'];
+const SHEET_KINDS: readonly MaterialKind[] = ['fabric', 'contrast', 'lining', 'interfacing', 'batting', 'vinyl', 'mesh'];
 const FABRIC_WIDTH_PRESETS = [1100, 1400, 1500] as const;
 const GAP_PRESETS = [5, 10, 15, 20] as const;
 

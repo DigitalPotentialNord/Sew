@@ -632,7 +632,14 @@ const M04: ModuleDef = {
         unit: 'mm',
         certainty: 'exact',
         basisKey: 'basis.elastik',
-        basisValues: { loops, loop: Math.round(loopLength(p)), reserve: 2 * PRACTICE.elasticTailMm },
+        // Vollständige Formel (#55): loops × loop + 2 × NZ + 2 × Reserve —
+        // jeder Term der Menge muss im angezeigten Text vorkommen.
+        basisValues: {
+          loops,
+          loop: Math.round(loopLength(p)),
+          nz: Math.round(ctx.seamAllowanceMm),
+          reserve: 2 * PRACTICE.elasticTailMm,
+        },
       },
     ];
   },
@@ -789,9 +796,11 @@ const M05: ModuleDef = {
         labelKey: 'mat.gurtband',
         amount: Math.round(anzahl * (num(p, 'umfang', 70) + 2 * nz)),
         unit: 'mm',
-        certainty: 'exact',
+        // Ehrlich geschätzt (#54): 2 × NZ ist die Einnähzugabe, kein gemessener
+        // Überlappungs-/Vernähtermus für die Schlaufenenden in der Naht.
+        certainty: 'estimated',
         basisKey: 'basis.gurtband',
-        basisValues: { anzahl, umfang: Math.round(num(p, 'umfang', 70)), nz },
+        basisValues: { anzahl, umfang: Math.round(num(p, 'umfang', 70)), nz: Math.round(nz) },
       },
     ];
   },
@@ -1053,6 +1062,7 @@ const M07: ModuleDef = {
   },
   extraMaterials: (p) => {
     const anzahl = Math.max(1, num(p, 'anzahl', 2));
+    const je = Math.round(num(p, 'ueberlappung', 40));
     return [
       {
         kind: 'velcro',
@@ -1060,10 +1070,13 @@ const M07: ModuleDef = {
         labelKey: 'mat.klett',
         amount: anzahl * 2,
         unit: 'stk',
-        certainty: 'exact',
+        // Stückzahl (Haken + Flausch je Lasche) ist gezählt, die Soll-Länge
+        // je Stück ist ein Nennmaß ohne Rundungs-/Zuschnittreserve — die
+        // Zeile wird deshalb als geschätzt ausgewiesen (#54), nicht als exakt.
+        certainty: 'estimated',
         basisKey: 'basis.klett',
-        basisValues: { anzahl },
-        totalLengthMm: anzahl * 2 * num(p, 'ueberlappung', 40),
+        basisValues: { anzahl, stueck: anzahl * 2, je },
+        totalLengthMm: anzahl * 2 * je,
       },
     ];
   },
@@ -1186,7 +1199,7 @@ const M08: ModuleDef = {
       unit: 'stk',
       certainty: 'exact',
       basisKey: 'basis.knopf',
-      basisValues: { durchmesser: Math.round(num(p, 'knopfDurchmesser', 18)) },
+      basisValues: { anzahl: 1, durchmesser: Math.round(num(p, 'knopfDurchmesser', 18)) },
     },
   ],
   operations: (p, _ctx, id) => [
@@ -2259,10 +2272,21 @@ const M17: ModuleDef = {
     const winNetH = Math.max(20, Math.round(h - 2 * blende));
     const zipMm = Math.round(w + 20);
     return [
-      base(nz, 'sicht-fenster', 'piece.sicht-fenster', cutNetW + 2 * nz, winNetH + 2 * nz, 'vinyl', {
-        grain: 'none',
-        noteKey: str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'note.sicht-netz' : 'note.sicht-vinyl',
-      }),
+      // Materialidentität folgt der Auswahl (#123): `netz` ist Netzstoff
+      // (`mesh`), kein Vinyl — die Auswahl trägt durch Schnittteil →
+      // Material-Spezifikation → Einkaufsliste → Zuschnittplan.
+      base(
+        nz,
+        'sicht-fenster',
+        'piece.sicht-fenster',
+        cutNetW + 2 * nz,
+        winNetH + 2 * nz,
+        str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'mesh' : 'vinyl',
+        {
+          grain: 'none',
+          noteKey: str(p, 'fensterMaterial', 'vinyl') === 'netz' ? 'note.sicht-netz' : 'note.sicht-vinyl',
+        },
+      ),
       base(nz, 'sicht-blende', 'piece.sicht-blende', cutNetW + 2 * nz, 2 * blende + 2 * nz, 'fabric', {
         count: 2,
         grain: 'crosswise',
@@ -2823,7 +2847,7 @@ const M21: ModuleDef = {
             unit: 'stk',
             certainty: 'estimated',
             basisKey: 'basis.klett',
-            basisValues: { anzahl: 1 },
+            basisValues: { anzahl: 1, stueck: 2, je: 25 },
             // Geschätzte quadratische Klettstücke passend zur 25-mm-Bandbreite.
             totalLengthMm: 2 * 25,
           },
@@ -3219,8 +3243,9 @@ const M24: ModuleDef = {
         amount: totalWebbing,
         unit: 'mm',
         certainty: 'exact',
-        basisKey: 'basis.laenge',
-        basisValues: { laenge: totalWebbing },
+        // Nachrechenbare Formel (#54): Laschenband (ll + 45) + Gegenhalter.
+        basisKey: 'basis.steckband',
+        basisValues: { ll, gegenhalter: Math.max(45, bw * 2 + 20), breite: bw },
       },
     ];
   },

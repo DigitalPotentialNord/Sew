@@ -44,8 +44,14 @@ export const PRACTICE = {
   elasticTailMm: 10,
   /** Typische Breite von Einlage (H250) und Vlies — Meterware vs. Zuschnitte. [H] */
   interfacingWidthMm: 900,
-  /** Typische Rollenbreite von Klarsicht-Vinylfolie / Netzstoff (M17). [H] */
+  /** Typische Rollenbreite von Klarsicht-Vinylfolie (M17, Auswahl `vinyl`). [H] */
   vinylWidthMm: 1370,
+  /**
+   * Typische Rollenbreite von Fenster-Netzstoff (M17, Auswahl `netz`) — eigene
+   * Materialart (`mesh`), getrennte Spezifikation, keine erfundene Folienstärke
+   * oder Grammatur. Die Breite ist eine Kaufannahme [H], keine Materialeigenschaft.
+   */
+  meshWidthMm: 1370,
   /** Mindestlänge einer Reißverschlussöffnung. */
   minZipMm: 80,
   /** Nutzbare Mindest-Eingriffsöffnung nach Abzug von Endblenden + Schieberparkplatz. */

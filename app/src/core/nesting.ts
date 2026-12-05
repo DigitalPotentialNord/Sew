@@ -59,6 +59,9 @@ export interface NestingPieceInput {
   readonly sourceModuleId?: string;
   readonly sourcePieceIndex?: number;
   readonly spineLines?: readonly Mm[];
+  readonly crossLines?: readonly Mm[];
+  readonly zipV?: readonly Mm[];
+  readonly zipH?: readonly Mm[];
   readonly placements?: readonly { readonly rect: Rect; readonly label: string }[];
 }
 
@@ -136,6 +139,9 @@ export interface PlacedFabricPiece {
   /** Exakte Weltkoordinaten der Polygonkontur, falls `contour.kind === 'polygon'`. */
   readonly worldPolygon?: readonly Point[];
   readonly spineLines?: readonly Mm[];
+  readonly crossLines?: readonly Mm[];
+  readonly zipV?: readonly Mm[];
+  readonly zipH?: readonly Mm[];
   readonly placements?: readonly { readonly rect: Rect; readonly label: string }[];
   /** 0-basierter Index der horizontalen Zuschnittbahn. */
   readonly rowIndex: number;
@@ -283,12 +289,18 @@ export function computeFabricBounds(
  * Prüft ein einzelnes Schnittteil auf geometrische Gültigkeit (endliche positive Maße,
  * gültige Stückzahl, selbstüberschneidungsfreie Polygonkontur falls angegeben).
  */
+/** Präzisionspolitik (#56): Maße/Konturpunkte sind ganzzahlige Mm; Floats werden abgelehnt statt gerundet. */
+export const isIntegerMm = (v: number): boolean => Number.isInteger(v);
+
 export function validatePieceInput(piece: NestingPieceInput): string | null {
   if (!piece.id || typeof piece.id !== 'string') {
     return 'Schnittteil benötigt eine nicht-leere ID.';
   }
   if (!Number.isFinite(piece.w) || !Number.isFinite(piece.h) || piece.w <= 0 || piece.h <= 0) {
     return `Schnittteil "${piece.id}" hat ungültige Maße (${String(piece.w)} × ${String(piece.h)} mm).`;
+  }
+  if (!isIntegerMm(piece.w) || !isIntegerMm(piece.h)) {
+    return `Schnittteil "${piece.id}" hat nicht-ganzzahlige Maße (${String(piece.w)} × ${String(piece.h)} mm) — die Engine arbeitet in ganzzahligen Millimetern (#56).`;
   }
   if (!Number.isFinite(piece.count) || piece.count < 0 || Math.floor(piece.count) !== piece.count) {
     return `Schnittteil "${piece.id}" hat eine ungültige Stückzahl (${String(piece.count)}).`;
@@ -303,6 +315,9 @@ export function validatePieceInput(piece: NestingPieceInput): string | null {
     for (const pt of piece.contour) {
       if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) {
         return `Polygonkontur von "${piece.id}" enthält nicht-endliche Koordinaten.`;
+      }
+      if (!isIntegerMm(pt.x) || !isIntegerMm(pt.y)) {
+        return `Polygonkontur von "${piece.id}" enthält nicht-ganzzahlige Koordinaten (${String(pt.x)}, ${String(pt.y)}) — keine stille Rundung vor der Kollisionsprüfung (#56).`;
       }
       if (pt.x < -EPS || pt.x > piece.w + EPS || pt.y < -EPS || pt.y > piece.h + EPS) {
         return `Polygonkontur von "${piece.id}" liegt außerhalb der Bounding-Box [0..${piece.w}] × [0..${piece.h}].`;
@@ -603,8 +618,8 @@ function rectCore(rect: Rect, radius: number): { x0: number; y0: number; x1: num
 function rectToWorldPolygon(rect: Rect): readonly Point[] {
   return [
     { x: rect.x, y: rect.y },
-    { x: mm(rect.x + rect.w), y: rect.y },
-    { x: mm(rect.x + rect.w), y: mm(rect.y + rect.h) },
+    { x: (rect.x + rect.w) as Mm, y: rect.y },
+    { x: (rect.x + rect.w) as Mm, y: (rect.y + rect.h) as Mm },
     { x: rect.x, y: mm(rect.y + rect.h) },
   ];
 }
@@ -622,7 +637,8 @@ function coreRectAsFloatPolygon(c: { x0: number; y0: number; x1: number; y1: num
 }
 
 function translatePolygon(points: readonly Point[], dx: Mm, dy: Mm): readonly Point[] {
-  return points.map((pt) => ({ x: mm(pt.x + dx), y: mm(pt.y + dy) }));
+  // Exakt, ohne Rundung (#56): validierte ganzzahlige Eingabe + Versatz.
+  return points.map((pt) => ({ x: (pt.x + dx) as Mm, y: (pt.y + dy) as Mm }));
 }
 
 /**
@@ -736,11 +752,11 @@ function rotatePointInBox(pt: Point, w: Mm, h: Mm, rot: NestingRotation): Point 
     case 0:
       return pt;
     case 90:
-      return { x: mm(h - pt.y), y: pt.x };
+      return { x: (h - pt.y) as Mm, y: pt.x };
     case 180:
-      return { x: mm(w - pt.x), y: mm(h - pt.y) };
+      return { x: (w - pt.x) as Mm, y: (h - pt.y) as Mm };
     case 270:
-      return { x: pt.y, y: mm(w - pt.x) };
+      return { x: pt.y, y: (w - pt.x) as Mm };
   }
 }
 
@@ -782,6 +798,9 @@ interface OrientedVariant {
   readonly foldEdge: FoldEdge;
   readonly contour: PieceContour;
   readonly spineLines?: readonly Mm[];
+  readonly crossLines?: readonly Mm[];
+  readonly zipV?: readonly Mm[];
+  readonly zipH?: readonly Mm[];
   readonly placements?: readonly { readonly rect: Rect; readonly label: string }[];
 }
 
@@ -809,7 +828,8 @@ function buildBaseContour(piece: NestingPieceInput, w: Mm, h: Mm): PieceContour 
       kind: 'polygon',
       w,
       h,
-      points: piece.contour.map((pt) => ({ x: mm(pt.x), y: mm(pt.y) })),
+      // Keine Rundung (#56): validatePieceInput garantiert ganzzahlige Punkte.
+      points: piece.contour.map((pt) => ({ x: pt.x as Mm, y: pt.y as Mm })),
     };
   }
   const r = clamp(piece.radius ?? 0, 0, Math.min(w, h) / 2);
@@ -869,17 +889,37 @@ function expandPieces(
         contour.kind !== 'polygon' &&
         baseFold === 'none' &&
         !piece.spineLines?.length &&
+        !piece.crossLines?.length &&
+        !piece.zipV?.length &&
+        !piece.zipH?.length &&
         !piece.placements?.length &&
         variants.some((v) => v.w === contour.w && v.h === contour.h)
       ) {
         continue;
       }
-      const spineLines =
-        rot === 0
-          ? piece.spineLines
-          : rot === 180 && piece.spineLines
-            ? piece.spineLines.map((sx) => mm(w - sx)).sort((a, b) => a - b)
-            : undefined;
+      // Linienfelder mit der Kontur rotieren (#57/#87): vertikale Linien
+      // (spineLines/zipV) und horizontale (crossLines/zipH) tauschen bei
+      // 90°/270° die Rolle und werden gespiegelt; bei 180° nur gespiegelt.
+      const mapV = (xs: readonly Mm[] | undefined): { v?: readonly Mm[]; h?: readonly Mm[] } => {
+        if (!xs || xs.length === 0) return {};
+        if (rot === 90) return { h: xs.slice() };
+        if (rot === 270) return { h: xs.map((sx) => mm(w - sx)).sort((a, b) => a - b) };
+        if (rot === 180) return { v: xs.map((sx) => mm(w - sx)).sort((a, b) => a - b) };
+        return { v: xs.slice() };
+      };
+      const mapH = (ys: readonly Mm[] | undefined): { v?: readonly Mm[]; h?: readonly Mm[] } => {
+        if (!ys || ys.length === 0) return {};
+        if (rot === 90) return { v: ys.map((cy) => mm(h - cy)).sort((a, b) => a - b) };
+        if (rot === 270) return { v: ys.slice() };
+        if (rot === 180) return { h: ys.map((cy) => mm(h - cy)).sort((a, b) => a - b) };
+        return { h: ys.slice() };
+      };
+      const spine = mapV(piece.spineLines);
+      const cross = mapH(piece.crossLines);
+      const zipV = mapV(piece.zipV);
+      const zipH = mapH(piece.zipH);
+      const spineLines = spine.v ?? cross.v;
+      const crossLines = spine.h ?? cross.h;
       const placements = piece.placements?.map((pl) => ({
         rect: rotateLocalRectInBox(pl.rect, w, h, rot),
         label: pl.label,
@@ -894,6 +934,9 @@ function expandPieces(
         foldEdge: rotateFoldEdge(baseFold, rot),
         contour,
         spineLines,
+        crossLines,
+        zipV: zipV.v ?? zipH.v,
+        zipH: zipV.h ?? zipH.h,
         placements,
       });
     }
@@ -1991,6 +2034,9 @@ export function nestPieces(inputs: readonly NestingPieceInput[], options: Nestin
     contour: wp.contour,
     worldPolygon: wp.worldPolygon,
     spineLines: wp.variant.spineLines,
+    crossLines: wp.variant.crossLines,
+    zipV: wp.variant.zipV,
+    zipH: wp.variant.zipH,
     placements: wp.variant.placements,
     rowIndex: pieceRowIndex.get(wp) ?? 0,
     fitsWidth: wp.fitsWidth,
