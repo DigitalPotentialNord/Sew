@@ -50,7 +50,6 @@ test.describe('Beschädigter Speicher (#86)', () => {
     expect(quarantine).toContain('kaputt');
 
     // Editor ebenfalls erreichbar — kein leerer Body.
-    await page.getByRole('button', { name: /Editor öffnen|Direkt/ }).first().click().catch(() => undefined);
     await page.goto('/#/sandbox');
     await expect(page.locator('.topbar')).toBeVisible();
     expect(await page.locator('body').innerText()).not.toBe('');
@@ -150,6 +149,34 @@ test.describe('Ungespeicherte Arbeit über Reload (#77)', () => {
       return event.defaultPrevented;
     });
     expect(dirtyPrevented).toBe(true);
+  });
+});
+
+test.describe('Projektbibliothek (#80)', () => {
+  test('gelöschtes aktives Projekt kehrt nach dem Reload nicht zurück', async ({ page }) => {
+    await openSandboxWithBook(page);
+    await loadProjectTemplate(page, /Schmuck-Organizer/);
+    await page.locator('.topbar .project-name').fill('Mein Etui');
+    await page.getByRole('button', { name: 'Speichern' }).first().click();
+    await expect(page.locator('.topbar')).toContainText('Gespeichert');
+    // current existiert nur, weil gespeichert wurde.
+    expect(await page.evaluate((key) => localStorage.getItem(key), CURRENT_KEY)).not.toBeNull();
+
+    await tab(page, 'Projekt').click();
+    const row = page.locator('table.data tbody tr', { hasText: 'Mein Etui' }).first();
+    await row.getByRole('button', { name: 'Projekt wirklich löschen?' }).click();
+    await page.locator('.project-delete-confirm').getByRole('button', { name: 'Projekt wirklich löschen?' }).click();
+    await expect(page.locator('.toast', { hasText: 'Aktives Projekt gelöscht' })).toBeVisible();
+
+    // Der Kern von #80: Current und Draft sind weg, nicht nur der Listeneintrag.
+    expect(await page.evaluate((key) => localStorage.getItem(key), CURRENT_KEY)).toBeNull();
+    expect(await page.evaluate((key) => localStorage.getItem(key), DRAFT_KEY)).toBeNull();
+    expect(await page.evaluate((key) => localStorage.getItem(key), LIBRARY_KEY)).toBe('[]');
+
+    await page.reload();
+    await expect(page.locator('.topbar')).toBeVisible();
+    await expect(page.locator('.topbar .project-name')).not.toHaveValue('Mein Etui');
+    await expect(page.locator('.topbar')).toContainText('Nicht gespeichert');
   });
 });
 
