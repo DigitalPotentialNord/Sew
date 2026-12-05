@@ -75,9 +75,14 @@ test.describe('Beschädigter Speicher (#86)', () => {
     }, CURRENT_KEY);
     expect(broken).not.toBeNull();
 
+    // Die Sandbox-Route bleibt beim Reload bestehen — entscheidend ist, dass
+    // der Editor mit einer gültigen Vorlage startet und der Defekt gemeldet wird
+    // (kein leerer Bildschirm, keine Übernahme des kaputten Datensatzes).
     await page.reload();
-    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+    await expect(page.locator('.topbar')).toBeVisible();
+    await expect(page.locator('.canvas-svg')).toBeVisible();
     await expect(page.locator('[data-testid="storage-banner"]')).toBeVisible();
+    await expect(page.locator('.topbar .project-name')).not.toHaveValue('Fractional');
     expect(await page.locator('body').innerText()).not.toBe('');
     expect(errors).toEqual([]);
   });
