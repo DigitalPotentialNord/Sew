@@ -1,7 +1,7 @@
 /** Materialplan: echte regelbasierte Berechnung, Einkaufs-Checkliste, Export & Stoffbreiten-Presets. */
 import { useEffect, useState } from 'react';
 import { mm } from '../core/geometry';
-import { downloadText, fileName } from '../core/export';
+import { downloadText, manufacturingFileName } from '../core/export';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { fmtMm, materialSpec, t } from '../i18n/de';
@@ -133,7 +133,11 @@ export function MaterialsView(): JSX.Element {
       await navigator.clipboard.writeText(buildPlainList());
       toast(t('mat.copied'), 'ok');
     } catch {
-      downloadText(fileName(project.name, 'einkaufsliste', 'txt'), 'text/plain;charset=utf-8', buildPlainList());
+      downloadText(
+        manufacturingFileName(project.name, 'einkaufsliste', 'txt', project.base.form, c.flap.w, c.flap.h),
+        'text/plain;charset=utf-8',
+        buildPlainList(),
+      );
       toast(t('mat.exportedTxt'), 'ok');
     }
   };
@@ -164,7 +168,11 @@ export function MaterialsView(): JSX.Element {
               icon="download"
               disabled={sorted.length === 0}
               onClick={() => {
-                downloadText(fileName(project.name, 'einkaufsliste', 'txt'), 'text/plain;charset=utf-8', buildPlainList());
+                downloadText(
+                  manufacturingFileName(project.name, 'einkaufsliste', 'txt', project.base.form, c.flap.w, c.flap.h),
+                  'text/plain;charset=utf-8',
+                  buildPlainList(),
+                );
                 toast(t('mat.exportedTxt'), 'ok');
               }}
             >

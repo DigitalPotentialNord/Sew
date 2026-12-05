@@ -6,7 +6,7 @@ import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
 import { formatAmount } from '../core/construction';
 import { t } from '../i18n/de';
-import { downloadText, fileName, timestampForFile } from '../core/export';
+import { downloadText, fileName, manufacturingFileName } from '../core/export';
 import { Button, NumberField, Panel, Segmented } from './parts/primitives';
 import { BaseFormFields } from './Properties';
 import { Icon } from './icons';
@@ -360,8 +360,7 @@ export function ProjectView(): JSX.Element {
           sichert dich ab.
         </p>
         <p className="hint" style={{ marginTop: 4 }}>
-          Dateiname-Konvention: <span className="mono">{fileName(project.name, 'schnittmuster', 'pdf')}</span> · Stand{' '}
-          <span className="mono">{timestampForFile(new Date())}</span> · {formatAmount(project.settings.fabricWidthMm, 'mm')} Stoffbreite
+          Dateiname: <span className="mono">{manufacturingFileName(project.name, 'schnittmuster', 'pdf', project.base.form, c.flap.w, c.flap.h)}</span> · {formatAmount(project.settings.fabricWidthMm, 'mm')} Stoffbreite
         </p>
       </div>
     </div>

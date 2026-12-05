@@ -446,6 +446,24 @@ describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () 
       expect((page.match(/<li>/g) ?? []).length).toBeLessThanOrEqual(PRINT_PAGE_CAPS.instructions);
     }
   });
+
+  it('viele Warnungen paginieren vollständig und zählen zur Soll-Seitenzahl', () => {
+    const c = construct(buildTemplate('schmuck'));
+    const warnings = Array.from({ length: 30 }, (_, i) =>
+      `[Hinweis] V-G-${90 + i} · M01 — Prüfwarnung ${i + 1} mit erklärendem Text zur Druck-Paginierung`,
+    );
+    const html = buildPrintHtml(
+      c,
+      'Phase4-Warnings',
+      PRINT_STRINGS,
+      c.materials.map((m) => ({ label: m.labelKey, amount: m.display ?? `${m.amount}`, certainty: m.certainty, basis: m.basisKey })),
+      c.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
+      warnings,
+    );
+    expect((html.match(/class="page warning-page"/g) ?? []).length).toBe(Math.ceil(warnings.length / PRINT_PAGE_CAPS.warnings));
+    expect((html.match(/<section class="page/g) ?? []).length).toBe(totalPages(c, warnings.length));
+    for (const warning of warnings) expect(html).toContain(warning);
+  });
 });
 
 // ─── #97/#98/#100/#101: PDF-Vertrag ──────────────────────────────────────────

@@ -4,7 +4,7 @@
  */
 import { mm, polygonPath, roundedRectPath, type Mm, type Rect } from './geometry';
 import type { ComputedPiece, Construction } from './construction';
-import type { MaterialKind } from './types';
+import type { BaseFormId, MaterialKind } from './types';
 import {
   buildFabricPlanVisualModel,
   type FabricPlan,
@@ -476,13 +476,14 @@ export function tilePiece(piece: ComputedPiece): Tile[] {
  * Seitenzahl des Druckbogens: Deckblatt, Material, Zuschnitt, Klebematrix,
  * alle Kacheln und die Anleitung (die Anleitung ist eine eigene Seite, s. buildPrintHtml).
  */
-export function totalPages(c: Construction): number {
+export function totalPages(c: Construction, warningCount = 0): number {
   // Exakt dieselbe Paginierung wie `buildPrintHtml` (#99): Deckblatt
   // (Modul-Tabelle), Material, Zuschnitt, Klebematrix, Kacheln, Anleitung.
   const cut = c.pieces.filter((p) => p.kind === 'cut');
   const pages = (n: number, perPage: number): number => Math.max(1, Math.ceil(n / perPage));
   return (
     pages(c.modules.length, PRINT_PAGE_CAPS.coverModules) +
+    (warningCount > 0 ? pages(warningCount, PRINT_PAGE_CAPS.warnings) : 0) +
     pages(c.materials.length, PRINT_PAGE_CAPS.materials) +
     pages(cut.length, PRINT_PAGE_CAPS.cutRows) +
     pages(cut.length, PRINT_PAGE_CAPS.mapRows) +
@@ -498,6 +499,7 @@ export const PRINT_PAGE_CAPS = {
   cutRows: 9,
   mapRows: 18,
   coverModules: 8,
+  warnings: 8,
 } as const;
 
 function instructionCount(c: Construction): number {
@@ -583,9 +585,19 @@ export function buildPrintHtml(
       </div>
     </div>` : ''}
     ${modRows ? `${modHead}${modRows}</tbody></table>` : ''}
-    ${mi === modChunks.length - 1 ? `<div class="warn"><b>${escapeHtml(s.warning)}</b>${openWarnings.length ? `<ul>${openWarnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}</div>` : ''}
     <div class="footer">${escapeHtml(s.footer)}</div>
   </section>`);
+    });
+
+    // Hinweise erhalten eigene, kontrolliert paginierte Seiten. Eine lange
+    // Warnung darf nie unbemerkt vom Deckblatt abgeschnitten werden (#99/#100).
+    chunk(openWarnings, PRINT_PAGE_CAPS.warnings).forEach((part, wi) => {
+      if (part.length === 0) return;
+      pages.push(`<section class="page warning-page">
+        <h2>${escapeHtml(s.warning)}${wi > 0 ? ` · ${wi + 1}` : ''}</h2>
+        <ul class="warning-list">${part.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
+        <div class="footer">${escapeHtml(s.footer)}</div>
+      </section>`);
     });
 
     // Materialliste — paginiert nach Zeilenkapazität (#99)
@@ -744,8 +756,8 @@ export function buildPrintHtml(
   .calibrate { display: flex; align-items: center; gap: 8mm; border: .3mm solid #111; padding: 5mm; margin-bottom: 10mm; }
   .cal-box { width: 50mm; height: 50mm; border: .3mm solid #111; flex: none; }
   .calibrate p { font-size: 8pt; color: #444; margin: 2mm 0 0; max-width: 90mm; }
-  .warn { border-left: 1mm solid #111; padding-left: 4mm; font-size: 8.5pt; }
-  .warn ul { margin: 2mm 0 0 4mm; padding: 0; }
+  .warning-list { margin: 0; padding-left: 6mm; font-size: 9pt; line-height: 1.4; }
+  .warning-list li { margin: 0 0 3mm; overflow-wrap: anywhere; }
   table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
   th { text-align: left; border-bottom: .3mm solid #111; padding: 2mm 1mm; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; }
   td { border-bottom: .15mm solid #ddd; padding: 2mm 1mm; vertical-align: top; }
@@ -790,17 +802,47 @@ export function downloadText(filename: string, mime: string, content: string | U
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export function fileName(projectName: string, base: string, ext: string, extra?: string): string {
-  const safe = projectName
+function slugSegment(value: string): string {
+  return value
+    .replace(/[Ää]/g, 'ae')
+    .replace(/[Öö]/g, 'oe')
+    .replace(/[Üü]/g, 'ue')
+    .replace(/[ẞß]/g, 'ss')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const extraSeg = extra ? `_${extra.replace(/[^a-z0-9x]+/gi, '-').replace(/^-+|-+$/g, '')}` : '';
-  return `${safe || 'organizer'}_${base}${extraSeg}.${ext}`;
+}
+
+export function fileName(projectName: string, base: string, ext: string, extra?: string): string {
+  const project = slugSegment(projectName).slice(0, 80).replace(/-+$/g, '');
+  const safeBase = slugSegment(base) || 'export';
+  const safeExt = ext.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'bin';
+  const extraSeg = extra ? `_${slugSegment(extra)}` : '';
+  return `${project || 'organizer'}_${safeBase}${extraSeg}.${safeExt}`;
+}
+
+/**
+ * Eindeutiger, deterministischer Name für maßhaltige Fertigungsdateien (#112).
+ * Datum in UTC verhindert abhängig von Browser-Locale/Zeitzone wechselnde Namen.
+ */
+export function manufacturingFileName(
+  projectName: string,
+  base: string,
+  ext: string,
+  form: BaseFormId,
+  widthMm: number,
+  heightMm: number,
+  date = new Date(),
+): string {
+  if (!Number.isFinite(widthMm) || widthMm <= 0 || !Number.isFinite(heightMm) || heightMm <= 0) {
+    throw new RangeError('Exportmaße müssen positive, endliche Millimeterwerte sein.');
+  }
+  const dateSegment = date.toISOString().slice(0, 10);
+  const mmSegment = (value: number): string => String(Number(value.toFixed(3))).replace('.', 'p');
+  const dimensions = `${mmSegment(widthMm)}x${mmSegment(heightMm)}`;
+  return fileName(projectName, base, ext, `${form}-${dimensions}-${dateSegment}`);
 }
 
 export function timestampForFile(date: Date): string {

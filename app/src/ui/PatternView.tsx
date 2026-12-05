@@ -1,7 +1,7 @@
 /** Schnittmuster: echte Teile aus der Konstruktion, Detail-Vorschau, SVG- und PDF-Export, A4-Aufteilung. */
 import { useState } from 'react';
 import { mm } from '../core/geometry';
-import { buildSinglePieceSvg, canExport, downloadText, fileName, pieceVisualMarkings, tilePiece, timestampForFile, toSvg, totalPages } from '../core/export';
+import { buildSinglePieceSvg, canExport, downloadText, fileName, manufacturingFileName, pieceVisualMarkings, tilePiece, toSvg, totalPages } from '../core/export';
 import { industrialSpec } from '../core/industrial';
 import type { ComputedPiece } from '../core/construction';
 import { useStore } from '../state/store';
@@ -72,7 +72,11 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
       toast(eligibility.errorCount > 0 ? t('toast.blocked', { n: eligibility.errorCount }) : t('toast.blockedPlan'), 'error');
       return;
     }
-    downloadText(fileName(project.name, 'schnittmuster', 'svg', `${c.flap.w}x${c.flap.h}`), 'image/svg+xml', toSvg(c));
+    downloadText(
+      manufacturingFileName(project.name, 'schnittmuster', 'svg', project.base.form, c.flap.w, c.flap.h),
+      'image/svg+xml',
+      toSvg(c),
+    );
     toast(t('toast.svgSaved'), 'ok');
   };
 
@@ -404,7 +408,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                           return;
                         }
                         downloadText(
-                          fileName(`${project.name}-${pName}`, 'teil', 'svg', `${inspected.w}x${inspected.h}`),
+                          manufacturingFileName(`${project.name}-${pName}`, 'teil', 'svg', project.base.form, inspected.w, inspected.h),
                           'image/svg+xml',
                           buildSinglePieceSvg(inspected, pName, inspected.noteKey ? t(inspected.noteKey) : undefined),
                         );
@@ -453,8 +457,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           </Button>
         </div>
         <p className="hint" style={{ marginTop: 12 }}>
-          Dateiname: <span className="mono">{fileName(project.name, 'schnittmuster', 'svg')}</span> · Stand{' '}
-          <span className="mono">{timestampForFile(new Date())}</span> · Praxiswerte{' '}
+          Dateiname: <span className="mono">{manufacturingFileName(project.name, 'schnittmuster', 'svg', project.base.form, c.flap.w, c.flap.h)}</span> · Praxiswerte{' '}
           <span className="mono">{c.practiceVersion}</span> · Konstruktion <span className="mono">{c.projectHash}</span>
         </p>
       </div>

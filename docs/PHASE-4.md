@@ -1,8 +1,8 @@
 # Phase 4 — Material, Nesting, Zuschnitt & Fertigungs-Export
 
 Status: umgesetzt auf Branch `arena/faed7633-sew`, **nicht gemerged** (Review erforderlich).
-Basis: `735aa49` (Phase 1–3). Alle 760 Bestandstests + 32 neue Phase-4-Tests grün
-(792 gesamt), `tsc`/`eslint` sauber, Produktions-Build + Bundle-Budget OK.
+Basis: `735aa49` (Phase 1–3). Alle 760 Bestandstests + 36 neue Phase-4-Tests grün
+(796 gesamt), `tsc`/`eslint` sauber, Produktions-Build + Bundle-Budget OK.
 Beleg-Dateien: `docs/quality/phase4-samples/` (PDF/SVG nach Phase 4).
 
 ## Was diese Phase leistet — und was sie bewusst nicht behauptet
@@ -146,11 +146,13 @@ und ins Einzelteil-SVG übernommen (lokalisiert übergeben). Test: für alle
 
 HTML-Druck paginiert jetzt nach Zeilenkapazität
 (`PRINT_PAGE_CAPS`: Anleitung 16 Schritte, Material 10 Zeilen, Zuschnitt
-9 Zeilen, Klebematrix 18 Zeilen, Deckblatt-Module 8). Eine `.page` ist
-genau ein Blatt (`.page { overflow: hidden }`). `totalPages()` spiegelt
-dieselbe Rechnung — **Abschnitte == Blätter == totalPages**, per Test für
-alle 12 Formen und ein 24-Modul-Projekt verifiziert. Vorher: 17 Abschnitte
-→ 18 Browser-Seiten, lange Projekte 73 → 79.
+9 Zeilen, Klebematrix 18 Zeilen, Deckblatt-Module 8, Hinweise 8). Warnungen
+haben eigene Seiten, damit die Deckblatt-Höhe nicht vom Meldungstext abhängt
+und kein Hinweis abgeschnitten wird. Eine `.page` ist genau ein Blatt
+(`.page { overflow: hidden }`). `totalPages(c, warningCount)` spiegelt die
+Paginierung — **Abschnitte == Blätter == totalPages**, einschließlich
+Warnungsseiten. Im echten Chromium geprüft (siehe §5) für alle 12 Formen,
+alle 3 Vorlagen, 24 Module und 30 Warnungen.
 
 ### 4.4 PDF (#97, #98, #100, #101)
 
@@ -182,45 +184,54 @@ Die Kopie verliert keine Information mehr, die die Ansicht hat.
 - Jeder Modul-Schritt trägt Kontext: Modultyp · Modulnummer · Seite
   (M06 zusätzlich Nadelstärke) — in Vorschau, Druck und PDF identisch.
 
-### 4.7 Dateinamen (#112, teilweise)
+### 4.7 Dateinamen (#112, vollständig)
 
-SVG/PDF/Einzelteil-Downloads führen jetzt die Fertigmaße im Namen
-(`…_schnittmuster_240x200.pdf`). Das Default-Format von `fileName()` ist
-unverändert (Bestandstests); Datum steht weiterhin in der Ansicht.
+Alle maßhaltigen Fertigungsdateien enthalten jetzt Projekt-Slug, Grundform,
+Hauptmaß und UTC-Datum, z. B.
+`taeschen_schnittmuster_book-240x200-2026-12-05.pdf`. Gilt für Projekt-SVG,
+Einzelteil-SVG (mit Teilmaßen), PDF, HTML-Anleitung/Browser-Drucktitel und
+Einkaufsliste-TXT. `manufacturingFileName()` validiert positive, endliche
+Maße und erzeugt denselben Namen für dieselben Eingaben; kein Zufalls- oder
+Zeitstempelanteil unterhalb des Tages. Unicode wird NFKD-normalisiert,
+Umlaute sicher transliteriert, Pfad-/Steuerzeichen ausgeschlossen, Projekt-
+Slugs auf 80 Zeichen begrenzt. Allgemeines `fileName()` behält das alte
+Default-Schema für JSON-Datensätze bei. Tests decken gleiche Namen, Form-/
+Maß-/Datumsvarianten, SVG/HTML/PDF/TXT, lange Unicode-Namen und ungültige
+Maße ab.
 
 ## 5. Test-Evidenz
 
-- `npm run check`: TypeScript ✓, ESLint ✓, **792 Tests / 44 Dateien ✓**
-  (760 Bestand + 32 neu in `phase4-manufacturing.test.ts`).
+- `npm run check`: TypeScript ✓, ESLint ✓, **796 Tests / 44 Dateien ✓**
+  (760 Bestand + 33 neue Fertigungs-Tests und 3 Dateinamen-Tests).
 - Neue Tests rechnen unabhängig nach: Materialformeln aus Basiswerten,
   Konturflächen per eigener Shoelace-Formel, PDF-Text per Stream-Extraktion,
-  Nesting-Abstände per `minContourDistanceMm` auf Zufalls-fällen (LCG),
-  Paginierung für alle 12 Formen + Großprojekt, M17-Kette, RV-/Klett-Merge,
-  Rotations-Fadenlauf, Float-Ablehnung, Byte-Identität.
+  Nesting-Abstände per `minContourDistanceMm` auf Zufallsfällen (LCG),
+  Paginierung für alle 12 Formen + Großprojekt + Warnungsstapel, M17-Kette,
+  RV-/Klett-Merge, Rotations-Fadenlauf, Float-Ablehnung, Byte-Identität,
+  Dateinamensnormalisierung und UTC-Datum.
 - Produktions-Build ✓, Bundle-Budget ✓ (index 389,7/460 kB, pdf 445,3/460 kB).
 - Golden-Hashes der Vorlagen unverändert (Hash = Projektintention);
   `PRACTICE.version` nicht geändert (nur additive Konstanten).
 
-## 6. Nicht physikalisch verifiziert (ehrliche Grenzen)
+## 6. Verifizierungsgrenzen und Betriebshinweise
 
-- **Chromium-Druckseitenzahlen:** In dieser Sandbox steht kein Browser zur
-  Verfügung und der Playwright-Browser-Download ist blockiert. Die
-  Paginierung ist strukturell verifiziert (Abschnitte == totalPages,
-  Kapazitäten, overflow hidden), aber die tatsächliche Browser-Blattzahl
-  muss in einer Umgebung mit Chromium nachgemessen werden
-  (`npx playwright test` mit installiertem Browser). Die Playwright-Specs
-  selbst sind unverändert und laufen dort.
+- **Chromium-Druckseitenzahlen (jetzt verifiziert):** HeadlessChrome
+  158.0.8127.0 erzeugte die erwartete Blattzahl exakt in 17 Fällen: alle
+  12 Formen (9–23 Seiten), alle 3 Vorlagen (24/37/43), 24 Module (73) und
+  30 ausführliche Warnungen (28). Für jedes HTML: DOM-Sektionen ==
+  `totalPages(...)` == tatsächliche PDF-Seiten; Print-Media-Layout ohne
+  Inhaltsüberlauf/Seitengrößenüberschreitung. Der 30-Warnungsfall deckte
+  einen echten Fehler auf (vorher 24 DOM-Sektionen, aber 25 PDF-Blätter);
+  eigene Warnungsseiten + Warnungskapazität 8 beheben ihn.
 - **Physische Fertigung:** Ob ein Etui mit den errechneten Maßen/Mengen
   real nähbar ist (Stoffverhalten, Nahtschrumpf, Fadenlauf-Dehnung u. a.),
   ist durch Software-Tests nicht beweisbar. Die Mengen sind — wo
   `estimated` — bewusst als Richtwerte mit Reserve ausgewiesen.
 - **Drucker-Kalibrierung:** Die 50-mm-Referenz muss am jeweiligen Drucker
   geprüft werden (100 %-Skalierung); das ist eine Anwendereigenschaft.
-- **#112 vollständig:** Dateinamen führen Maße, aber kein Datum (Datum wird
-  in der Ansicht gezeigt). Falls gewünscht, separater kleiner Schritt.
-- **#105 (i18n-Restthemen)** wurde nicht eigenständig angefasst; die in
-  Phase 4 eingeführten Schlüssel sind vollständig belegt (i18n-Audit-Tests
-  grün), Plural-/Fallback-Verhalten ist unverändert.
+- **#105 (i18n-Restthemen):** wurde nicht eigenständig angefasst; die in
+  Phase 4 eingeführten Schlüssel sind vollständig belegt, Plural-/Fallback-
+  Verhalten bleibt unverändert.
 
 ## 7. Geänderte Dateien (Kern)
 
