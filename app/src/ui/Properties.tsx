@@ -394,14 +394,25 @@ export function Properties(): JSX.Element {
           const origin = placed.side === 'right' ? d.rightOrigin : 0;
           const localX = Math.round(placed.rect.x - origin);
           const localY = Math.round(placed.rect.y);
-          const maxX = Math.max(PRACTICE.edgeMarginMm, Math.round(d.faceW - PRACTICE.edgeMarginMm - placed.rect.w));
-          const maxY = Math.max(PRACTICE.edgeMarginMm, Math.round(d.faceH - PRACTICE.edgeMarginMm - placed.rect.h));
+          // #106 (M-39): Die Felder müssen genau den Bereich anbieten, den die
+          // freie Platzierung akzeptiert. Vorher war `min={0}` — 0 mm liegt
+          // innerhalb des 10-mm-Rands, wurde vom Modell angenommen und erst
+          // nachträglich als V-G-22 („steht über den Rand“) bestraft. `max`
+          // berücksichtigte zudem nur den Rand, nicht die Nahtzugabe des
+          // Moduls (V-G-24), sodass auch das obere Ende eine vorhersehbare
+          // Warnung erzeugen konnte.
+          const ea = placed.edgeAllowances;
+          const margin = PRACTICE.edgeMarginMm;
+          const minX = Math.max(margin, Math.ceil(ea.left));
+          const minY = Math.max(margin, Math.ceil(ea.top));
+          const maxX = Math.max(minX, Math.floor(d.faceW - Math.max(margin, ea.right) - placed.rect.w));
+          const maxY = Math.max(minY, Math.floor(d.faceH - Math.max(margin, ea.bottom) - placed.rect.h));
           return (
             <div className="pos-xy-row">
               <NumberField
                 label={t('props.posX')}
                 value={localX}
-                min={0}
+                min={minX}
                 max={maxX}
                 step={1}
                 unit="mm"
@@ -412,7 +423,7 @@ export function Properties(): JSX.Element {
               <NumberField
                 label={t('props.posY')}
                 value={localY}
-                min={0}
+                min={minY}
                 max={maxY}
                 step={1}
                 unit="mm"

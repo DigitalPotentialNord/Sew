@@ -121,6 +121,19 @@ describe('UI-Render-Verträge: 12 Grundformen, Maßsteuerung, Snap-on & Zuschnit
     expect(html).toContain('keinen konstruktiv passenden Anker');
   });
 
+  it('#106: X/Y-Felder verwenden Rand- und Nahtgrenzen statt 0 mm', () => {
+    // Die Feldgrenzen werden aus `placed.edgeAllowances` und dem Rand abgeleitet.
+    // Vorher stand dort `min={0}` und `max` ohne Nahtzugabe — 0 mm wurde vom
+    // Modell angenommen und erst nachträglich als V-G-22 markiert.
+    const src = readFileSync(join(__dirname, '../ui/Properties.tsx'), 'utf8');
+    expect(src).toContain('const minX = Math.max(margin, Math.ceil(ea.left))');
+    expect(src).toContain('const minY = Math.max(margin, Math.ceil(ea.top))');
+    expect(src).toContain('d.faceW - Math.max(margin, ea.right) - placed.rect.w');
+    expect(src).toContain('d.faceH - Math.max(margin, ea.bottom) - placed.rect.h');
+    // Die Spinner dürfen nicht mehr die alten Pauschalwerte verwenden.
+    expect(src).not.toMatch(/label=\{t\('props\.posX'\)\}[\s\S]{0,200}min=\{0\}/);
+  });
+
   it('Library kennzeichnet Außen-Snap-on-Module mit Snap-on-Badge', () => {
     const st = useStore.getState();
     st.newProject({ force: true });
