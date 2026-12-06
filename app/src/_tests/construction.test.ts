@@ -7,6 +7,7 @@ import { channelHeight, channelWidth, moduleDef, MODULES } from '../core/modules
 import { PRACTICE } from '../core/practice';
 import { hashString } from '../core/geometry';
 import type { ModuleTypeId } from '../core/types';
+import { evaluateMoveFree } from '../core/placement';
 
 const baseProject = (): Project => ({
   schemaVersion: SCHEMA_VERSION,
@@ -730,5 +731,69 @@ describe('Stoffbreite & Skalierungsstress (V-G-12 & 60 Module)', () => {
         if (dp !== undefined) expect(dp).toBeLessThan(pos.get(op.id)!);
       }
     }
+  });
+});
+
+// ─── #107/M-45: Drag-Zeit-Budget ohne Genauigkeitsverlust ───────────────────
+describe('#107/M-45: Konstruktions-Performance bei freier 2D-Platzierung', () => {
+  /** Viele freie Module sind der teuerste Fall (Nahtfeld-Prüfung V-G-21..V-G-26). */
+  const freeGrid = (n: number): Project => {
+    const rows = Array.from({ length: Math.ceil(n / 4) }, (_, i) => ({ id: `r${i}`, name: `Zeile ${i}` }));
+    const p: Project = {
+      ...blankProject('PerfGrid'),
+      base: { form: 'book', widthMm: 400, heightMm: 500, spineWidthMm: 30, cornerRadiusMm: 0, hasLining: true },
+      rows,
+      modules: Array.from({ length: n }, (_, i) =>
+        ({
+          ...makeInstance('M01', `r${i % rows.length}`, { breite: 60, hoehe: 50 }),
+          side: i % 2 ? 'right' : 'left',
+        }),
+      ),
+    };
+    const c = construct(p);
+    const placed = new Map(c.modules.map((m) => [m.instanceId, m]));
+    return {
+      ...p,
+      modules: p.modules.map((m) => {
+        const pm = placed.get(m.id)!;
+        const origin = pm.side === 'right' ? c.design.rightOrigin : 0;
+        return { ...m, xMm: Math.round(pm.rect.x - origin), yMm: Math.round(pm.rect.y) };
+      }),
+    };
+  };
+
+  it('deterministisch und fixpunktstabil bei 24 freien Modulen', () => {
+    const p = freeGrid(24);
+    const a = construct(p);
+    const b = construct(p);
+    expect(a.projectHash).toBe(b.projectHash);
+    expect(a.evaluation.score).toBe(b.evaluation.score);
+    // Ein Re-Construct der eingefrorenen Positionen verschiebt nichts.
+    const again = construct({
+      ...p,
+      modules: p.modules.map((m) => {
+        const pm = a.modules.find((x) => x.instanceId === m.id)!;
+        const origin = pm.side === 'right' ? a.design.rightOrigin : 0;
+        return { ...m, xMm: Math.round(pm.rect.x - origin), yMm: Math.round(pm.rect.y) };
+      }),
+    });
+    expect(again.projectHash).toBe(a.projectHash);
+  });
+
+  it('eine Drag-Bewertung mit 24 Modulen bleibt unter dem Frame-Budget', () => {
+    const p = freeGrid(24);
+    const c = construct(p);
+    const id = c.modules.filter((m) => !m.exterior)[0]!.instanceId;
+    const target = { side: 'left' as const, xMm: 20, yMm: 20 };
+    evaluateMoveFree(p, id, target, c); // JIT warm
+    const t0 = performance.now();
+    const ev = evaluateMoveFree(p, id, target, c);
+    const dt = performance.now() - t0;
+    // Budget: 16 ms ist ein 60-fps-Frame; im CI darf es großzügiger sein,
+    // aber der alte Stand lag bei 112 ms (24 Module) und muss klar darunter
+    // bleiben — sonst ist die Optimierung regressiert.
+    expect(dt).toBeLessThan(40);
+    expect(ev.verdict).toBeTruthy();
+    expect(ev.candidateConstruction.projectHash).toBe(construct(ev.candidateProject).projectHash);
   });
 });

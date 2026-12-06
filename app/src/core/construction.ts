@@ -342,7 +342,57 @@ function rectOverlap(a: Rect, b: Rect): { readonly ow: number; readonly oh: numb
   return ow > 0 && oh > 0 ? { ow, oh } : { ow: 0, oh: 0 };
 }
 
+/**
+ * #107/M-45: Memo für `findNonOverlappingSpot` innerhalb EINER Konstruktion.
+ *
+ * Die V-G-23-Schleife sucht pro verletztem Modulpaar einen Ausweichplatz für
+ * dasselbe Modul. Bei 24 freien Modulen sind das 68 Aufrufe für nur 23
+ * verschiedene Module — derselbe Suchlauf (bis zu ~1.100 Kandidaten ×
+ * Nachbarn) lief also bis zu 4× identisch. Der Parameterraum eines Aufrufs
+ * ist (Modul, dasselbe unveränderte `placedInterior`, `flapW`, `flapH`,
+ * `rightOrigin`, `nz`, zwei Flags); das Ergebnis ist eine reine Funktion
+ * dieser Werte. Ein Cache mit diesem Schlüssel liefert bit-identische
+ * Resultate und spart den Löwenanteil der Drag-Zeit.
+ */
+function spotKey(
+  target: PlacedModule,
+  flapW: number,
+  flapH: number,
+  rightOrigin: number,
+  nz: number,
+  preferSeamClear: boolean,
+  requireSeamInBounds: boolean,
+): string {
+  return `${target.instanceId}|${flapW}|${flapH}|${rightOrigin}|${nz}|${preferSeamClear ? 1 : 0}|${requireSeamInBounds ? 1 : 0}`;
+}
+
+interface SpotSearch {
+  readonly cache: Map<string, { readonly side: Side; readonly xMm: number; readonly yMm: number } | null>;
+}
+
 function findNonOverlappingSpot(
+  target: PlacedModule,
+  all: readonly PlacedModule[],
+  flapW: number,
+  flapH: number,
+  rightOrigin: number,
+  nz: number,
+  preferSeamClear: boolean,
+  requireSeamInBounds: boolean,
+  search?: SpotSearch,
+): { readonly side: Side; readonly xMm: number; readonly yMm: number } | null {
+  if (search) {
+    const key = spotKey(target, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    const hit = search.cache.get(key);
+    if (hit !== undefined || search.cache.has(key)) return hit ?? null;
+    const value = findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    search.cache.set(key, value);
+    return value;
+  }
+  return findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+}
+
+function findNonOverlappingSpotImpl(
   target: PlacedModule,
   all: readonly PlacedModule[],
   flapW: number,
@@ -409,34 +459,73 @@ function findNonOverlappingSpot(
     let bestClean: { x: number; y: number; dist: number } | null = null;
     let bestAny: { x: number; y: number; dist: number } | null = null;
 
-    for (const c of candidates) {
+    // #107/M-45: Die Auswahl ist distanzbasiert (`<`-Vergleich). Ein Kandidat
+    // kann also nur gewinnen, wenn seine Distanz kleiner ist als die beste
+    // bisher gefundene. Sortiert man die Kandidaten aufsteigend nach Distanz
+    // (bei Gleichstand in Einfügereihenfolge — dann gewinnt wie bisher der
+    // zuerst gepushte Punkt, weil `<` einen späteren Gleichstand verwirft),
+    // ist der ERSTE gefundene netzfreie Kandidat zwingend `bestAny`, und der
+    // erste zusätzlich nahtfreie zwingend `bestClean`. Danach darf die Suche
+    // abbrechen. Kein anderer Kandidat kann die Auswahl noch ändern.
+    //
+    // Vorher lief die Prüfung über alle ~1.100 Rasterpunkte, obwohl der
+    // nächste freie Platz meist in den ersten Dutzend liegt.
+    const distOf = (x: number, y: number): number =>
+      side === target.side ? Math.hypot(x - curLocalX, y - curLocalY) : 10000 + y * 10 + x;
+    const ordered = candidates
+      .map((c, i) => ({ x: c.x, y: c.y, dist: distOf(c.x, c.y), i }))
+      .sort((a, b) => a.dist - b.dist || a.i - b.i);
+
+    for (const c of ordered) {
+      if (preferSeamClear) {
+        // Ohne nahtfreien Treffer bleibt `bestClean` null; die Suche muss
+        // dann alle Kandidaten sehen.
+        if (bestClean) break;
+      } else if (bestAny) {
+        break;
+      }
+
       const worldX = origin + c.x;
-      const candRect = rect(worldX, c.y, target.rect.w, target.rect.h);
+      const x2 = worldX + target.rect.w;
+      const y2 = c.y + target.rect.h;
       let netHit = false;
       for (const o of others) {
-        const ov = rectOverlap(candRect, o.rect);
-        if (ov.ow > 0.5 && ov.oh > 0.5) {
+        // Allokationsfreier, semantisch identischer Test zu
+        // `rectOverlap(...).ow > 0.5 && ...oh > 0.5`.
+        const ox = o.rect.x;
+        if (ox >= x2 || ox + o.rect.w <= worldX) continue;
+        const oy = o.rect.y;
+        if (oy >= y2 || oy + o.rect.h <= c.y) continue;
+        if (Math.min(x2, ox + o.rect.w) - Math.max(worldX, ox) > 0.5 && Math.min(y2, oy + o.rect.h) - Math.max(c.y, oy) > 0.5) {
           netHit = true;
           break;
         }
       }
       if (netHit) continue;
 
-      const dist = side === target.side ? Math.hypot(c.x - curLocalX, c.y - curLocalY) : 10000 + c.y * 10 + c.x;
-      if (!bestAny || dist < bestAny.dist) bestAny = { x: c.x, y: c.y, dist };
+      if (!bestAny) bestAny = { x: c.x, y: c.y, dist: c.dist };
 
       if (preferSeamClear) {
-        const candSeam = rect(worldX - ea.left, c.y - ea.top, target.rect.w + ea.left + ea.right, target.rect.h + ea.top + ea.bottom);
+        const sx = worldX - ea.left;
+        const sy = c.y - ea.top;
+        const sx2 = sx + target.rect.w + ea.left + ea.right;
+        const sy2 = sy + target.rect.h + ea.top + ea.bottom;
         let heavySeam = false;
         for (const o of others) {
-          const sov = rectOverlap(candSeam, o.seamRect);
-          if (Math.min(sov.ow, sov.oh) > nz + 0.5) {
+          const ox = o.seamRect.x;
+          if (ox >= sx2 || ox + o.seamRect.w <= sx) continue;
+          const oy = o.seamRect.y;
+          if (oy >= sy2 || oy + o.seamRect.h <= sy) continue;
+          if (
+            Math.min(Math.min(sx2, ox + o.seamRect.w) - Math.max(sx, ox), Math.min(sy2, oy + o.seamRect.h) - Math.max(sy, oy)) >
+            nz + 0.5
+          ) {
             heavySeam = true;
             break;
           }
         }
-        if (!heavySeam && (!bestClean || dist < bestClean.dist)) {
-          bestClean = { x: c.x, y: c.y, dist };
+        if (!heavySeam && !bestClean) {
+          bestClean = { x: c.x, y: c.y, dist: c.dist };
         }
       }
     }
@@ -947,6 +1036,7 @@ function layout(
 
   // 3b. Freie 2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24) für Innen-Module
   const placedInterior = placedModules.filter((m) => !m.exterior);
+  const spotSearch: SpotSearch = { cache: new Map() };
   const outOfBoundsIds = new Set<string>();
 
   for (const pm of placedInterior) {
@@ -971,7 +1061,7 @@ function layout(
     } else if (pm.rect.h > availH) {
       fix = { kind: 'growHeight', toMm: Math.round(pm.rect.h + 2 * PRACTICE.edgeMarginMm) };
     } else {
-      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false);
+      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false, spotSearch);
       const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w));
       const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h));
       fix = spot
@@ -1002,7 +1092,7 @@ function layout(
       const netOv = rectOverlap(a.rect, b.rect);
       if (netOv.ow > 0.5 && netOv.oh > 0.5) {
         const mover = b.locked && !a.locked ? a : b;
-        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
+        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
         const fix: Finding['fix'] = spot
           ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
           : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(netOv.ow) + 12) };
@@ -1027,7 +1117,7 @@ function layout(
         const minOverlap = Math.min(seamOv.ow, seamOv.oh);
         if (minOverlap > nz + 0.5) {
           const mover = b.locked && !a.locked ? a : b;
-          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
+          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
           const fix: Finding['fix'] = spot
             ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
             : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(minOverlap)) };
@@ -1060,7 +1150,7 @@ function layout(
     const maxClip = Math.max(clipLeft, clipRight, clipTop, clipBottom);
     if (maxClip <= 0.5) continue;
 
-    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true);
+    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true, spotSearch);
     let fix: Finding['fix'];
     if (spot) {
       fix = { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm };
