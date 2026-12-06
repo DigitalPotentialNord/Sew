@@ -4,7 +4,7 @@
  *
  * Die Wahl baut ein echtes Projekt (Vorlage / leer / eigene Größe) — kein Mockup.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FORMS, defaultDimsFor, formDef } from '../core/forms';
 import { LIMITS } from '../core/practice';
 import type { BaseFormId } from '../core/types';
@@ -13,6 +13,7 @@ import { t } from '../i18n/de';
 import type { TemplateId } from '../core/project';
 import { Icon, ModuleIcon } from './icons';
 import { Button } from './parts/primitives';
+import { useFocusTrap } from './parts/focusTrap';
 
 type OrgType = 'schmuck' | 'makeup' | 'strick' | 'feder' | 'eigen';
 type How = 'template' | 'blank' | 'custom';
@@ -39,6 +40,11 @@ export function StartScreen(): JSX.Element {
   const loadTemplate = useStore((s) => s.loadTemplate);
   const newProject = useStore((s) => s.newProject);
   const toast = useStore((s) => s.toast);
+
+  const overlayRef = useRef<HTMLDivElement>(null);
+  // Modaler Dialog: Fokus startet im Assistenten, zirkuliert dort und kehrt
+  // beim Schließen zum auslösenden Topbar-Knopf zurück (#79).
+  useFocusTrap(overlayRef, { onEscape: () => setStartOpen(false) });
 
   const [type, setType] = useState<OrgType | null>(null);
   const [how, setHow] = useState<How | null>(null);
@@ -114,6 +120,8 @@ export function StartScreen(): JSX.Element {
       role="dialog"
       aria-modal="true"
       aria-label={t('start.title')}
+      ref={overlayRef}
+      tabIndex={-1}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) skip();
       }}

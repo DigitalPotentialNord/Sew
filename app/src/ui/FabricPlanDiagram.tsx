@@ -80,7 +80,7 @@ export function FabricPlanDiagram({
                     type="button"
                     role="tab"
                     aria-selected={isSelected}
-                    aria-pressed={isSelected}
+                    /* `aria-pressed` ist auf `role="tab"` nicht erlaubt (#84). */
                     onClick={() => setSelectedKind(kind)}
                   >
                     {t(`mat.${kind}`)} ({kp?.pieces.length ?? 0})

@@ -571,6 +571,7 @@ export const de = {
   'mat.tab.total': 'Gesamt',
   'mat.tab.exact': 'exakt',
   'mat.tab.estimated': 'geschätzt',
+  'mat.tab.check': 'Abhaken',
   'mat.tab.basis': 'Grundlage',
   'mat.tab.sources': 'aus',
   'mat.tab.plan': 'Zuschnittplan',
@@ -748,6 +749,10 @@ export const de = {
     '{n} Eintrag/Einträge konnten nicht gelesen werden. Sie bleiben unangetastet im Browser-Speicher; ein Export der Rohdaten ist über den defekten Current-Datensatz möglich.',
 
   // ── Mobile ─────────────────────────────────────────────────────────────────
+  'hist.group': 'Bearbeitungsverlauf',
+  'hist.one': 'Schritt',
+  'hist.undoSteps': 'Rückgängig ({n} {one} verfügbar)',
+  'hist.redoSteps': 'Wiederholen ({n} {one} verfügbar)',
   'mobile.lib': 'Bibliothek',
   'mobile.panel': 'Eigenschaften',
   'mobile.warn': 'Warnungen',

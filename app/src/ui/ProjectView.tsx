@@ -262,7 +262,7 @@ export function ProjectView(): JSX.Element {
               />
             </Panel>
             <Panel title="Technisch">
-              <div className="kv">
+              <dl className="kv">
                 <dt>{t('proj.hash')}</dt>
                 <dd className="mono">{c.projectHash}</dd>
                 <dt>{t('proj.practice')}</dt>
@@ -275,7 +275,7 @@ export function ProjectView(): JSX.Element {
                 <dd>
                   {c.metrics.errorCount} / {c.metrics.warnCount}
                 </dd>
-              </div>
+              </dl>
             </Panel>
           </div>
         </div>
