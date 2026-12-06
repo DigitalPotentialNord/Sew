@@ -751,8 +751,11 @@ export const de = {
   // ── Mobile ─────────────────────────────────────────────────────────────────
   'hist.group': 'Bearbeitungsverlauf',
   'hist.one': 'Schritt',
-  'hist.undoSteps': 'Rückgängig ({n} {one} verfügbar)',
-  'hist.redoSteps': 'Wiederholen ({n} {one} verfügbar)',
+  'hist.many': 'Schritte',
+  'hist.undoSteps': 'Rückgängig ({n} {many} verfügbar)',
+  'hist.undoSteps.one': 'Rückgängig ({n} {one} verfügbar)',
+  'hist.redoSteps': 'Wiederholen ({n} {many} verfügbar)',
+  'hist.redoSteps.one': 'Wiederholen ({n} {one} verfügbar)',
   'mobile.lib': 'Bibliothek',
   'mobile.panel': 'Eigenschaften',
   'mobile.warn': 'Warnungen',
@@ -1961,7 +1964,11 @@ export type StringKey = keyof typeof de;
 export function t(key: string, values?: Readonly<Record<string, number | string | undefined>>): string {
   const pluralKey = values?.module === 1 && key === 'rule.V-G-03.detail' ? 'rule.V-G-03.detailOne'
     : values?.module === 1 && key === 'op.close-panel' ? 'op.close-panel.one'
-      : key;
+      // Deutsche Pluralform für zählende Aktionen (z. B. „2 Schritte verfügbar“):
+      // bei genau einem Schritt steht `one`, sonst `many` — der Aufrufer liefert
+      // beide Formen mit, damit kein Text an der Zahl scheitert.
+      : values?.n === 1 && values?.many !== undefined ? `${key}.one`
+        : key;
   const raw = (de as Record<string, string>)[pluralKey] ?? key;
   if (!values) return raw;
   return raw.replace(/\{(\w+)\}/g, (m, name: string) => {

@@ -649,7 +649,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius
   border-bottom: 1px solid var(--line);
   flex: none;
 }
-.sheet-head h3 { font-size: var(--fs-lg); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet-head h2,
+.sheet-head h3 { font-size: var(--fs-lg); font-weight: 600; line-height: 1.25; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sheet-head .btn { flex: none; }
 .sheet-body { min-width: 0; overflow: auto; overscroll-behavior: contain; flex: 1; }
 @keyframes slideUp { from { transform: translateY(12%); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
