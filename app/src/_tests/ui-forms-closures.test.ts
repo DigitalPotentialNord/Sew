@@ -103,6 +103,24 @@ describe('UI-Render-Verträge: 12 Grundformen, Maßsteuerung, Snap-on & Zuschnit
     expect(projPropsHtml).not.toContain('>Magnetverschluss<');
   });
 
+  it('#117: Ohne kompatiblen Anker werden KEINE Ankeroptionen angeboten, sondern erklärt', () => {
+    const st = useStore.getState();
+    st.newProject({ force: true });
+    st.setBaseForm('book');
+    // M26 (RV-Zuglasche) hat an der Buch-Grundform keinen kompatiblen Anker.
+    // `addModule` legt die Instanz unabhängig von der Anchor-Kompatibilität an —
+    // genau der Zustand, den #117 beschreibt (Modul vorhanden, Anker unbrauchbar).
+    const rowId = st.project.rows[0]!.id;
+    const addedId = st.addModule('M26', rowId, 'right', 'fore-right:center');
+    expect(addedId).toBeTruthy();
+    st.select([addedId]);
+    const html = renderLive(createElement(Properties));
+    expect(html).toContain('exterior-anchor-controls');
+    expect(html).not.toContain('<select');
+    expect(html).toContain('anchor-none');
+    expect(html).toContain('keinen konstruktiv passenden Anker');
+  });
+
   it('Library kennzeichnet Außen-Snap-on-Module mit Snap-on-Badge', () => {
     const st = useStore.getState();
     st.newProject({ force: true });

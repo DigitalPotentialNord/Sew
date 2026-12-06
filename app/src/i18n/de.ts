@@ -1772,6 +1772,7 @@ export const de = {
   'anchor.badge': 'Snap-on Außenkante',
   'anchor.incompatible': 'Anker für diesen Verschlusstyp nicht vorgesehen',
   'anchor.hint': 'Verschlüsse sitzen konstruktiv an der Außenkante — niemals im Innenfutter.',
+  'anchor.noneCompatible': '{typ} hat an dieser Grundform keinen konstruktiv passenden Anker — wähle eine andere Grundform oder eine passende Verschlussart.',
   'anchor.snapTool': 'Snap-on-Anker auf der Arbeitsfläche anzeigen',
   'anchor.snapActive': 'Snap-on aktiv: Klicken Sie auf einen leuchtenden Außen-Ankerpunkt, um das Verschlussteil dort außen anzudocken.',
   'anchor.fore-right.center': 'Rechte Öffnungskante · Mitte',

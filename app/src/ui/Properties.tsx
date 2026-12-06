@@ -9,7 +9,7 @@
  */
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
-import { FORMS, anchorsFor, designView, formDef, normalizeBase } from '../core/forms';
+import { FORMS, designView, formDef, normalizeBase } from '../core/forms';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { derivedDimension, moduleDef } from '../core/modules';
@@ -845,13 +845,21 @@ function ExteriorAnchorControls({
   const snapToolActive = useStore((s) => s.session.snapToolActive);
   const toggleSnapTool = useStore((s) => s.toggleSnapTool);
   const compat = useMemo(() => compatibleAnchorsForModule(project, typeId), [project, typeId]);
-  const allAnchors = useMemo(() => anchorsFor(normalizeBase(project.base)), [project.base]);
-  const list = compat.length > 0 ? compat : allAnchors;
+  // #117: Nur tatsächlich anwendbare Anker anbieten. Vorher fiel die Liste auf
+  // ALLE Anker der Grundform zurück, sobald kein einziger kompatibel war — im
+  // strict placement war dann jede angebotene Option vorhersehbar ungültig
+  // (Auswahl sprang zurück, erst der Toast erklärte den Konflikt). Gibt es
+  // keinen kompatiblen Anker, erklärt die Oberfläche die fehlende
+  // Konstruktionsvoraussetzung, statt eine Sackgasse anzubieten.
+  const list = compat;
   const currentId = anchorId ?? list[0]?.id ?? '';
 
   return (
     <div className="anchor-panel" data-testid="exterior-anchor-controls">
       <p className="hint" style={{ marginTop: 0, marginBottom: 8 }}>{t('anchor.hint')}</p>
+      {list.length === 0 ? (
+        <p className="hint anchor-none" role="status">{t('anchor.noneCompatible', { typ: t(moduleDef(typeId).nameKey) })}</p>
+      ) : null}
       {list.length > 0 ? (
         <SelectField
           label={t('anchor.section')}
