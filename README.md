@@ -1,236 +1,113 @@
-# Organizer Studio
+# SEW — Organizer Studio
+
+**Organizer planen, individuell gestalten und Schnittmuster für das eigene Nähprojekt erzeugen — direkt im Browser.**
+
+Organizer Studio ist die Anwendung im Repository SEW. Sie verbindet Grundformen und Maße mit einer modularen Innenausstattung und leitet daraus Schnittteile, Materialbedarf und Arbeitsschritte ab. Die Oberfläche ist deutsch; ein Konto oder ein eigener Server ist nicht nötig.
+
+[Anwendung ausprobieren](https://digitalpotentialnord.github.io/Sew/) · [Lokal starten](#lokal-starten) · [Technische Dokumentation](docs/engineering/README.md)
 
 [![CI](https://github.com/DigitalPotentialNord/Sew/actions/workflows/ci.yml/badge.svg)](https://github.com/DigitalPotentialNord/Sew/actions/workflows/ci.yml)
-[![Pages](https://github.com/DigitalPotentialNord/Sew/actions/workflows/pages.yml/badge.svg)](https://github.com/DigitalPotentialNord/Sew/actions/workflows/pages.yml)
+[![GitHub Pages](https://github.com/DigitalPotentialNord/Sew/actions/workflows/pages.yml/badge.svg)](https://github.com/DigitalPotentialNord/Sew/actions/workflows/pages.yml)
 
-**Live-Test (GitHub Pages):** <https://digitalpotentialnord.github.io/Sew/>
+## Von der Idee zum Nähprojekt
 
-**Ein browserbasiertes Werkzeug, das aus einer Liste „was nimmst du mit“ ein
-maßhaltiges Näh-Schnittmuster macht — mit Materialliste, Zuschnittplan und
-Nähanleitung, ohne Konto, ohne CAD.**
+Wer einen Organizer selbst näht, muss Fächer, Halter und Verschlüsse auf die Grundform abstimmen und die benötigten Teile und Materialien planen. SEW unterstützt diesen Ablauf: Eine Vorlage oder Grundform dient als Ausgangspunkt; im Editor werden Maße und Module angepasst. Die Anwendung berechnet daraus eine Konstruktion mit Hinweisen, Schnittteilen und einer Nähreihenfolge.
 
-Ein Etui für Stricknadeln, Schmuck oder Make-up entsteht nicht am Bildschirm,
-sondern an der Nähmaschine. Wer es selbst näht, braucht drei Dinge: ein
-Schnittmuster, das in Millimetern stimmt, eine Materialliste, die zum Einkaufen
-reicht, und eine Reihenfolge, in der man nähen kann. Genau diese drei Dinge
-erzeugt dieses Programm aus einer Beschreibung wie „6 Nadelkanäle à 4–8 mm,
-eine Häkelreihe, ein Scherenfach“.
+**So geht es los:**
 
-```
-Project (Absicht)              construct()                Construction (Ausgabe)
-─────────────────              ───────────                ──────────────────────
-Grundfläche, Bund      ───►    layout()        ───►   Module platziert + Findings
-Zeilen (Reihen)                buildPieces()   ───►   Schnittteile mit Nahtzugabe
-Module + Parameter             buildMaterials()──►   Mengen + Zuschnittplan
-Nahtzugabe, Stoffbreite        buildOperations()──►   Nähschritte, sortiert
-                               projectHash     ───►   8 Hex-Zeichen (Golden-Werte)
-                                          │
-                                          ▼
-                       SVG · A4-Kacheln (PDF) · Druck-HTML · JSON
-```
+1. In der [Demo](https://digitalpotentialnord.github.io/Sew/) ein fertiges Projekt oder eine leere Grundform auswählen.
+2. Im Editor Maße und Ausstattung anpassen und die angezeigten Hinweise prüfen.
+3. Schnittmuster, Material und Anleitung ansehen und die benötigten Unterlagen exportieren oder drucken.
+4. Vor dem Zuschnitt das Kontrollquadrat bei 100 % Druckgröße messen und Maße, Materialbedarf und Verarbeitung für das eigene Vorhaben prüfen.
 
-Das Projekt ist bewusst **eine Absicht, kein Ergebnis**: gespeichert werden nur
-Grundfläche, Zeilen, Module und Parameter. Alle Maße, Teile, Mengen und
-Nähschritte werden bei jeder Änderung neu berechnet. Ein Projekt, das man
-öffnet, ist deshalb immer konsistent — es gibt keinen Zustand, in dem Liste und
-Schnittmuster auseinanderlaufen können.
+## Funktionen
 
----
+- **Projekte:** Drei befüllte Projektvorlagen für Schmuck, Make-up und Stricknadeln sowie zwölf leere Grundformen als Ausgangspunkt. Der Startassistent bietet außerdem leere Projekte und eigene Maße. Projekte lassen sich lokal speichern, öffnen, duplizieren und als JSON importieren oder exportieren.
+- **Gestaltung:** Maße und Eigenschaften der Grundform einstellen und Module im Editor anordnen. Der Katalog enthält 27 Modultypen, darunter Taschen, Nadelkanäle, Schlaufen und Verschlüsse. Die verfügbaren Platzierungen und Parameter hängen von Form und Modul ab.
+- **Konstruktion:** Aus dem Projekt entstehen Schnittteile mit Nahtzugaben und Markierungen. Prüfregeln weisen auf Konflikte hin; für manche Befunde gibt es Korrekturvorschläge. Fehler und nicht platzierbare Stoffpläne können den Fertigungsexport blockieren.
+- **Material und Zuschnitt:** Materialliste mit Berechnungsgrundlagen und geschätzten Mengen sowie Zuschnittpläne für Stoffbahnen. Die Platzierung verwendet eine Heuristik und beansprucht keine optimale Ausnutzung.
+- **Herstellung und Ausgabe:** Generierte Nähschritte, Schnittmusteransicht, SVG-Export, PDF mit A4-Kacheln und Druckansicht. Eine Einkaufsliste kann als Text ausgegeben werden.
 
-## 1. In 60 Sekunden lauffähig
+Die drei Projektvorlagen sind keine Synonyme für die zwölf Grundformen: Letztere starten ohne Innenmodule. Eine separate Anwendung namens „Produktplaner“ ist nicht erforderlich; die Planung findet in Startauswahl und Editor statt.
+
+## Projektstatus und Grenzen
+
+SEW ist ein lauffähiger Prototyp mit umfangreicher implementierter Konstruktion und Exportfunktion, aber keine fachlich freigegebene Fertigungslösung. Softwaretests ersetzen keine praktischen Nähproben: Stoffverhalten, Nahtschrumpf und Druckerkalibrierung müssen vor der Verarbeitung überprüft werden. Geschätzte Materialmengen sind Richtwerte. Die Anwendung ist kein frei zeichnendes CAD-System.
+
+Die Qualitätsberichte dokumentieren auch Risiken in Geometrie, Parametrik, Persistenz und Ausgabe. Manche dort beschriebenen Befunde wurden seitdem bearbeitet; historische Berichte und offene Issues sind nicht automatisch ein aktueller Freigabenachweis. Siehe [Qualitätsberichte](docs/quality/README.md), den [konsolidierten Auditbericht](docs/quality/audits/2026-12-02/05-consolidated-release-assessment.md) und die [offenen Issues](https://github.com/DigitalPotentialNord/Sew/issues). Eine erneute fachliche Prüfung und physische Erprobung bleiben wichtig.
+
+Projekte liegen im Browser-Speicher des jeweiligen Browsers und Geräts. Dieser kann gelöscht werden oder nicht verfügbar sein; wichtige Projekte deshalb zusätzlich als JSON exportieren. Es gibt keine Cloud-Synchronisierung.
+
+### Einblicke
+
+Im Repository liegen [ältere Screenshots](app/docs-shots/) und [Beispielausgaben](docs/quality/phase4-samples/). Sie dokumentieren frühere Entwicklungsstände und werden hier nicht als aktuelle Oberfläche eingebunden. Für eine spätere Aktualisierung eignen sich echte Aufnahmen der heutigen Startauswahl mit Grundformen, des Editors sowie der Schnittmuster- und Materialansicht.
+
+## Lokal starten
+
+Voraussetzung ist **Node.js 22 LTS**, mindestens 22.12.0; CI verwendet Node 22. `package.json` nennt zwar `>=20`, die installierte Vitest-Version verlangt jedoch mindestens Node 22.12.0 innerhalb der 22er-Reihe. npm wird mit Node installiert.
 
 ```bash
-cd app
-npm install
-npm run dev          # → http://localhost:5173
+git clone https://github.com/DigitalPotentialNord/Sew.git
+cd Sew/app
+npm ci
+npm run dev
 ```
 
-Kein Backend, kein Konto, keine Datenbank. Der Editor läuft vollständig im
-Browser; Projekte liegen im `localStorage`, Exporte sind Dateien.
+Anschließend <http://localhost:5173> öffnen. Ist der Port belegt, gibt Vite den tatsächlich verwendeten Port aus. Der Entwicklungsserver lauscht standardmäßig auf `0.0.0.0` und akzeptiert fremde Hosts; für rein lokalen Zugriff stattdessen `npx vite --host 127.0.0.1 --port 5173` verwenden.
+
+```bash
+npm run build       # Typprüfung und Produktionsbuild in app/dist/
+npm run preview     # lokalen Produktionsbuild ansehen
+```
+
+GitHub Pages baut mit `VITE_BASE_PATH=/Sew/`; lokal verwendet Vite standardmäßig `/`.
+
+## Entwicklung und Tests
+
+Alle Befehle werden im Verzeichnis `app/` ausgeführt. `npm ci` installiert die im Lockfile festgelegten Abhängigkeiten.
 
 | Befehl | Zweck |
 | --- | --- |
-| `npm run dev` | Dev-Server auf `0.0.0.0:5173` (bewusst: Arena-Live-Preview braucht fremde Hosts; lokal nur Loopback → `npx vite --host 127.0.0.1`) |
-| `npm run build` | Typen prüfen + Produktionsbuild nach `dist/` |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm run lint` | ESLint 9 (flat config) |
-| `npm test` | 646 Unit-Tests (Vitest, `src/_tests/`) |
-| `npm run e2e` | 112 Abnahmetests (Playwright, `tests/`) |
-| `npm run check` | typecheck + lint + test — **vor jedem Commit** |
+| `npm run typecheck` | TypeScript ohne Ausgabe prüfen |
+| `npm run lint` | ESLint für das Projekt ausführen |
+| `npm test` | Vitest-Suite: Unit-, Integrations- und Property-Tests |
+| `npm run test:watch` | Vitest im Watch-Modus |
+| `npm run verify:templates` | Konstruktionstests einschließlich Vorlagenprüfung |
+| `npm run check` | Typecheck, Lint und Vitest nacheinander |
+| `npm run build:check` | Produktionsbuild und Bundle-Budget prüfen |
+| `npm run e2e` | Playwright-Browsertests in Chromium |
 
-Voraussetzungen: Node ≥ 20, kein weiteres Tooling. Für die E2E-Tests einmalig
-`npx playwright install chromium`.
+Für Playwright einmalig `npx playwright install chromium` ausführen; unter Linux können zusätzlich Systembibliotheken nötig sein (`npx playwright install --with-deps chromium`, ggf. mit Administratorrechten). Die Konfiguration startet normalerweise den Entwicklungsserver selbst und verwendet einen laufenden Server auf Port 5173 wieder. CI führt Typecheck, Lint, Vitest, Build, Bundle-Budget und Playwright aus. Die tatsächlichen Ergebnisse stehen in den [CI-Läufen](https://github.com/DigitalPotentialNord/Sew/actions/workflows/ci.yml); feste Testzahlen im README würden schnell veralten.
 
-**Schnellster Einstieg für Menschen:** `npm run dev`, dann Tab „Projekt“ →
-Vorlage „Stricknadel-Organizer“. Drei Vorlagen sind darauf getestet, dass sie
-**0 Fehler und 0 Warnungen** erzeugen; jede andere Konstellation ist ein echter
-Testfall.
+## Architektur
 
----
-
-## 2. Der Aufbau in einem Bild
-
-```
-app/
-├── src/
-│   ├── core/            ← der Kern: reine Funktionen, kein React, keine Zeit, kein Zufall
-│   │   ├── types.ts         Domänentypen (Module, Teile, Findings, Operationen)
-│   │   ├── geometry.ts      mm-Typ, Rect-Mathematik, Hash, SVG-Pfade
-│   │   ├── modules.ts       die 16 Module: Maße, Schnittteile, Regeln, Zeichnung (1508 Zeilen)
-│   │   ├── construction.ts  Pipeline: layout → pieces → materials → operations → findings
-│   │   ├── practice.ts      alle Praxiswerte (Nahtzugabe, Garnfaktor, Grenzwerte) — eine Stelle
-│   │   ├── fixes.ts         „Problem beheben“-Aktionen
-│   │   ├── export.ts        SVG, A4-Kachelung, Druck-HTML
-│   │   ├── pdf.ts           echtes PDF mit pdf-lib (vektoriell, maßhaltig)
-│   │   └── project.ts       Zod-Schema, Migration, localStorage, Vorlagen
-│   ├── state/store.ts   ← Zustand: Projekt (undo-fähig) getrennt von Session (flüchtig)
-│   ├── ui/              ← React: 5 Ansichten + Canvas + Panels
-│   └── i18n/de.ts       ← alle sichtbaren Texte (Deutsch), 535 Schlüssel
-├── tests/acceptance.spec.ts   ← die Abnahmekriterien aus `docs/product/prd.md`, als Playwright-Test
-└── docs-shots/                ← Screenshots des laufenden Editors + Beispiel-PDF
+```text
+Project: Grundform, Maße, Module und Parameter
+    ↓ construct(project)
+Construction: Layout, Schnittteile, Material, Nähschritte und Befunde
+    ↓
+React-Oberfläche · SVG · PDF / Druck
 ```
 
-**Die eine Regel, die den ganzen Aufbau erklärt:** `src/core/` kennt weder React
-noch `localStorage` noch `Date.now()`. Der Kern ist eine Funktion
-`Project → Construction`. Deshalb ist er in Node testbar (646 Tests laufen in
-~2 s), deterministisch und für ein zweites Frontend wiederverwendbar.
+Das Projekt beschreibt die Eingaben; die Konstruktion wird daraus abgeleitet, statt berechnete Ergebnisse als zweite Projektwahrheit zu speichern. Der fachliche Kern ist von React getrennt. Der Zustandsspeicher verwaltet unter anderem Projekt, Bearbeitungshistorie und flüchtige Sitzungsdaten; die Oberfläche und Exporte verwenden die berechneten Ergebnisse. Projektpersistenz und JSON-Validierung liegen in der Anwendung, nicht auf einem Backend.
 
----
-
-## 3. Die App in Bildern
-
-| Vorlagen | Editor (Schmuck) |
+| Pfad | Inhalt |
 | --- | --- |
-| ![Vorlagen](docs/assets/vorlagen.png) | ![Editor](docs/assets/editor.png) |
-| **Material** | **Schnittmuster** |
-| ![Material](docs/assets/material.png) | ![Schnittmuster](docs/assets/schnittmuster.png) |
-| **Anleitung** | **Dichte Vorlage (Strick, 11 Module)** |
-| ![Anleitung](docs/assets/anleitung.png) | ![Strick](docs/assets/strick.png) |
+| [`app/src/core/`](app/src/core/) | Domänenmodell, Formen und Module, Konstruktion, Geometrie, Material und Export |
+| [`app/src/state/`](app/src/state/) | Zustand-Store und Projektaktionen |
+| [`app/src/ui/`](app/src/ui/) | React-Oberfläche und Ansichten |
+| [`app/src/i18n/`](app/src/i18n/) | Deutsche Oberflächentexte |
+| [`app/src/_tests/`](app/src/_tests/) · [`app/tests/`](app/tests/) | Vitest- und Playwright-Tests |
+| [`docs/`](docs/) | Produktkonzept, Architektur, UX und Qualitätsberichte |
 
-Alle Bilder sind Screenshots des laufenden Editors, nicht Mockups.
-Weitere (Tablet, Telefon, gedrehtes Modul) liegen in `app/docs-shots/`,
-ein Beispiel-PDF in `app/docs-shots/schnittmuster-beispiel.pdf`.
+**Technologien:** React und TypeScript für die Oberfläche, Zustand für den Anwendungszustand, Zod für Datenvalidierung, pdf-lib für PDF-Ausgabe, Vite für Entwicklung und Build; Vitest, fast-check, Playwright und ESLint für Tests und Qualitätssicherung.
 
----
+Weiterführend: [Engineering-Index](docs/engineering/README.md), [Systemarchitektur](docs/engineering/system-architecture.md), [Persistenzvertrag](docs/engineering/persistence-contract.md), [Export-System](docs/engineering/export-system.md) und [Teststrategie](docs/engineering/testing-strategy.md). Dokumente unter `docs/` enthalten auch historische Spezifikationen und Audits; bei Abweichungen ist der aktuelle Code maßgeblich. Insbesondere unterscheiden sich einige Modul-IDs der [fachlichen Modulspezifikation](docs/product/module-library.md) von der Implementierung; die historische Zuordnung steht in [Phase 3](docs/PHASE-3.md).
 
-## 4. Was die App kann
+## Mitwirken
 
-### Drei Vorlagen, alle geprüft
+Fehlerberichte und Vorschläge sind über [GitHub Issues](https://github.com/DigitalPotentialNord/Sew/issues) möglich; Änderungen können als Pull Request vorgeschlagen werden. Für reproduzierbare Fehler helfen Schritte, erwartetes und tatsächliches Verhalten sowie gegebenenfalls ein anonymisiertes Projekt. Vor einem Beitrag sind die Prüfungen oben ein guter Ausgangspunkt. Für die Zusammenarbeit mit Coding-Agenten enthält [AGENTS.md](AGENTS.md) projektspezifische Hinweise; einzelne historische Angaben dort können veraltet sein.
 
-| Vorlage | Grundfläche | Module | Teile | Prüfung | Hash |
-| --- | --- | --- | --- | --- | --- |
-| Schmuck-Organizer | 240 × 200 mm, Bund 32 | 5 | 11 Zuschnittteile | 0 Fehler / 0 Warnungen | `8cc11318` |
-| Make-up-Organizer | 280 × 240 mm, Bund 30 | 6 | 13 Zuschnittteile | 0 / 0 | `16b4a049` |
-| Stricknadel-Organizer | 240 × 344 mm, Bund 36 | 11 | 21 Zuschnittteile | 0 / 0 | `0d3b80e4` |
+## Lizenz
 
-Die Hashes sind Golden-Werte: sie ändern sich, wenn sich Geometrie, Praxiswerte
-oder Parameterauswertung ändern. Tests halten Determinismus und
-Vorlagen-Prüfergebnisse fest; die literalen Hashes stehen hier und in
-`AGENTS.md` als Referenz und in `docs/PHASE-3.md`.
-
-### Fünf Ansichten
-
-1. **Editor** — Canvas mit Grundfläche, Zeilen, Modulen; Bibliothek links,
-   Eigenschaften und Warnungen rechts; Zoom 0,35–14, Raster, Snapping, Undo/Redo.
-2. **Schnittmuster** — Kontrollmaßstab 50 × 50 mm, Aufteilung je Teil auf
-   A4-Seiten, Maßtabelle.
-3. **Material** — Mengen mit Einheit und Grundlage („170 mm · Öffnung 150 mm +
-   20 mm Zugabe“), Zuschnittplan auf der Stoffbahn, exakt vs. geschätzt.
-4. **Anleitung** — topologisch sortierte Nähschritte in fünf Phasen.
-5. **Projekt** — Vorlagen, Speichern, Laden, JSON-Import/-Export.
-
-### Ausgabe
-
-- **PDF** (vektoriell, 1 mm = 72/25,4 pt): Deckblatt mit Kontrollmaßstab,
-  Material, Zuschnitt, eine Seite je Kachel mit Klebekanten, Anleitung.
-- **Druck-HTML** aus demselben Kern, für den Browser-Druckdialog.
-- **SVG** des ganzen Schnittmusters.
-- **JSON** des Projekts (schema-versioniert, migrierbar).
-
----
-
-## 5. Wie man es bedient
-
-| Aktion | Maus | Tastatur |
-| --- | --- | --- |
-| Modul hinzufügen | Bibliothek-Kachel klicken oder auf Canvas ziehen | — |
-| Auswählen | Klick auf Modul | `Tab` + `Enter`/`Space` |
-| Verschieben | ziehen | — |
-| Drehen (90°) | Knopf „Drehen“ in der Werkzeugleiste | `R` (genau ein Modul gewählt) |
-| Duplizieren | — | `Ctrl/⌘ + D` |
-| Löschen | — | `Entf` / `Rücktaste` |
-| Undo / Redo | Knöpfe oben | `Ctrl/⌘ + Z` / `Ctrl/⌘ + Shift + Z` |
-| Auswahl aufheben | Klick ins Leere | `Esc` |
-| Ansicht wechseln | Tabs | `1`…`5` |
-
----
-
-## 6. Wo die Wahrheit liegt
-
-Dieses Repository hat zwei Ebenen Dokumentation. Verwechslung ist der häufigste
-Einstiegsfehler:
-
-| Ebene | Pfad | Status |
-| --- | --- | --- |
-| **Spezifikation & Recherche** | `docs/` | Phase 1–2, abgeschlossen. Beschreibt Absicht, Markt, Architektur, Teststrategie. Enthält auch **nicht Gebautes** (Rollenform, Expertenmodus). |
-| **Implementierung** | `app/src/`, `app/tests/` | Phase 3, lauffähig. Der Code ist hier die Wahrheit. |
-
-Wo beide voneinander abweichen, gilt der Code — und die Abweichung steht in
-[`docs/PHASE-3.md`](docs/PHASE-3.md) §3, u. a. eine Tabelle, in der die
-Modul-IDs der Spezifikation anderen Modulen entsprechen als in der
-Implementierung. **IDs wurden absichtlich nicht umbenannt** (Bestanddaten,
-Tests und Hashes hängen daran).
-
----
-
-## 7. Dokumentenkarte
-
-### Einstieg
-- **[AGENTS.md](AGENTS.md)** — Anleitung für KI-Assistenten: Regeln, Fallen,
-  Prüfbefehle, Landkarte. *Wer hier mit einem Agenten arbeitet, liest das zuerst.*
-- **[docs/PHASE-3.md](docs/PHASE-3.md)** — was gebaut ist, was nicht, und warum.
-- **[docs/engineering/README.md](docs/engineering/README.md)** — Übersicht der
-  technischen Dokumente inkl. Abweichungen Code ↔ Spezifikation.
-- **[docs/engineering/branch-protection.md](docs/engineering/branch-protection.md)** —
-  wie `main` geschützt ist (Ruleset, Pflicht-Checks, Squash-Merge, Notfall-Bypass).
-
-### Spezifikation (`docs/`)
-- `product/prd.md` — Anforderungen, Regeln (V-G/V-M), Abnahmekriterien.
-- `product/module-library.md` — die 16 Module fachlich (Spezifikations-IDs!).
-- `product/user-flows.md`, `product/mvp-scope.md`, `product/product-vision.md`.
-- `engineering/` — Architektur, Geometrie-Engine, Konstruktionsregeln,
-  Materialberechnung, Export-System, Datenmodell, Teststrategie.
-- `research/` — Markt, Wettbewerber, Zielgruppen, `decision-brief.md`.
-- `architecture-review.md` — 15 Architekturentscheidungen (K-01…M-15), die die
-  Implementierung binden.
-
----
-
-## 8. Was dieses Projekt nicht ist
-
-- **Kein CAD.** Keine freie Kontur, keine Booleschen Operationen. Ein Etui in
-  Buchform, zwei Lagen Stoff, ein Bund, Zeilen mit Modulen.
-- **Keine Cloud.** Kein Konto, kein Server, kein Tracking. Projekte im Browser.
-- **Kein fertiges Produkt.** Phase 3 ist ein lauffähiger Prototyp mit
-  dokumentierten Lücken (siehe `docs/PHASE-3.md` §4) — nicht marktreif.
-- **Kein deutsch-englisches Projekt.** Die Oberfläche ist deutsch; Code,
-  Kommentare und Bezeichner sind deutsch, weil die Fachbegriffe (Nahtzugabe,
-  Fadenlauf, Einschlag) deutsch sind. Englisch wäre hier eine Übersetzung
-  zusätzlich zur Sache.
-
----
-
-## 9. Stand
-
-26. November 2026 · Praxiswerte v1.2.0 · Schema v2
-
-| Prüfung | Ergebnis |
-| --- | --- |
-| `npx tsc --noEmit` | 0 Fehler (strict, `noUncheckedIndexedAccess`) |
-| `npx eslint src` | 0 Fehler (u. a. `no-explicit-any` verboten) |
-| `npx vitest run` | **228 Tests** in 8 Dateien |
-| `npx playwright test` | **30 Tests** (Abnahmekriterien aus `docs/product/prd.md`) |
-| `npm run build` | OK · Editor 388 kB (gzip 111 kB) · PDF separat 428 kB |
-
-Die Zahlen sind nachprüfbar; sie stehen als Prüfblock auch in `AGENTS.md` und
-sollten dort aktualisiert werden, wenn sie sich ändern.
+Im Repository ist derzeit keine Lizenzdatei vorhanden. Nutzungs- und Weiterverwendungsrechte sind daher nicht durch eine hier ausgewiesene Open-Source-Lizenz geregelt; eine Lizenzentscheidung steht aus.
