@@ -743,6 +743,9 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     materialEstimated: t('mat.tab.estimated'),
     footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash} · ${new Date().toLocaleDateString('de-DE')}`,
     legend: 'Schnittlinie durchgezogen · Nählinie gestrichelt · Bund/Falz strichpunktiert · Modul-Aufnähfelder punktiert · Fadenlauf mit Pfeil.',
+    // #113: Bearbeitungshinweise der Teile erscheinen auch im Druck.
+    note: 'Hinweis',
+    noteText: (key: string) => t(key),
   };
 
   const materialLines = c.materials.map((m) => ({

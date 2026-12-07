@@ -88,7 +88,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           <div>
             <h2 className="doc-title">{t('pattern.title')}</h2>
             <p className="doc-sub">
-              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: totalPages(c) })}
+              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: totalPages(c, 0, t) })}
             </p>
           </div>
           <div className="doc-actions">
