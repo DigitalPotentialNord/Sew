@@ -11,6 +11,9 @@ const strings: PrintStrings = {
   calibrationHint: 'Bitte messen.', seamAllowance: 'Nahtzugabe', piece: 'Teile', count: 'Stück',
   size: 'Maß', sizeOpen: 'Aufgeschlagen', sizeFlap: 'Innenfläche', grain: 'Fadenlauf', glue: 'kleben', warning: 'Offene Punkte', step: 'Schritt',
   materialExact: 'genau', materialEstimated: 'geschätzt', footer: 'Fußzeile', legend: 'Legende',
+  // #113: Produktion liefert immer einen Resolver — die Fixture muss ihm gleichen.
+  note: 'Hinweis',
+  noteText: (key: string) => key,
 };
 
 const schmuck = construct(buildTemplate('schmuck'));

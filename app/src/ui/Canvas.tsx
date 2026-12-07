@@ -173,7 +173,7 @@ export function Canvas(): JSX.Element {
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
   const [libDrag, setLibDrag] = useState<LibDragPreview | null>(null);
   const [resize, setResize] = useState<ActiveResize | null>(null);
-  const [panning, setPanning] = useState<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
+  const [panning, setPanning] = useState<{ startX: number; startY: number; panX: number; panY: number; moved?: boolean } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
 
   const expert = session.mode === 'expert';
@@ -394,14 +394,20 @@ export function Canvas(): JSX.Element {
     addModuleFree(raw, resolved.target);
   };
 
-  // Canvas-Hintergrund: Klick hebt Auswahl auf, Leertaste/mittlere Maustaste pannt
+  // Canvas-Hintergrund: Klick hebt Auswahl auf, Leertaste/mittlere Maustaste pannt.
+  //
+  // Touch (#78): Ein Finger auf der leeren Fläche pannt die Arbeitsfläche; erst
+  // wenn sich der Finger bewegt, wird daraus eine Geste. Ein reiner Tipp hebt
+  // die Auswahl auf. Ohne diesen Pfad war der Canvas auf Touch-Geräten nur
+  // über die Zoom-Knöpfe navigierbar.
   const onBgDown = (e: PointerEvent): void => {
     if (document.activeElement instanceof HTMLElement && isInteractiveTarget(document.activeElement)) {
       document.activeElement.blur();
     }
-    if (e.button === 1 || spaceDown) {
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setPanning({ startX: e.clientX, startY: e.clientY, panX: session.panX, panY: session.panY });
+    if (e.button === 1 || spaceDown || e.pointerType === 'touch') {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      setPanning({ startX: e.clientX, startY: e.clientY, panX: session.panX, panY: session.panY, moved: false });
+      if (e.pointerType === 'touch') return; // Auswahl erst beim Loslassen (Tap) aufheben
       return;
     }
     select([]);
@@ -409,10 +415,18 @@ export function Canvas(): JSX.Element {
 
   const onBgMove = (e: PointerEvent): void => {
     if (!panning) return;
-    setPan(panning.panX + (e.clientX - panning.startX), panning.panY + (e.clientY - panning.startY));
+    const dx = e.clientX - panning.startX;
+    const dy = e.clientY - panning.startY;
+    if (!panning.moved && Math.hypot(dx, dy) < 4) return;
+    if (!panning.moved) panning.moved = true;
+    setPan(panning.panX + dx, panning.panY + dy);
   };
 
-  const onBgUp = (): void => setPanning(null);
+  const onBgUp = (e: PointerEvent): void => {
+    // Ein Tap auf die leere Fläche hebt die Auswahl auf; ein Pan nicht.
+    if (e.pointerType === 'touch' && panning && !panning.moved) select([]);
+    setPanning(null);
+  };
 
   // Modul-Drag (freie 2D-Positionierung + Magnet-Guides + Falz-Schutz + strenges Gate)
   const startModDrag = (e: PointerEvent, id: string, origRect: Rect): void => {
@@ -431,7 +445,19 @@ export function Canvas(): JSX.Element {
       toast(t('place.lockedBlocked'), 'info');
       return;
     }
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    // Der Zeiger wird am SVG-Wrapper gefangen, nicht am Modul: bei einem
+    // echten Touch-Drag verlässt der Finger schnell das kleine Modulrechteck,
+    // und ein Seitenwechsel (links ↔ rechts) liegt fast immer außerhalb davon.
+    // Touch: ein Drag darf kein Sheet öffnen, das die Geste verdeckt (#78).
+    if (e.pointerType === 'touch') useStore.getState().setAutoPropsSuppressed(true);
+    const captureEl = wrapRef.current;
+    if (captureEl) {
+      try {
+        captureEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Einige ältere WebViews kennen die Methode nicht — Geste funktioniert trotzdem.
+      }
+    }
     const w = toWorld(e.clientX, e.clientY);
     setDrag({
       id,
@@ -490,7 +516,12 @@ export function Canvas(): JSX.Element {
     const { id, moved, resolved, anchorTarget } = drag;
     setDrag(null);
     setGuides([]);
-    if (!moved) return;
+    if (!moved) {
+      // Touch-Tap auf ein Modul: Auswahl entsteht hier (nicht beim Start),
+      // damit ein Drag kein Sheet aufreißt. Ein Tap öffnet das Sheet bewusst.
+      useStore.getState().setAutoPropsSuppressed(false);
+      return;
+    }
     if (anchorTarget) {
       snapToAnchor(id, anchorTarget.anchor.id);
       return;
@@ -734,6 +765,17 @@ export function Canvas(): JSX.Element {
       className={`canvas-wrap canvas-scroll${panning || spaceDown ? ' panning' : ''}`}
       ref={wrapRef}
       onWheel={onWheel}
+      /* Modul-Drag fängt den Zeiger am Wrapper (Seitenwechsel), also müssen
+         Pointer-Events hier ankommen — auf Tablets liegt der Canvas unter dem
+         Finger, nicht unter der Maus. Ohne diese Weiterleitung endet ein
+         echter Touch-Drag nach dem ersten `pointermove`. */
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const cur = c.modules.find((m) => m.instanceId === drag.id);
+        if (cur) moveModDrag(e, cur.rect);
+      }}
+      onPointerUp={endModDrag}
+      onPointerCancel={cancelModDrag}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -781,7 +823,11 @@ export function Canvas(): JSX.Element {
         onPointerUp={onBgUp}
         onPointerCancel={() => setPanning(null)}
         onContextMenu={(e) => openCtxMenu(e, null)}
-        role="img"
+        /* Kein `role="img"`: Das SVG enthält fokussierbare, bedienbare Module
+           (`g[role="button"]`). Ein Bild mit interaktiven Nachkommen ist eine
+           ungültige ARIA-Struktur (#84) — und für Screenreader falsch, weil
+           sie die Module sonst nicht als Bedienelemente ankündigen. */
+        role="group"
         aria-label={`${t('design.openBook')}: ${project.name}, ${flapW} × ${flapH} mm`}
       >
         <defs>
@@ -1677,6 +1723,7 @@ export function Canvas(): JSX.Element {
           active={session.folded}
           onClick={toggleFolded}
           title={t('canvas.viewFoldedHint')}
+          ariaLabel={`${session.folded ? t('canvas.viewOpen') : t('canvas.viewFolded')} – ${t('canvas.viewFoldedHint')}`}
         >
           {session.folded ? t('canvas.viewOpen') : t('canvas.viewFolded')}
         </Button>
@@ -1698,6 +1745,7 @@ export function Canvas(): JSX.Element {
               active={session.snapToolActive}
               onClick={() => toggleSnapTool()}
               title={t('anchor.snapTool')}
+              ariaLabel={`Snap-on – ${t('anchor.snapTool')}`}
             >
               Snap-on
             </Button>
@@ -1707,6 +1755,7 @@ export function Canvas(): JSX.Element {
               active={session.strictPlacement}
               onClick={toggleStrictPlacement}
               title={t(session.strictPlacement ? 'place.strictOn' : 'place.strictOff')}
+              ariaLabel={`${t('place.strictLabel')} – ${t(session.strictPlacement ? 'place.strictOn' : 'place.strictOff')}`}
             >
               {t('place.strictLabel')}
             </Button>
@@ -1717,6 +1766,7 @@ export function Canvas(): JSX.Element {
           icon="sparkle"
           onClick={autoOptimize}
           title={t('place.autoOptimizeHint')}
+          ariaLabel={`${t('place.autoOptimize')} – ${t('place.autoOptimizeHint')}`}
           disabled={project.modules.length === 0}
         >
           {t('place.autoOptimize')}

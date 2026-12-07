@@ -6,6 +6,10 @@ dist/
 dist-ssr/
 *.tsbuildinfo
 
+# Lokale Analyse-Skripte (nicht Teil des Produkts)
+app/.sweeps/
+app/playwright.local.config.ts
+
 # Test- und Coverage-Artefakte
 test-results/
 playwright-report/

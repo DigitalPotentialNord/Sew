@@ -476,7 +476,7 @@ export function tilePiece(piece: ComputedPiece): Tile[] {
  * Seitenzahl des Druckbogens: Deckblatt, Material, Zuschnitt, Klebematrix,
  * alle Kacheln und die Anleitung (die Anleitung ist eine eigene Seite, s. buildPrintHtml).
  */
-export function totalPages(c: Construction, warningCount = 0): number {
+export function totalPages(c: Construction, warningCount = 0, noteResolver?: (k: string) => string): number {
   // Exakt dieselbe Paginierung wie `buildPrintHtml` (#99): Deckblatt
   // (Modul-Tabelle), Material, Zuschnitt, Klebematrix, Kacheln, Anleitung.
   const cut = c.pieces.filter((p) => p.kind === 'cut');
@@ -488,8 +488,39 @@ export function totalPages(c: Construction, warningCount = 0): number {
     pages(cut.length, PRINT_PAGE_CAPS.cutRows) +
     pages(cut.length, PRINT_PAGE_CAPS.mapRows) +
     cut.reduce((acc, p) => acc + tilePiece(p).length, 0) +
+    // #113: Hinweise an Nicht-Zuschnitt-Teilen (Garn, Kanalteilung) eigene Seite.
+    notePageCount(c, noteResolver) +
     pages(instructionCount(c), PRINT_PAGE_CAPS.instructions)
   );
+}
+
+/**
+ * #113: Hinweise, die nicht schon am Zuschnitt stehen, bekommen eine eigene
+ * Seite. Beide Stellen (`totalPages` und `buildPrintHtml`) nutzen dieselbe
+ * Berechnung — sonst widersprechen sich deklarierte und echte Seitenzahl (#99).
+ */
+function extraNoteKeys(c: Construction, cut: readonly ComputedPiece[]): readonly string[] {
+  const cutNoteKeys = new Set(cut.filter((p) => p.noteKey).map((p) => p.noteKey!));
+  return [...new Set(c.pieces.filter((p) => p.noteKey && !cutNoteKeys.has(p.noteKey!)).map((p) => p.noteKey!))];
+}
+
+/**
+ * #113: Hinweistexte, die tatsächlich gedruckt werden. Ein Resolver, der den
+ * Schlüssel unverändert zurückgibt, liefert keinen Text — solche Einträge
+ * dürfen weder eine Seite erzeugen noch in die Seitenzahl einfließen, sonst
+ * widersprechen sich `totalPages` und das gerenderte Dokument (#99).
+ */
+function printableNoteTexts(c: Construction, cut: readonly ComputedPiece[], resolve?: (k: string) => string): readonly string[] {
+  if (!resolve) return [];
+  return extraNoteKeys(c, cut)
+    .map((k) => resolve(k))
+    .filter((txt) => !/^note\./.test(txt));
+}
+
+function notePageCount(c: Construction, resolve?: (k: string) => string): number {
+  const cut = c.pieces.filter((p) => p.kind === 'cut');
+  const n = printableNoteTexts(c, cut, resolve).length;
+  return n > 0 ? Math.max(1, Math.ceil(n / PRINT_PAGE_CAPS.warnings)) : 0;
 }
 
 /** Arbeitskapazitäten der Druckseiten (#99) — eine `.page` = genau eine Blattseite. */
@@ -538,6 +569,13 @@ export interface PrintStrings {
   readonly materialEstimated: string;
   readonly footer: string;
   readonly legend: string;
+  /** Spaltenkopf der Bearbeitungshinweise (#113); ohne Label entfällt die Spalte. */
+  readonly note?: string;
+  /**
+   * #113: löst den `noteKey` eines Teils in Text auf. Ohne Resolver bleiben die
+   * Hinweise im Druck unsichtbar, obwohl das Modell sie trägt.
+   */
+  readonly noteText?: (noteKey: string) => string;
 }
 
 interface PrintLine {
@@ -638,9 +676,19 @@ export function buildPrintHtml(
             </div>
           </div>`
         : '';
-    const cutRowHtml = (p: ComputedPiece) =>
-      `<tr><td>${escapeHtml(p.id)}</td><td class="num">${p.count}×</td><td class="num">${p.w} × ${p.h} mm</td><td>${p.grain === 'lengthwise' ? 'längs' : p.grain === 'crosswise' ? 'quer' : '—'}</td></tr>`;
-    const cutHead = `<thead><tr><th>${escapeHtml(s.piece)}</th><th>${escapeHtml(s.count)}</th><th>${escapeHtml(s.size)}</th><th>${escapeHtml(s.grain)}</th></tr></thead>`;
+    // #113: Der Bearbeitungshinweis ist Teil der Zuschnittinformation — er wird
+    // in derselben Zeile ausgegeben, damit er beim Zuschneiden ankommt und nicht
+    // nur in der Bildschirmansicht existiert.
+    const noteOf = (p: ComputedPiece): string => {
+      if (!p.noteKey || !s.noteText) return '';
+      const txt = s.noteText(p.noteKey);
+      return txt === p.noteKey ? '' : txt;
+    };
+    const cutRowHtml = (p: ComputedPiece) => {
+      const note = noteOf(p);
+      return `<tr><td>${escapeHtml(p.id)}</td><td class="num">${p.count}×</td><td class="num">${p.w} × ${p.h} mm</td><td>${p.grain === 'lengthwise' ? 'längs' : p.grain === 'crosswise' ? 'quer' : '—'}</td>${note ? `<td class="note">${escapeHtml(note)}</td>` : '<td></td>'}</tr>`;
+    };
+    const cutHead = `<thead><tr><th>${escapeHtml(s.piece)}</th><th>${escapeHtml(s.count)}</th><th>${escapeHtml(s.size)}</th><th>${escapeHtml(s.grain)}</th>${s.note ? `<th>${escapeHtml(s.note)}</th>` : ''}</tr></thead>`;
     chunk(cut, PRINT_PAGE_CAPS.cutRows).forEach((part, ci) => {
       pages.push(`<section class="page">
       <h2>${escapeHtml(s.cutLabel)}</h2>
@@ -724,6 +772,21 @@ export function buildPrintHtml(
         </section>`);
       }
     }
+  }
+
+  // Bearbeitungshinweise (#113): Hinweise an Teilen, die NICHT im Zuschnitt
+  // stehen (Garnlängen, Kanalteilung usw.), hätten sonst keinen sichtbaren
+  // Konsumenten im Druck. Sie erhalten eine eigene, paginierte Seite.
+  if (!options.instructionsOnly && s.noteText && s.note) {
+    const lines = printableNoteTexts(c, cut, s.noteText);
+    chunk(lines, PRINT_PAGE_CAPS.warnings).forEach((part, ni) => {
+      if (part.length === 0) return;
+      pages.push(`<section class="page note-page">
+    <h2>${escapeHtml(s.note ?? '')}${ni > 0 ? ` · ${ni + 1}` : ''}</h2>
+    <ul class="warning-list">${part.map((txt) => `<li>${escapeHtml(txt)}</li>`).join('')}</ul>
+    <div class="footer">${escapeHtml(s.footer)}</div>
+  </section>`);
+    });
   }
 
   // Anleitung — paginiert (#99): große Projekte erzeugen so viele

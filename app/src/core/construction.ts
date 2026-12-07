@@ -305,8 +305,8 @@ function checkContext(p: Project, d: DesignView, drawWide: boolean, freeAlongRow
   // Zeile ist Sache von V-G-01, nicht die eines einzelnen Moduls.
   const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
   return drawWide
-    ? { ...base, channelFreeMm: mm(rowRoom), rowHeightMm: mm(availW) }
-    : { ...base, channelFreeMm: mm(freeAlongRow), rowHeightMm: mm(rowRoom) };
+    ? { ...base, channelFreeMm: mm(rowRoom), rowHeightMm: mm(availW), rotated: true }
+    : { ...base, channelFreeMm: mm(freeAlongRow), rowHeightMm: mm(rowRoom), rotated: false };
 }
 
 /** Bei 90°/270°-Drehung werden Höhen- und Breiten-Fixes vertauscht:
@@ -342,7 +342,57 @@ function rectOverlap(a: Rect, b: Rect): { readonly ow: number; readonly oh: numb
   return ow > 0 && oh > 0 ? { ow, oh } : { ow: 0, oh: 0 };
 }
 
+/**
+ * #107/M-45: Memo für `findNonOverlappingSpot` innerhalb EINER Konstruktion.
+ *
+ * Die V-G-23-Schleife sucht pro verletztem Modulpaar einen Ausweichplatz für
+ * dasselbe Modul. Bei 24 freien Modulen sind das 68 Aufrufe für nur 23
+ * verschiedene Module — derselbe Suchlauf (bis zu ~1.100 Kandidaten ×
+ * Nachbarn) lief also bis zu 4× identisch. Der Parameterraum eines Aufrufs
+ * ist (Modul, dasselbe unveränderte `placedInterior`, `flapW`, `flapH`,
+ * `rightOrigin`, `nz`, zwei Flags); das Ergebnis ist eine reine Funktion
+ * dieser Werte. Ein Cache mit diesem Schlüssel liefert bit-identische
+ * Resultate und spart den Löwenanteil der Drag-Zeit.
+ */
+function spotKey(
+  target: PlacedModule,
+  flapW: number,
+  flapH: number,
+  rightOrigin: number,
+  nz: number,
+  preferSeamClear: boolean,
+  requireSeamInBounds: boolean,
+): string {
+  return `${target.instanceId}|${flapW}|${flapH}|${rightOrigin}|${nz}|${preferSeamClear ? 1 : 0}|${requireSeamInBounds ? 1 : 0}`;
+}
+
+interface SpotSearch {
+  readonly cache: Map<string, { readonly side: Side; readonly xMm: number; readonly yMm: number } | null>;
+}
+
 function findNonOverlappingSpot(
+  target: PlacedModule,
+  all: readonly PlacedModule[],
+  flapW: number,
+  flapH: number,
+  rightOrigin: number,
+  nz: number,
+  preferSeamClear: boolean,
+  requireSeamInBounds: boolean,
+  search?: SpotSearch,
+): { readonly side: Side; readonly xMm: number; readonly yMm: number } | null {
+  if (search) {
+    const key = spotKey(target, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    const hit = search.cache.get(key);
+    if (hit !== undefined || search.cache.has(key)) return hit ?? null;
+    const value = findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    search.cache.set(key, value);
+    return value;
+  }
+  return findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+}
+
+function findNonOverlappingSpotImpl(
   target: PlacedModule,
   all: readonly PlacedModule[],
   flapW: number,
@@ -409,34 +459,73 @@ function findNonOverlappingSpot(
     let bestClean: { x: number; y: number; dist: number } | null = null;
     let bestAny: { x: number; y: number; dist: number } | null = null;
 
-    for (const c of candidates) {
+    // #107/M-45: Die Auswahl ist distanzbasiert (`<`-Vergleich). Ein Kandidat
+    // kann also nur gewinnen, wenn seine Distanz kleiner ist als die beste
+    // bisher gefundene. Sortiert man die Kandidaten aufsteigend nach Distanz
+    // (bei Gleichstand in Einfügereihenfolge — dann gewinnt wie bisher der
+    // zuerst gepushte Punkt, weil `<` einen späteren Gleichstand verwirft),
+    // ist der ERSTE gefundene netzfreie Kandidat zwingend `bestAny`, und der
+    // erste zusätzlich nahtfreie zwingend `bestClean`. Danach darf die Suche
+    // abbrechen. Kein anderer Kandidat kann die Auswahl noch ändern.
+    //
+    // Vorher lief die Prüfung über alle ~1.100 Rasterpunkte, obwohl der
+    // nächste freie Platz meist in den ersten Dutzend liegt.
+    const distOf = (x: number, y: number): number =>
+      side === target.side ? Math.hypot(x - curLocalX, y - curLocalY) : 10000 + y * 10 + x;
+    const ordered = candidates
+      .map((c, i) => ({ x: c.x, y: c.y, dist: distOf(c.x, c.y), i }))
+      .sort((a, b) => a.dist - b.dist || a.i - b.i);
+
+    for (const c of ordered) {
+      if (preferSeamClear) {
+        // Ohne nahtfreien Treffer bleibt `bestClean` null; die Suche muss
+        // dann alle Kandidaten sehen.
+        if (bestClean) break;
+      } else if (bestAny) {
+        break;
+      }
+
       const worldX = origin + c.x;
-      const candRect = rect(worldX, c.y, target.rect.w, target.rect.h);
+      const x2 = worldX + target.rect.w;
+      const y2 = c.y + target.rect.h;
       let netHit = false;
       for (const o of others) {
-        const ov = rectOverlap(candRect, o.rect);
-        if (ov.ow > 0.5 && ov.oh > 0.5) {
+        // Allokationsfreier, semantisch identischer Test zu
+        // `rectOverlap(...).ow > 0.5 && ...oh > 0.5`.
+        const ox = o.rect.x;
+        if (ox >= x2 || ox + o.rect.w <= worldX) continue;
+        const oy = o.rect.y;
+        if (oy >= y2 || oy + o.rect.h <= c.y) continue;
+        if (Math.min(x2, ox + o.rect.w) - Math.max(worldX, ox) > 0.5 && Math.min(y2, oy + o.rect.h) - Math.max(c.y, oy) > 0.5) {
           netHit = true;
           break;
         }
       }
       if (netHit) continue;
 
-      const dist = side === target.side ? Math.hypot(c.x - curLocalX, c.y - curLocalY) : 10000 + c.y * 10 + c.x;
-      if (!bestAny || dist < bestAny.dist) bestAny = { x: c.x, y: c.y, dist };
+      if (!bestAny) bestAny = { x: c.x, y: c.y, dist: c.dist };
 
       if (preferSeamClear) {
-        const candSeam = rect(worldX - ea.left, c.y - ea.top, target.rect.w + ea.left + ea.right, target.rect.h + ea.top + ea.bottom);
+        const sx = worldX - ea.left;
+        const sy = c.y - ea.top;
+        const sx2 = sx + target.rect.w + ea.left + ea.right;
+        const sy2 = sy + target.rect.h + ea.top + ea.bottom;
         let heavySeam = false;
         for (const o of others) {
-          const sov = rectOverlap(candSeam, o.seamRect);
-          if (Math.min(sov.ow, sov.oh) > nz + 0.5) {
+          const ox = o.seamRect.x;
+          if (ox >= sx2 || ox + o.seamRect.w <= sx) continue;
+          const oy = o.seamRect.y;
+          if (oy >= sy2 || oy + o.seamRect.h <= sy) continue;
+          if (
+            Math.min(Math.min(sx2, ox + o.seamRect.w) - Math.max(sx, ox), Math.min(sy2, oy + o.seamRect.h) - Math.max(sy, oy)) >
+            nz + 0.5
+          ) {
             heavySeam = true;
             break;
           }
         }
-        if (!heavySeam && (!bestClean || dist < bestClean.dist)) {
-          bestClean = { x: c.x, y: c.y, dist };
+        if (!heavySeam && !bestClean) {
+          bestClean = { x: c.x, y: c.y, dist: c.dist };
         }
       }
     }
@@ -947,6 +1036,7 @@ function layout(
 
   // 3b. Freie 2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24) für Innen-Module
   const placedInterior = placedModules.filter((m) => !m.exterior);
+  const spotSearch: SpotSearch = { cache: new Map() };
   const outOfBoundsIds = new Set<string>();
 
   for (const pm of placedInterior) {
@@ -971,7 +1061,7 @@ function layout(
     } else if (pm.rect.h > availH) {
       fix = { kind: 'growHeight', toMm: Math.round(pm.rect.h + 2 * PRACTICE.edgeMarginMm) };
     } else {
-      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false);
+      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false, spotSearch);
       const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w));
       const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h));
       fix = spot
@@ -1002,7 +1092,7 @@ function layout(
       const netOv = rectOverlap(a.rect, b.rect);
       if (netOv.ow > 0.5 && netOv.oh > 0.5) {
         const mover = b.locked && !a.locked ? a : b;
-        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
+        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
         const fix: Finding['fix'] = spot
           ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
           : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(netOv.ow) + 12) };
@@ -1027,7 +1117,7 @@ function layout(
         const minOverlap = Math.min(seamOv.ow, seamOv.oh);
         if (minOverlap > nz + 0.5) {
           const mover = b.locked && !a.locked ? a : b;
-          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false);
+          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
           const fix: Finding['fix'] = spot
             ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
             : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(minOverlap)) };
@@ -1060,7 +1150,7 @@ function layout(
     const maxClip = Math.max(clipLeft, clipRight, clipTop, clipBottom);
     if (maxClip <= 0.5) continue;
 
-    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true);
+    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true, spotSearch);
     let fix: Finding['fix'];
     if (spot) {
       fix = { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm };
@@ -1138,9 +1228,21 @@ function layout(
       });
     }
 
-    // V-G-25: Gegenüberliegende harte Beschläge im Innenraum treffen beim Zuklappen aufeinander
-    const hasProtectiveLayer = p.modules.some((m) => m.typeId === 'M21' || m.typeId === 'M13');
-    if (!hasProtectiveLayer) {
+    // V-G-25: Gegenüberliegende harte Beschläge im Innenraum treffen beim Zuklappen aufeinander.
+    // #93: Die Schutzlage (M21/M13) wirkt nur dort, wo sie tatsächlich liegt. Vorher
+    // unterdrückte EIN M21 irgendwo im Projekt die Prüfung für ALLE Paare — ein
+    // räumlich unbeteiligtes Trennblatt verdeckte echte Kollisionen.
+    const protectiveRects = placedInterior
+      .filter((m) => m.typeId === 'M21' || m.typeId === 'M13')
+      .map((m) => (m.side === 'right' ? m.rect : rect(rightOrigin + (flapW - (m.rect.x + m.rect.w)), m.rect.y, m.rect.w, m.rect.h)));
+    const coveredByProtectiveLayer = (r: Rect): boolean =>
+      protectiveRects.some((pr) => {
+        const ov = rectOverlap(pr, r);
+        // Die Schutzlage muss das Kollisionsfeld nennenswert überdecken (nicht nur
+        // tangential berühren), sonst schützt sie nichts.
+        return ov.ow > 6 && ov.oh > 6;
+      });
+    {
       const leftHard = placedInterior.filter((m) => m.side === 'left' && m.parametric.compatibility.hasHardHardware);
       const rightHard = placedInterior.filter((m) => m.side === 'right' && m.parametric.compatibility.hasHardHardware);
       let worst: { a: PlacedModule; b: PlacedModule; mm: number } | null = null;
@@ -1149,6 +1251,9 @@ function layout(
         for (const b of rightHard) {
           const ov = rectOverlap(foldedA, b.rect);
           if (ov.ow > 6 && ov.oh > 6) {
+            // Kollisionsfeld: Schnittmenge der beiden Beschlagflächen beim Zuklappen.
+            const collision = rect(Math.max(foldedA.x, b.rect.x), Math.max(foldedA.y, b.rect.y), ov.ow, ov.oh);
+            if (coveredByProtectiveLayer(collision)) continue;
             const minOv = Math.round(Math.min(ov.ow, ov.oh));
             if (!worst || minOv > worst.mm) worst = { a, b, mm: minOv };
           }
@@ -1262,6 +1367,24 @@ function layout(
         severity: 'info',
         subject: { kind: 'panel' },
         values: { zeile: r.name, pct: r.fillPct, belegt: Math.round(r.usedMm), verfuegbar: Math.round(availW) },
+        dismissible: true,
+      });
+    }
+  }
+
+  // #108: Radius größer als das halbe Teil ist geometrisch keine Rundung mehr.
+  // Das Modell klemmt ihn (buildPieces), hier wird der beschnittene Wunsch
+  // sichtbar gemacht, statt ihn still zu verwerfen.
+  if (normBase.cornerRadiusMm > 0) {
+    const shortest = Math.min(d.bookW, d.bookH);
+    const maxUseful = Math.round((shortest - 2 * effectiveSeamAllowance(p)) / 2);
+    if (maxUseful > 0 && normBase.cornerRadiusMm > maxUseful && normBase.cornerRadiusMm <= LIMITS.cornerRadiusMm.max) {
+      findings.push({
+        ruleId: 'V-G-05b',
+        severity: 'warn',
+        subject: { kind: 'panel' },
+        values: { radius: normBase.cornerRadiusMm, max: maxUseful },
+        fix: { kind: 'setCornerRadius', toMm: maxUseful },
         dismissible: true,
       });
     }
@@ -1434,25 +1557,42 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
   const mk = (spec: PieceSpec, sourceModuleId?: string): ComputedPiece => {
     const cutRect = rect(0, 0, spec.w, spec.h);
     const hasSA = spec.kind === 'cut' && (spec.netW < spec.w || spec.netH < spec.h);
-    const nx =
+    let nx =
       spec.netX !== undefined
         ? spec.netX
         : hasSA
           ? Math.max(0, Math.round((spec.w - spec.netW) / 2))
           : 0;
-    const ny =
+    let ny =
       spec.netY !== undefined
         ? spec.netY
         : hasSA
           ? Math.max(0, Math.round((spec.h - spec.netH) / 2))
           : 0;
+    // #88: Eine deklarierte Faltkante ist eine fertige Bruchkante — zwischen
+    // Falte und Nähfeld darf KEINE Nahtzugabe liegen. Vorher trugen alle 10
+    // gefalteten Teile an der Falte die volle NZ (10 mm), während die Anleitung
+    // „an der Kante bügeln“ verlangte und der Umschlag auf der Gegenseite saß.
+    // Der verlorene Zuschlag wandert auf die gegenüberliegende Nahtkante.
+    if (spec.kind === 'cut' && spec.foldEdge && spec.foldEdge !== 'none') {
+      if (spec.foldEdge === 'bottom') ny = Math.max(0, spec.h - spec.netH);
+      else if (spec.foldEdge === 'top') ny = 0;
+      else if (spec.foldEdge === 'left') nx = 0;
+      else if (spec.foldEdge === 'right') nx = Math.max(0, spec.w - spec.netW);
+    }
     const netRect = spec.kind === 'cut' ? rect(nx, ny, Math.max(0, spec.netW), Math.max(0, spec.netH)) : rect(0, 0, spec.w, spec.h);
-    const radius =
+    // #108: Eckenradius wird hier — an der einzigen Stelle, an der ein Teil
+    // final wird — auf die geometrisch mögliche Rundung geklemmt. Vorher blieb
+    // ein zu großer Radius im Modell und wurde erst beim Rendern beschnitten,
+    // sodass Modell, Nesting, SVG und PDF unterschiedliche Konturen sahen.
+    const radiusWanted =
       spec.radiusMm !== undefined
         ? spec.radiusMm
         : spec.role === 'panel' || (spec.role === 'lining' && !sourceModuleId)
           ? normBase.cornerRadiusMm
           : 0;
+    const maxRadius = Math.min(spec.w, spec.h) / 2;
+    const radius = Math.max(0, Math.min(radiusWanted, maxRadius));
     return {
       ...spec,
       // Einzige Diskretisierungsstelle (#56): Konturpunkte der Module/Formen

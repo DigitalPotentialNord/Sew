@@ -308,6 +308,11 @@ const M02: ModuleDef = {
     const w = num(p, 'breite', 120);
     const h = num(p, 'hoehe', 80);
     const sections = Math.max(2, Math.round(num(p, 'sections', 3)));
+    // #92: Der Steg ist die Breite der Riegel, die die Fachtrennung bilden. Er
+    // muss im Zuschnitt ankommen, sonst verspricht das Feld eine Wirkung, die
+    // das Schnittteil nicht hat. Die Trennstreifen werden deshalb je Steg um
+    // 2·steg tiefer (die Stegbreite liegt quer zur Höhe des Streifens).
+    const steg = Math.max(0, Math.round(num(p, 'steg', 0)));
     return [
       {
         ...base(nz, 'fach-geteilt', 'piece.fach-geteilt', w + 2 * nz, h + 10 + 2 * nz, 'fabric', {
@@ -319,7 +324,7 @@ const M02: ModuleDef = {
         foldEdge: 'bottom',
       },
       {
-        ...base(nz, 'fach-teilung', 'piece.fach-teilung', w + 2 * nz, 20 + 2 * nz, 'fabric'),
+        ...base(nz, 'fach-teilung', 'piece.fach-teilung', w + 2 * nz, 20 + 2 * steg + 2 * nz, 'fabric'),
         count: sections - 1,
         grain: 'crosswise',
         noteKey: 'note.teilungsstreifen',
@@ -328,8 +333,9 @@ const M02: ModuleDef = {
   },
   operations: (p, _ctx, id) => {
     const sections = Math.max(1, num(p, 'sections', 3));
+    const steg = Math.max(0, Math.round(num(p, 'steg', 0)));
     return [
-      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: 'op.stitch-teilung', values: { sections } },
+      { kind: 'stitch', moduleId: id, dependsOn: [], titleKey: steg > 0 ? 'op.stitch-teilung-steg' : 'op.stitch-teilung', values: { sections, steg } },
       // Der 10-mm-Umschlag unten (fach-geteilt: h + 10 + 2·nz) — nicht die Fachhöhe.
       { kind: 'press', moduleId: id, dependsOn: [], titleKey: 'op.press-bottom', values: { umschlag: 10 } },
       { kind: 'baste', moduleId: id, dependsOn: [], titleKey: 'op.baste-pocket', values: { hoehe: Math.round(num(p, 'hoehe', 80)) } },
@@ -2897,7 +2903,11 @@ const M21: ModuleDef = {
         dismissible: false,
       });
     }
-    const maxW = Math.floor(ctx.panelWidthMm - 2 * spiel);
+    // #90: Bei 90°/270° prüfen die Grenzen die im Layout wirksame Ausdehnung.
+    // `checkContext` hat die Achsen bereits getauscht: der Parameter `breite`
+    // liegt dann entlang der Panelhöhe, `hoehe` entlang der Panelbreite.
+    const rot = ctx.rotated === true;
+    const maxW = Math.floor((rot ? ctx.panelHeightMm : ctx.panelWidthMm) - 2 * spiel);
     if (w > maxW) {
       out.push({
         ruleId: 'V-M21-03',
@@ -2906,11 +2916,13 @@ const M21: ModuleDef = {
         values: { breite: Math.round(w), max: Math.max(0, maxW), spiel: Math.round(spiel) },
         fix: maxW >= 80
           ? { kind: 'setParam', moduleId: id, key: 'breite', value: maxW }
-          : { kind: 'widenBase', toMm: Math.ceil(w + 2 * spiel) },
+          : rot
+            ? { kind: 'growHeight', toMm: Math.ceil(w + 2 * spiel) }
+            : { kind: 'widenBase', toMm: Math.ceil(w + 2 * spiel) },
         dismissible: false,
       });
     }
-    const maxH = Math.floor(ctx.panelHeightMm - 2 * spiel);
+    const maxH = Math.floor((rot ? ctx.panelWidthMm : ctx.panelHeightMm) - 2 * spiel);
     if (h > maxH) {
       out.push({
         ruleId: 'V-M21-04',

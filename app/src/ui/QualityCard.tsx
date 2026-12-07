@@ -116,6 +116,7 @@ export function QualityInspector({
             icon="sparkle"
             onClick={onOptimize}
             title={t('place.autoOptimizeHint')}
+            ariaLabel={`${t('place.autoOptimize')} – ${t('place.autoOptimizeHint')}`}
           >
             {t('place.autoOptimize')}
           </Button>

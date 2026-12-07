@@ -53,7 +53,9 @@ describe('Issue #40: Canvas-Werkzeuge', () => {
 describe('Issue #41: Eigenschaften-Sheet', () => {
   it('zeigt das Sheet nur mobil und löscht beim Schließen nicht die Auswahl', () => {
     expect(APP).toContain('isMobile && propsOpen');
-    expect(APP).toContain("<Sheet title={t('mobile.panel')} onClose={() => setPropsOpen(false)}>");
+    // #78: Das Schließen setzt zusätzlich die Drag-Unterdrückung zurück, damit
+    // ein späterer Touch-Drag das Sheet nicht sofort wieder öffnet.
+    expect(APP).toContain('<Sheet title={t(\'mobile.panel\')} onClose={() => { setPropsOpen(false); setAutoPropsSuppressed(false); }}>');
     expect(APP).not.toContain('setPropsOpen(false); select([])');
   });
 });

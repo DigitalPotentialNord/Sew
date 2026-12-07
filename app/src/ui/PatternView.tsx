@@ -88,7 +88,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           <div>
             <h2 className="doc-title">{t('pattern.title')}</h2>
             <p className="doc-sub">
-              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: totalPages(c) })}
+              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: totalPages(c, 0, t) })}
             </p>
           </div>
           <div className="doc-actions">
@@ -372,7 +372,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                       <span className="ind-badge">{srcSpec.isoStitch}</span>
                       <span className="ind-badge">{srcSpec.isoSeam}</span>
                     </div>
-                    <div className="kv ind-kv">
+                    <dl className="kv ind-kv">
                       <dt>{t('ind.allowances')}</dt>
                       <dd>{`${nzTop} / ${nzRight} / ${nzBottom} / ${nzLeft} mm`}</dd>
                       <dt>{t('ind.stitchLen')}</dt>
@@ -383,7 +383,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                       <dd>{t(srcSpec.edgeFinishKey)}</dd>
                       <dt>{t('ind.qc')}</dt>
                       <dd>{t(srcSpec.qcKey)}</dd>
-                    </div>
+                    </dl>
                   </div>
                 ) : null}
 

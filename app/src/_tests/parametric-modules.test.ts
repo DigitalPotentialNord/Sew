@@ -16,6 +16,7 @@ import {
   ringBandMetrics,
 } from '../core/parametric';
 import { mm } from '../core/geometry';
+import { PRACTICE } from '../core/practice';
 import {
   blankProject,
   buildTemplate,
@@ -414,7 +415,10 @@ describe('Neue Module M17–M21 & globale Regeln V-G-25 / V-G-26', () => {
     expect(f25?.severity).toBe('warn');
     expect(f25?.fix).toEqual({ kind: 'addModule', typeId: 'M21' });
 
-    // Mit M21-Trennblatt verschwindet V-G-25
+    // #93: Die Schutzlage wirkt nur dort, wo sie liegt. Ein Trennblatt auf der
+    // linken Fläche deckt die Kollisionszone der rechten Fläche nicht ab — die
+    // Warnung muss bleiben. (Der alte Test erwartete hier fälschlich Ruhe und
+    // zementierte damit die globale Unterdrückung.)
     const divider = instWith(
       'M21',
       'r2',
@@ -435,9 +439,27 @@ describe('Neue Module M17–M21 & globale Regeln V-G-25 / V-G-26', () => {
         { id: 'r2', side: 'left', order: 1 },
       ],
     });
-    const cSafe = construct(pWithDivider);
+    const cOffside = construct(pWithDivider);
+    expect(cOffside.findings.some((f) => f.ruleId === 'V-G-25'), 'Trennblatt liegt nicht über der Kollision').toBe(true);
+
+    // Erst eine Schutzlage GENAU über der Kollisionszone hebt die Warnung auf.
+    const covering = instWith(
+      'M21',
+      'r1',
+      { breite: 120, hoehe: 60, befestigung: 'druckknopf', kernStaerke: 'mittel', passformSpielMm: 10 },
+      { side: 'right' },
+    );
+    const pCovered = makeProj([leftRing, rightEar, { ...covering, xMm: 20, yMm: 8 }], {
+      widthMm: 200,
+      heightMm: 260,
+      rows: [
+        { id: 'r1', side: 'left', order: 0 },
+        { id: 'r2', side: 'left', order: 1 },
+      ],
+    });
+    const cSafe = construct(pCovered);
     expect(cSafe.findings.some((f) => f.ruleId === 'V-G-25')).toBe(false);
-    expect(checkConstructionInvariants(pWithDivider, cSafe)).toEqual([]);
+    expect(checkConstructionInvariants(pCovered, cSafe)).toEqual([]);
   });
 
   it('V-G-26: erkennt blockierten oberen Eingriff bei frei platzierten Modulen und bietet moveModuleFree-Fix', () => {
@@ -555,6 +577,39 @@ describe('Real-World Referenz-Szenarien (Stricknadel-Buch, Schmuck-Rolle, Kabel-
       const res = evaluateModuleParametrics(id, def.defaults, ctx);
       expect(Number.isFinite(res.outerWidthMm)).toBe(true);
       expect(Number.isFinite(res.outerHeightMm)).toBe(true);
+    }
+  });
+});
+
+// ─── #111: V-G-26-Freiraum folgt der Griffgeometrie, nicht einer Typkonstante ─
+describe('#111 Griff-Freiraum ist parameterabhängig', () => {
+  const ctx = {
+    channelFreeMm: mm(220),
+    panelWidthMm: mm(240),
+    panelHeightMm: mm(200),
+    rowHeightMm: mm(180),
+    seamAllowanceMm: mm(10),
+    fabricWidthMm: mm(900),
+    spineWidthMm: mm(30),
+  };
+
+  it('breiteres Band erzeugt mehr Freiraum (Aufhänger)', () => {
+    const narrow = evaluateModuleParametrics('M20', { griffArt: 'aufhaenger', bandbreite: 12, bogenLaenge: 175 }, ctx);
+    const wide = evaluateModuleParametrics('M20', { griffArt: 'aufhaenger', bandbreite: 30, bogenLaenge: 175 }, ctx);
+    expect(narrow.compatibility.accessClearanceTopMm).toBeGreaterThan(0);
+    expect(wide.compatibility.accessClearanceTopMm).toBeGreaterThan(narrow.compatibility.accessClearanceTopMm);
+  });
+
+  it('Tragegriff braucht mehr Freiraum als ein Aufhänger gleicher Bandbreite', () => {
+    const handle = evaluateModuleParametrics('M20', { griffArt: 'tragegriff', bandbreite: 22, bogenLaenge: 175 }, ctx);
+    const loop = evaluateModuleParametrics('M20', { griffArt: 'aufhaenger', bandbreite: 22, bogenLaenge: 175 }, ctx);
+    expect(handle.compatibility.accessClearanceTopMm).toBeGreaterThan(loop.compatibility.accessClearanceTopMm);
+  });
+
+  it('der bisher übersprungene Nullfall existiert nicht mehr', () => {
+    for (const art of ['tragegriff', 'aufhaenger'] as const) {
+      const e = evaluateModuleParametrics('M20', { griffArt: art, bandbreite: 22, bogenLaenge: 175 }, ctx);
+      expect(e.compatibility.accessClearanceTopMm, art).toBeGreaterThanOrEqual(PRACTICE.minInsertClearanceMm);
     }
   });
 });

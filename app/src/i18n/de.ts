@@ -334,6 +334,8 @@ export const de = {
   'rule.V-G-03.detailOne': 'Das Etui ist {breite} × {hoehe} mm groß und hat 1 Modul.',
   'rule.V-G-05.title': 'Eckenradius zu klein',
   'rule.V-G-05.detail': 'Radius {radius} mm ist kleiner als Nahtzugabe {nz} mm + 2 mm — die Naht franst an der Ecke.',
+  'rule.V-G-05b.title': 'Eckenradius größer als das halbe Teil',
+  'rule.V-G-05b.detail': 'Radius {radius} mm überschreitet die halbe Teilehöhe; er wird auf {max} mm begrenzt, sonst entstünde keine Ecke mehr.',
   'rule.V-G-07.title': 'Zeile kaum gefüllt',
   'rule.V-G-07.detail': '{zeile} ist nur zu {pct} % gefüllt ({belegt} mm von {verfuegbar} mm).',
   'rule.V-G-08.title': 'Zeile fast voll',
@@ -518,6 +520,7 @@ export const de = {
   'op.baste-pocket': 'Fach mit Steppstich aufheften (Höhe {hoehe} mm, Seiten und Unterkante innerhalb der Nahtzugabe).',
   'op.topstitch-sides': 'Fachseiten von unten nach oben steppen, oben verriegeln.',
   'op.stitch-teilung': '{sections} Teilungsnähte von der Unterkante nach oben steppen, am oberen Ende verriegeln.',
+  'op.stitch-teilung-steg': '{sections} Teilungsnähte mit {steg} mm breiten Riegelstegen von der Unterkante nach oben steppen, am oberen Ende verriegeln.',
   'op.press-bottom': 'Unterkante {umschlag} mm nach innen bügeln und feststeppen.',
   'op.install-zip': 'Reißverschluss auf {laenge} mm kürzen (Öffnung + 20 mm), Enden versäubern, rechts auf rechts an die Öffnung nähen.',
   'op.stitch-zip-bag': 'Beutel und Futter rechts auf rechts nähen, Reißverschluss liegt zwischen den Lagen ({breite} mm).',
@@ -571,6 +574,7 @@ export const de = {
   'mat.tab.total': 'Gesamt',
   'mat.tab.exact': 'exakt',
   'mat.tab.estimated': 'geschätzt',
+  'mat.tab.check': 'Abhaken',
   'mat.tab.basis': 'Grundlage',
   'mat.tab.sources': 'aus',
   'mat.tab.plan': 'Zuschnittplan',
@@ -748,6 +752,13 @@ export const de = {
     '{n} Eintrag/Einträge konnten nicht gelesen werden. Sie bleiben unangetastet im Browser-Speicher; ein Export der Rohdaten ist über den defekten Current-Datensatz möglich.',
 
   // ── Mobile ─────────────────────────────────────────────────────────────────
+  'hist.group': 'Bearbeitungsverlauf',
+  'hist.one': 'Schritt',
+  'hist.many': 'Schritte',
+  'hist.undoSteps': 'Rückgängig ({n} {many} verfügbar)',
+  'hist.undoSteps.one': 'Rückgängig ({n} {one} verfügbar)',
+  'hist.redoSteps': 'Wiederholen ({n} {many} verfügbar)',
+  'hist.redoSteps.one': 'Wiederholen ({n} {one} verfügbar)',
   'mobile.lib': 'Bibliothek',
   'mobile.panel': 'Eigenschaften',
   'mobile.warn': 'Warnungen',
@@ -1764,6 +1775,7 @@ export const de = {
   'anchor.badge': 'Snap-on Außenkante',
   'anchor.incompatible': 'Anker für diesen Verschlusstyp nicht vorgesehen',
   'anchor.hint': 'Verschlüsse sitzen konstruktiv an der Außenkante — niemals im Innenfutter.',
+  'anchor.noneCompatible': '{typ} hat an dieser Grundform keinen konstruktiv passenden Anker — wähle eine andere Grundform oder eine passende Verschlussart.',
   'anchor.snapTool': 'Snap-on-Anker auf der Arbeitsfläche anzeigen',
   'anchor.snapActive': 'Snap-on aktiv: Klicken Sie auf einen leuchtenden Außen-Ankerpunkt, um das Verschlussteil dort außen anzudocken.',
   'anchor.fore-right.center': 'Rechte Öffnungskante · Mitte',
@@ -1956,7 +1968,11 @@ export type StringKey = keyof typeof de;
 export function t(key: string, values?: Readonly<Record<string, number | string | undefined>>): string {
   const pluralKey = values?.module === 1 && key === 'rule.V-G-03.detail' ? 'rule.V-G-03.detailOne'
     : values?.module === 1 && key === 'op.close-panel' ? 'op.close-panel.one'
-      : key;
+      // Deutsche Pluralform für zählende Aktionen (z. B. „2 Schritte verfügbar“):
+      // bei genau einem Schritt steht `one`, sonst `many` — der Aufrufer liefert
+      // beide Formen mit, damit kein Text an der Zahl scheitert.
+      : values?.n === 1 && values?.many !== undefined ? `${key}.one`
+        : key;
   const raw = (de as Record<string, string>)[pluralKey] ?? key;
   if (!values) return raw;
   return raw.replace(/\{(\w+)\}/g, (m, name: string) => {

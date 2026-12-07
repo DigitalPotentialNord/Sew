@@ -424,6 +424,12 @@ export interface LayoutContext {
   readonly panelWidthMm: Mm;
   readonly panelHeightMm: Mm;
   readonly rowHeightMm: Mm;
+  /**
+   * #90: true, wenn das Modul quer steht (90°/270°). Dann sind `channelFreeMm`
+   * und `rowHeightMm` bereits achsengetauscht; Regeln dürfen die rohen
+   * `panelWidthMm`/`panelHeightMm` nicht mehr als Breite/Höhe des Moduls lesen.
+   */
+  readonly rotated?: boolean;
   readonly seamAllowanceMm: Mm;
   readonly fabricWidthMm: Mm;
   readonly spineWidthMm?: Mm;

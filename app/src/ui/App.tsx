@@ -32,6 +32,7 @@ import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
 import { operationLabel } from './operationLabel';
 import { StorageBanner } from './StorageBanner';
+import { MobileHistory } from './MobileHistory';
 
 /** Code-gesplitteter Tab mit sofortigem Hintergrund-Preload: hält das Haupt-Bundle schlank, rendert aber ohne Suspense-Flackern synchron. */
 function preloaded<P extends object>(loader: () => Promise<{ default: (props: P) => JSX.Element }>): (props: P) => JSX.Element {
@@ -225,7 +226,8 @@ export function App(): JSX.Element {
             <ShortcutsModal onClose={() => setHelpOpen(false)} />
           </Suspense>
         ) : null}
-        <main className={`workspace${view === 'editor' ? '' : ' full'}`}>
+        <main className={`workspace${view === 'editor' ? '' : ' full'}`} aria-label={t('app.name')}>
+          <h1 className="sr-only">{[project.name, t(`nav.${view === 'editor' ? 'design' : view === 'pattern' ? 'pattern' : view === 'materials' ? 'material' : view === 'instructions' ? 'instructions' : 'project'}`)].filter(Boolean).join(' – ')}</h1>
           {view === 'editor' ? <EditorWorkspace /> : null}
           {view !== 'editor' ? (
             <Suspense fallback={null}>
@@ -237,6 +239,7 @@ export function App(): JSX.Element {
           ) : null}
         </main>
         <Statusbar />
+        <MobileHistory />
         {warnOpen ? <Sheet title={t('warn.title')} onClose={() => setWarnOpen(false)}><Warnings /></Sheet> : null}
         <DiscardConfirm />
         <div className="toasts" aria-live="polite">
@@ -304,7 +307,7 @@ function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: 
       </div>
       <div className="topbar-group desktop-only">
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => setWarnOpen(!warnOpen)} active={warnOpen} title={t('warn.title')} />
-        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')}>
+        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')} ariaLabel={`${t('landing.back')} – ${t('landing.backHint')}`}>
           {t('landing.back')}
         </Button>
         <Button icon="sparkle" onClick={() => setStartOpen(true)} title={t('top.wizardHint')}>
@@ -493,25 +496,41 @@ function Tabbar({
     { id: 'instructions', label: t('nav.instructions'), icon: 'list' },
     { id: 'project', label: t('nav.project'), icon: 'folder' },
   ];
+  /* #84: Ein `tablist` darf AUSSCHLIESSLICH `tab`-Kinder besitzen — der
+     Spacer und die beiden Warnungszähler verletzten das (aria-required-
+     children, critical). Die Tabs stehen deshalb in einer eigenen, exakt
+     benannten Tabliste; die Zähler sind normale Knöpfe daneben. Die Leiste
+     selbst ist eine `<nav>`-Landmarke (behebt zugleich „region“). */
   return (
-    <nav className="tabbar" role="tablist" aria-label="Ansicht">
-      {items.map((it) => (
-        <button key={it.id} className="tab" role="tab" aria-selected={view === it.id} onClick={() => setView(it.id)}>
-          <Icon name={it.icon} size={13} />
-          <span>{it.label}</span>
-          {it.count !== undefined ? <span className="count">{it.count}</span> : null}
-          {it.id === 'editor' && modules > 0 ? <span className="count">{modules}</span> : null}
-        </button>
-      ))}
+    <nav className="tabbar" aria-label={t('mobile.tabs')}>
+      <div className="tabbar-tabs" role="tablist" aria-label={t('mobile.tabs')}>
+        {items.map((it) => (
+          <button
+            key={it.id}
+            className="tab"
+            role="tab"
+            aria-selected={view === it.id}
+            /* Ohne `tabIndex`-Management wäre jede nicht aktive Ansicht ein
+               Tab-Stopp; die Leiste folgt dem ARIA-Muster „roving tabindex“. */
+            tabIndex={view === it.id ? 0 : -1}
+            onClick={() => setView(it.id)}
+          >
+            <Icon name={it.icon} size={13} />
+            <span>{it.label}</span>
+            {it.count !== undefined ? <span className="count">{it.count}</span> : null}
+            {it.id === 'editor' && modules > 0 ? <span className="count">{modules}</span> : null}
+          </button>
+        ))}
+      </div>
       <span style={{ flex: 1 }} />
       {errors > 0 ? (
-        <button className="tab" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+        <button className="tab" type="button" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
           <Icon name="error" size={13} />
           {errors}
         </button>
       ) : null}
       {warns > 0 ? (
-        <button className="tab" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+        <button className="tab" type="button" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
           <Icon name="alert" size={13} />
           {warns}
         </button>
@@ -527,14 +546,26 @@ function EditorWorkspace(): JSX.Element {
   const propsOpen = useStore((s) => s.session.propsOpen);
   const setPropsOpen = useStore((s) => s.setPropsOpen);
   const selection = useStore((s) => s.session.selection);
+  const autoPropsSuppressed = useStore((s) => s.session.autoPropsSuppressed);
+  const setAutoPropsSuppressed = useStore((s) => s.setAutoPropsSuppressed);
   const isMobile = useIsMobile();
+  // Auf Touch öffnet eine Auswahl das Eigenschaften-Sheet — außer die Auswahl
+  // entstand durch einen Drag (#78): dann würde das Sheet die laufende Geste
+  // überdecken. Der Nutzer öffnet die Eigenschaften danach bewusst über den
+  // Topbar-Knopf; sobald er das Sheet selbst schließt, gilt wieder der
+  // automatische Pfad (neue Auswahl → neues Sheet).
   useEffect(() => {
-    if (isMobile && selection.length > 0) setPropsOpen(true);
-  }, [isMobile, selection, setPropsOpen]);
+    if (!isMobile) return;
+    if (autoPropsSuppressed) return;
+    if (selection.length > 0) setPropsOpen(true);
+  }, [isMobile, selection, setPropsOpen, autoPropsSuppressed]);
+  useEffect(() => {
+    if (propsOpen && autoPropsSuppressed) setAutoPropsSuppressed(false);
+  }, [propsOpen, autoPropsSuppressed, setAutoPropsSuppressed]);
 
   return (
     <>
-      <aside className="pane left desktop-only">
+      <aside className="pane left desktop-only" aria-label={t('lib.title')}>
         <div className="pane-head">
           <span className="pane-title">{t('lib.title')}</span>
         </div>
@@ -543,7 +574,7 @@ function EditorWorkspace(): JSX.Element {
       <div className="pane center">
         <Canvas />
       </div>
-      <aside className="pane right desktop-only">
+      <aside className="pane right desktop-only" aria-label={t('mobile.panel')}>
         <WarningsCollapsed />
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <Properties />
@@ -558,7 +589,7 @@ function EditorWorkspace(): JSX.Element {
       ) : null}
       {/* Tablet/Smartphone: Eigenschaften als Sheet (Button-gesteuert oder bei Auswahl). */}
       {isMobile && propsOpen ? (
-        <Sheet title={t('mobile.panel')} onClose={() => setPropsOpen(false)}>
+        <Sheet title={t('mobile.panel')} onClose={() => { setPropsOpen(false); setAutoPropsSuppressed(false); }}>
           <Properties />
         </Sheet>
       ) : null}
@@ -712,6 +743,9 @@ function openPrintWindow(mode: 'full' | 'instructions'): void {
     materialEstimated: t('mat.tab.estimated'),
     footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash} · ${new Date().toLocaleDateString('de-DE')}`,
     legend: 'Schnittlinie durchgezogen · Nählinie gestrichelt · Bund/Falz strichpunktiert · Modul-Aufnähfelder punktiert · Fadenlauf mit Pfeil.',
+    // #113: Bearbeitungshinweise der Teile erscheinen auch im Druck.
+    note: 'Hinweis',
+    noteText: (key: string) => t(key),
   };
 
   const materialLines = c.materials.map((m) => ({

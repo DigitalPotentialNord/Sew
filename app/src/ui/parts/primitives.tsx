@@ -1,9 +1,10 @@
 /** Wiederverwendbare Bedienelemente. Jedes Element hat echte Funktion — nichts ist Dekoration. */
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createElement, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { clamp } from '../../core/geometry';
 import { t } from '../../i18n/de';
 import { Icon, type IconName } from '../icons';
 import { parseNumberDraft } from './numberInput';
+import { useFocusTrap } from './focusTrap';
 
 export function Button({
   children,
@@ -348,7 +349,13 @@ export function EmptyState({
   );
 }
 
-/** Sheet für Tablet/Mobil — schließt per Escape und Backdrop. */
+/**
+ * Sheet für Tablet/Mobil — schließt per Escape und Backdrop.
+ *
+ * `aria-modal="true"` ist hier keine Dekoration: der Fokus wird initial in das
+ * Sheet gesetzt, zirkuliert mit Tab ausschließlich darin und kehrt beim
+ * Schließen zum Auslöser zurück (#79).
+ */
 export function Sheet({
   title,
   onClose,
@@ -361,24 +368,14 @@ export function Sheet({
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  useEffect(() => {
-    // Escape schließt das Sheet; Capture-Phase, damit das Sheet die Geste zuerst bekommt.
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        closeRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    ref.current?.focus();
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  const headingId = useId();
+  useFocusTrap(ref, { onEscape: () => closeRef.current() });
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={headingId} ref={ref} tabIndex={-1}>
         <div className="sheet-head">
-          <h3>{title}</h3>
+          {createElement('h2', { id: headingId, className: 'sheet-title' }, title)}
           <Button icon="close" onClick={onClose} ariaLabel={t('mobile.close')} />
         </div>
         <div className="sheet-body">{children}</div>

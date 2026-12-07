@@ -263,7 +263,11 @@ describe('2D- & Nahtzugaben-Regeln (V-G-21 .. V-G-24) + Fixes', () => {
 
     const warn = c.findings.find((x) => x.ruleId === 'V-G-24');
     expect(warn).toBeDefined();
+    // Der äußere Überstand bleibt ein quittierbarer Hinweis: bei kleinen
+    // Modulen am Rand liegt die Nahtzugabe zwangsläufig außerhalb, ohne dass
+    // die Naht unzulässig wäre. Blockierend ist nur der Bund-Übergang (#114).
     expect(warn!.severity).toBe('warn');
+    expect(warn!.dismissible).toBe(true);
     expect(warn!.fix?.kind).toBe('moveModuleFree');
 
     const fixed = applyFix(p, warn!.fix!);

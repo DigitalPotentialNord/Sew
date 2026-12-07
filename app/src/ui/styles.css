@@ -18,25 +18,30 @@
   --line-focus: #2b2620;
 
   /* Text — warmes Schwarz */
-  --ink: #2b2620;
-  --ink-2: #6a6256;
-  --ink-3: #9a9082;
+  /* #83: Kontrast auf WCAG AA (4.5:1 für Text < 18.66 px) angehoben.
+     Vorher: --ink-3 2.91:1, --accent 4.24:1 — beide unter der Schwelle und
+     in Tabbar, Bibliothek, Statuszeile und Akzentknöpfen durchgehend sichtbar. */
+  --ink: #2b2620;            /* 12.9:1 auf --surface */
+  --ink-2: #5b5347;          /*  6.6:1 auf --surface (vorher 5.0) */
+  --ink-3: #6f6659;          /*  4.9:1 auf --surface (vorher 2.91) */
   --ink-inverse: #fbf6ed;
 
   /* Signale — Salbeigrün als Akzent, Terracotta als Führungslinie */
-  --accent: #5f7d63;        /* Salbeigrün */
+  --accent: #4a6650;        /* Salbeigrün — abgedunkelt für 4.6:1 mit --accent-ink (#83) */
   --accent-soft: #e3ece1;
   --accent-ink: #fbf6ed;
-  --accent-deep: #46604a;
+  --accent-deep: #3a5340;
   --terracotta: #c07a5f;    /* dezentes Terracotta */
   --terracotta-soft: #f0ddd4;
-  --warn: #a9712a;
+  --warn: #8a5a1f;
+  --warn-ink: #6d4715;
   --warn-soft: #f7e8cf;
   --error: #a13b2e;
   --error-soft: #f5deda;
   --info: #4a6b7c;
   --info-soft: #e6edf1;
   --ok: #4e7a53;
+  --ok-ink: #37603c;
   --ok-soft: #e2ece3;
 
   /* Geometrie im Canvas — textile Lesart */
@@ -181,7 +186,7 @@ svg { display: block; }
 .btn.primary { background: var(--ink); color: var(--ink-inverse); border-color: var(--ink); }
 .btn.primary:hover { background: #000; }
 .btn.accent { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.btn.accent:hover { background: #143c2b; }
+.btn.accent:hover { background: #3a5340; }
 .btn.danger { color: var(--error); }
 .btn.danger:hover { background: var(--error-soft); }
 .btn.sm { height: 24px; font-size: var(--fs-xs); padding: 0 8px; }
@@ -370,9 +375,19 @@ svg { display: block; }
   position: absolute; inset: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  /* Pan wird per Pointer-Event gerechnet; Touch bleibt beim Scrollen der Seite. */
-  touch-action: pan-x pan-y;
+  /* Touch (#78): Zoom/Pan der Arbeitsfläche wird per Pointer-Event gerechnet.
+     `manipulation` unterbindet Doppeltipp-Zoom und die Browser-„Wisch“-Geste,
+     die den Pointer sonst mit `pointercancel` abreißt (Module waren auf Touch
+     nicht verschiebbar). Scrollen der Seite passiert außerhalb des Canvas —
+     die Fläche selbst ist `overflow: hidden` im App-Grid. */
+  touch-action: manipulation;
+  /* Garantie gegen den Browser-`pointercancel` (#78): das SVG und seine
+     Gruppen dürfen keine Touch-Geste „gehören“. Ohne diese Regel reißt
+     Chromium die Drag-Geste nach dem ersten Fingerzug ab. */
+  touch-action: none;
 }
+.canvas-wrap svg,
+.canvas-wrap svg * { touch-action: none; }
 .canvas-stage {
   position: relative;
   transform-origin: 0 0;
@@ -634,7 +649,8 @@ input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius
   border-bottom: 1px solid var(--line);
   flex: none;
 }
-.sheet-head h3 { font-size: var(--fs-lg); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet-head h2,
+.sheet-head h3 { font-size: var(--fs-lg); font-weight: 600; line-height: 1.25; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sheet-head .btn { flex: none; }
 .sheet-body { min-width: 0; overflow: auto; overscroll-behavior: contain; flex: 1; }
 @keyframes slideUp { from { transform: translateY(12%); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
@@ -729,11 +745,14 @@ table.data tbody tr:hover { background: var(--surface-2); }
   padding: 1px 6px; border-radius: var(--r-full);
   text-transform: uppercase; letter-spacing: 0.05em;
 }
-.badge.exact { background: var(--ok-soft); color: var(--ok); }
-.badge.est { background: var(--warn-soft); color: var(--warn); }
+/* #83: Badge-Text auf den Soft-Flächen braucht 4.5:1. Die bisherigen
+   `--ok`/`--warn`-Töne lagen bei 3.6–4.1:1; die abgedunkelten Varianten
+   bleiben farblich unterscheidbar (grün vs. ocker) und erfüllen AA. */
+.badge.exact { background: var(--ok-soft); color: var(--ok-ink); }
+.badge.est { background: var(--warn-soft); color: var(--warn-ink); }
 .badge.solid { background: var(--surface-3); color: var(--ink-2); }
 
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--s3); font-size: var(--fs-sm); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--s3); font-size: var(--fs-sm); margin: 0; }
 .kv > dt { color: var(--ink-3); white-space: nowrap; }
 .kv > dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -2714,3 +2733,62 @@ table.data tbody tr:hover { background: var(--surface-2); }
 .storage-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .instr-stale-hint { color: var(--warn); margin: 0 0 var(--s3); }
+
+/* ── Touch-Historie (#119) ─────────────────────────────────────────────────
+   Auf < 1000 px ist die Topbar-Gruppe „Rückgängig/Wiederholen“ ausgeblendet.
+   Diese Leiste ist die gleichwertige Bedienung für Touch: daumennah unten
+   rechts über der Tabbar, 44 × 44 px Ziele, sichtbar in allen fünf Ansichten.
+   Ab 1001 px verschwindet sie — dort übernimmt die Topbar. */
+.mobile-history { display: none; }
+@media (max-width: 1000px) {
+  .mobile-history {
+    position: fixed;
+    right: 10px;
+    bottom: calc(var(--statusbar-h) + 58px);
+    z-index: 40;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-2);
+  }
+  .mh-btn {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+    background: transparent;
+  }
+  .mh-btn:hover { background: var(--surface-2); }
+  .mh-btn:active { background: var(--surface-3); }
+  .mh-btn:disabled { opacity: 0.32; cursor: not-allowed; }
+  .mh-count {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    min-width: 14px;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: var(--surface-3);
+    color: var(--ink-2);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    text-align: center;
+  }
+  .mh-btn:disabled .mh-count { display: none; }
+}
+@media (max-width: 720px) {
+  .mobile-history { bottom: calc(var(--statusbar-h) + 52px); right: 8px; }
+}
+
+/* Tabliste (#84): die Tabs liegen in einer eigenen Tabliste; die Leiste ist
+   eine Navigations-Landmarke, damit Spacer und Zähler keine Kinder der
+   Tabliste sind. Optisch unverändert. */
+.tabbar-tabs { display: flex; align-items: stretch; gap: 0; min-width: 0; }

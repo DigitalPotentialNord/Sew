@@ -58,6 +58,8 @@ const PRINT_STRINGS: PrintStrings = {
   materialEstimated: 'Richtwert',
   footer: 'Organizer Studio',
   legend: 'Legende',
+  note: 'Hinweis',
+  noteText: (key: string) => t(key),
 };
 
 function printHtml(c: Construction, instructions?: number): string {
@@ -413,6 +415,29 @@ describe('#87/#113 — dieselben Markierungen in Ansicht, SVG, Druck und PDF', (
     const noted = c.pieces.filter((p) => p.noteKey);
     expect(noted.length).toBeGreaterThan(0);
   });
+
+  it('#113: jeder noteKey steht im gedruckten Zuschnitt, nicht nur in der Ansicht', () => {
+    // Der Druck ist das Artefakt, mit dem tatsächlich zugeschnitten wird.
+    // Ein Hinweis, der nur den Bildschirm erreicht, ist für die Fertigung
+    // wirkungslos — deshalb wird hier der gerenderte HTML-Text geprüft.
+    for (const form of FORM_IDS) {
+      const c = construct({ ...blankProject(`p-${form}`), base: defaultDimsFor(form) });
+      const html = printHtml(c);
+      const noted = c.pieces.filter((p) => p.kind === 'cut' && p.noteKey);
+      for (const p of noted) {
+        const text = t(p.noteKey!);
+        // Lokalisierter Text, keine Rohschlüssel.
+        expect(text).not.toBe(p.noteKey);
+        expect(html, `${form}/${p.id}/${p.noteKey}`).toContain(text.replace(/&/g, '&amp;'));
+      }
+    }
+    // Mehrere Instanzen desselben Modultyps dürfen den Hinweis nicht verlieren.
+    const c2 = construct(buildTemplate('strick'));
+    const html2 = printHtml(c2);
+    const notes = new Set(c2.pieces.filter((p) => p.noteKey).map((p) => p.noteKey!));
+    expect(notes.size).toBeGreaterThan(0);
+    for (const key of notes) expect(html2, key).toContain(t(key).replace(/&/g, '&amp;'));
+  });
 });
 
 // ─── #99/#101: Paginierung — Sektionen == Blätter, keine Kappung ─────────────
@@ -438,7 +463,7 @@ describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () 
     const c = construct(many);
     const html = printHtml(c);
     const sections = (html.match(/<section class="page/g) ?? []).length;
-    expect(sections).toBe(totalPages(c));
+    expect(sections).toBe(totalPages(c, 0, t));
     // Anleitungsseiten: je Seite höchstens PRINT_PAGE_CAPS.instructions Schritte
     const stepPages = html.split(/<ol class="steps">([\s\S]*?)<\/ol>/g).filter((_, i) => i % 2 === 1);
     expect(stepPages.length).toBeGreaterThan(1);
@@ -461,7 +486,7 @@ describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () 
       warnings,
     );
     expect((html.match(/class="page warning-page"/g) ?? []).length).toBe(Math.ceil(warnings.length / PRINT_PAGE_CAPS.warnings));
-    expect((html.match(/<section class="page/g) ?? []).length).toBe(totalPages(c, warnings.length));
+    expect((html.match(/<section class="page/g) ?? []).length).toBe(totalPages(c, warnings.length, t));
     for (const warning of warnings) expect(html).toContain(warning);
   });
 });

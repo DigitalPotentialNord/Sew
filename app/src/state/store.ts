@@ -155,6 +155,13 @@ interface EditorSession {
   readonly propsOpen: boolean;
   readonly libOpen: boolean;
   readonly warnOpen: boolean;
+  /**
+   * Touch (#78): Bei einem echten Finger-Drag öffnet sich das automatische
+   * Eigenschaften-Sheet NICHT — es würde die Geste überdecken. Die Auswahl
+   * bleibt aktiv; der Nutzer öffnet die Eigenschaften bewusst über den
+   * „Eigenschaften“-Knopf oder eine Ersatzbedienung (Kontextmenü).
+   */
+  readonly autoPropsSuppressed: boolean;
   readonly dismissed: readonly string[];
   readonly guides: readonly { readonly axis: 'x' | 'y'; readonly at: number }[];
   /** Sitzung: gesetzt, sobald der Nutzer den Zoom selbst bestimmt hat. */
@@ -273,6 +280,7 @@ interface StoreState {
   setMode: (m: EditorSession['mode']) => void;
   setStartOpen: (v: boolean) => void;
   setPropsOpen: (v: boolean) => void;
+  setAutoPropsSuppressed: (v: boolean) => void;
   setLibOpen: (v: boolean) => void;
   setWarnOpen: (v: boolean) => void;
   setGuides: (g: EditorSession['guides']) => void;
@@ -317,6 +325,7 @@ const emptySession: EditorSession = {
   propsOpen: false,
   libOpen: false,
   warnOpen: false,
+  autoPropsSuppressed: false,
   dismissed: [],
   guides: [],
   mode: 'simple',
@@ -1255,6 +1264,7 @@ export const useStore = create<StoreState>((set, get) => {
     setMode: (m) => set({ session: { ...get().session, mode: m } }),
     setStartOpen: (v) => set({ session: { ...get().session, startOpen: v } }),
     setPropsOpen: (v) => set({ session: { ...get().session, propsOpen: v } }),
+    setAutoPropsSuppressed: (v) => set({ session: { ...get().session, autoPropsSuppressed: v } }),
     setLibOpen: (v) => set({ session: { ...get().session, libOpen: v } }),
     setWarnOpen: (v) => set({ session: { ...get().session, warnOpen: v } }),
     setGuides: (g) => set({ session: { ...get().session, guides: g } }),

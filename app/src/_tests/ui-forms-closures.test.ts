@@ -103,6 +103,37 @@ describe('UI-Render-Verträge: 12 Grundformen, Maßsteuerung, Snap-on & Zuschnit
     expect(projPropsHtml).not.toContain('>Magnetverschluss<');
   });
 
+  it('#117: Ohne kompatiblen Anker werden KEINE Ankeroptionen angeboten, sondern erklärt', () => {
+    const st = useStore.getState();
+    st.newProject({ force: true });
+    st.setBaseForm('book');
+    // M26 (RV-Zuglasche) hat an der Buch-Grundform keinen kompatiblen Anker.
+    // `addModule` legt die Instanz unabhängig von der Anchor-Kompatibilität an —
+    // genau der Zustand, den #117 beschreibt (Modul vorhanden, Anker unbrauchbar).
+    const rowId = st.project.rows[0]!.id;
+    const addedId = st.addModule('M26', rowId, 'right', 'fore-right:center');
+    expect(addedId).toBeTruthy();
+    st.select([addedId]);
+    const html = renderLive(createElement(Properties));
+    expect(html).toContain('exterior-anchor-controls');
+    expect(html).not.toContain('<select');
+    expect(html).toContain('anchor-none');
+    expect(html).toContain('keinen konstruktiv passenden Anker');
+  });
+
+  it('#106: X/Y-Felder verwenden Rand- und Nahtgrenzen statt 0 mm', () => {
+    // Die Feldgrenzen werden aus `placed.edgeAllowances` und dem Rand abgeleitet.
+    // Vorher stand dort `min={0}` und `max` ohne Nahtzugabe — 0 mm wurde vom
+    // Modell angenommen und erst nachträglich als V-G-22 markiert.
+    const src = readFileSync(join(__dirname, '../ui/Properties.tsx'), 'utf8');
+    expect(src).toContain('const minX = Math.max(margin, Math.ceil(ea.left))');
+    expect(src).toContain('const minY = Math.max(margin, Math.ceil(ea.top))');
+    expect(src).toContain('d.faceW - Math.max(margin, ea.right) - placed.rect.w');
+    expect(src).toContain('d.faceH - Math.max(margin, ea.bottom) - placed.rect.h');
+    // Die Spinner dürfen nicht mehr die alten Pauschalwerte verwenden.
+    expect(src).not.toMatch(/label=\{t\('props\.posX'\)\}[\s\S]{0,200}min=\{0\}/);
+  });
+
   it('Library kennzeichnet Außen-Snap-on-Module mit Snap-on-Badge', () => {
     const st = useStore.getState();
     st.newProject({ force: true });

@@ -186,7 +186,13 @@ export function MaterialsView(): JSX.Element {
             <table className="data">
               <thead>
                 <tr>
-                  <th style={{ width: 32 }} aria-label="Abhaken" />
+                  {/* #84: Ein leeres `th` mit aria-label ist ein leerer
+                      Tabellenkopf (axe: empty-table-header). Die Spalte ist
+                      eine Abhak-Spalte — sie bekommt sichtbaren Text im
+                      Screenreader-Stil. */}
+                  <th style={{ width: 32 }}>
+                    <span className="sr-only">{t('mat.tab.check')}</span>
+                  </th>
                   <th>Material</th>
                   <th style={{ textAlign: 'right' }}>Menge</th>
                   <th>Art</th>
