@@ -1610,7 +1610,14 @@ export function evaluateModuleParametrics(
         },
         compatibility: {
           foldCrossable: false,
-          accessClearanceTopMm: 0,
+          // #111: Der Freiraum über einem Griff folgt der tatsächlichen
+          // Griffgeometrie. Ein Tragegriff braucht Platz für die Hand über der
+          // Bogenhöhe, ein Aufhänger nur die halbe Bandbreite — vorher stand
+          // hier pauschal 0, sodass die V-G-26-Prüfung den Griff ganz übersprang.
+          accessClearanceTopMm:
+            art === 'tragegriff'
+              ? Math.max(PRACTICE.minInsertClearanceMm, Math.round(bw / 2 + 12))
+              : Math.max(6, Math.round(bw / 2)),
           detachable: false,
           hasHardHardware: false,
         },
