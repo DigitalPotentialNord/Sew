@@ -1228,9 +1228,21 @@ function layout(
       });
     }
 
-    // V-G-25: Gegenüberliegende harte Beschläge im Innenraum treffen beim Zuklappen aufeinander
-    const hasProtectiveLayer = p.modules.some((m) => m.typeId === 'M21' || m.typeId === 'M13');
-    if (!hasProtectiveLayer) {
+    // V-G-25: Gegenüberliegende harte Beschläge im Innenraum treffen beim Zuklappen aufeinander.
+    // #93: Die Schutzlage (M21/M13) wirkt nur dort, wo sie tatsächlich liegt. Vorher
+    // unterdrückte EIN M21 irgendwo im Projekt die Prüfung für ALLE Paare — ein
+    // räumlich unbeteiligtes Trennblatt verdeckte echte Kollisionen.
+    const protectiveRects = placedInterior
+      .filter((m) => m.typeId === 'M21' || m.typeId === 'M13')
+      .map((m) => (m.side === 'right' ? m.rect : rect(rightOrigin + (flapW - (m.rect.x + m.rect.w)), m.rect.y, m.rect.w, m.rect.h)));
+    const coveredByProtectiveLayer = (r: Rect): boolean =>
+      protectiveRects.some((pr) => {
+        const ov = rectOverlap(pr, r);
+        // Die Schutzlage muss das Kollisionsfeld nennenswert überdecken (nicht nur
+        // tangential berühren), sonst schützt sie nichts.
+        return ov.ow > 6 && ov.oh > 6;
+      });
+    {
       const leftHard = placedInterior.filter((m) => m.side === 'left' && m.parametric.compatibility.hasHardHardware);
       const rightHard = placedInterior.filter((m) => m.side === 'right' && m.parametric.compatibility.hasHardHardware);
       let worst: { a: PlacedModule; b: PlacedModule; mm: number } | null = null;
@@ -1239,6 +1251,9 @@ function layout(
         for (const b of rightHard) {
           const ov = rectOverlap(foldedA, b.rect);
           if (ov.ow > 6 && ov.oh > 6) {
+            // Kollisionsfeld: Schnittmenge der beiden Beschlagflächen beim Zuklappen.
+            const collision = rect(Math.max(foldedA.x, b.rect.x), Math.max(foldedA.y, b.rect.y), ov.ow, ov.oh);
+            if (coveredByProtectiveLayer(collision)) continue;
             const minOv = Math.round(Math.min(ov.ow, ov.oh));
             if (!worst || minOv > worst.mm) worst = { a, b, mm: minOv };
           }

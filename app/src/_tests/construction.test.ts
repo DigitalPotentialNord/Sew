@@ -797,3 +797,44 @@ describe('#107/M-45: Konstruktions-Performance bei freier 2D-Platzierung', () =>
     expect(ev.candidateConstruction.projectHash).toBe(construct(ev.candidateProject).projectHash);
   });
 });
+
+// ─── #93: Schutzlage wirkt räumlich, nicht global ────────────────────────────
+describe('#93 V-G-25 respektiert die Lage der Schutzlage', () => {
+  const mkBase = () => {
+    const p0 = blankProject('i93');
+    return { ...p0, base: { ...p0.base, form: 'book' as const, widthMm: 240, heightMm: 200, spineWidthMm: 30 } };
+  };
+  const pair = () => {
+    const b = mkBase();
+    const left = { ...makeInstance('M03', b.rows[0]!.id), side: 'left' as const };
+    const right = { ...makeInstance('M03', b.rows[0]!.id), side: 'right' as const };
+    return { b, left, right };
+  };
+
+  it('ohne Schutzlage wird die Kollision gemeldet', () => {
+    const { b, left, right } = pair();
+    const c = construct({ ...b, modules: [left, right] });
+    expect(c.findings.some((f) => f.ruleId === 'V-G-25')).toBe(true);
+  });
+
+  it('eine räumlich unbeteiligte Schutzlage unterdrückt die Meldung NICHT', () => {
+    const { b, left, right } = pair();
+    const elsewhere = { ...makeInstance('M21', b.rows[0]!.id, { breite: 60, hoehe: 30 }), side: 'right' as const, xMm: 10, yMm: 120 };
+    const c = construct({ ...b, modules: [left, right, elsewhere] });
+    expect(c.findings.some((f) => f.ruleId === 'V-G-25')).toBe(true);
+  });
+
+  it('eine Schutzlage GENAU über der Kollision hebt die Meldung auf', () => {
+    const { b, left, right } = pair();
+    const bare = construct({ ...b, modules: [left, right] });
+    const r = bare.modules.find((m) => m.instanceId === right.id)!;
+    const covering = {
+      ...makeInstance('M21', b.rows[0]!.id, { breite: 90, hoehe: 60 }),
+      side: 'right' as const,
+      xMm: Math.round(r.rect.x - bare.flap.w),
+      yMm: Math.round(r.rect.y),
+    };
+    const c = construct({ ...b, modules: [left, right, covering] });
+    expect(c.findings.some((f) => f.ruleId === 'V-G-25')).toBe(false);
+  });
+});

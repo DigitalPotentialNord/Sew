@@ -414,7 +414,10 @@ describe('Neue Module M17–M21 & globale Regeln V-G-25 / V-G-26', () => {
     expect(f25?.severity).toBe('warn');
     expect(f25?.fix).toEqual({ kind: 'addModule', typeId: 'M21' });
 
-    // Mit M21-Trennblatt verschwindet V-G-25
+    // #93: Die Schutzlage wirkt nur dort, wo sie liegt. Ein Trennblatt auf der
+    // linken Fläche deckt die Kollisionszone der rechten Fläche nicht ab — die
+    // Warnung muss bleiben. (Der alte Test erwartete hier fälschlich Ruhe und
+    // zementierte damit die globale Unterdrückung.)
     const divider = instWith(
       'M21',
       'r2',
@@ -435,9 +438,27 @@ describe('Neue Module M17–M21 & globale Regeln V-G-25 / V-G-26', () => {
         { id: 'r2', side: 'left', order: 1 },
       ],
     });
-    const cSafe = construct(pWithDivider);
+    const cOffside = construct(pWithDivider);
+    expect(cOffside.findings.some((f) => f.ruleId === 'V-G-25'), 'Trennblatt liegt nicht über der Kollision').toBe(true);
+
+    // Erst eine Schutzlage GENAU über der Kollisionszone hebt die Warnung auf.
+    const covering = instWith(
+      'M21',
+      'r1',
+      { breite: 120, hoehe: 60, befestigung: 'druckknopf', kernStaerke: 'mittel', passformSpielMm: 10 },
+      { side: 'right' },
+    );
+    const pCovered = makeProj([leftRing, rightEar, { ...covering, xMm: 20, yMm: 8 }], {
+      widthMm: 200,
+      heightMm: 260,
+      rows: [
+        { id: 'r1', side: 'left', order: 0 },
+        { id: 'r2', side: 'left', order: 1 },
+      ],
+    });
+    const cSafe = construct(pCovered);
     expect(cSafe.findings.some((f) => f.ruleId === 'V-G-25')).toBe(false);
-    expect(checkConstructionInvariants(pWithDivider, cSafe)).toEqual([]);
+    expect(checkConstructionInvariants(pCovered, cSafe)).toEqual([]);
   });
 
   it('V-G-26: erkennt blockierten oberen Eingriff bei frei platzierten Modulen und bietet moveModuleFree-Fix', () => {
