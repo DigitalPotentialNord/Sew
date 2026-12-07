@@ -838,3 +838,44 @@ describe('#93 V-G-25 respektiert die Lage der Schutzlage', () => {
     expect(c.findings.some((f) => f.ruleId === 'V-G-25')).toBe(false);
   });
 });
+
+// ─── #88: Faltkante ist eine fertige Bruchkante (keine NZ an der Falte) ──────
+describe('#88 Faltkante und Umschlag liegen auf derselben Seite', () => {
+  it('jedes gefaltete Teil hat 0 mm zwischen Falte und Nähfeld', () => {
+    const p0 = blankProject('i88');
+    const p = { ...p0, base: { ...p0.base, form: 'book' as const, widthMm: 240, heightMm: 320, spineWidthMm: 30 } };
+    let checked = 0;
+    for (const def of MODULES) {
+      const c = construct({ ...p, modules: [makeInstance(def.id, p.rows[0]!.id)] });
+      for (const pc of c.pieces) {
+        if (!pc.foldEdge || pc.foldEdge === 'none' || !pc.sourceModuleId) continue;
+        const margin =
+          pc.foldEdge === 'bottom'
+            ? pc.h - (pc.netRect.y + pc.netRect.h)
+            : pc.foldEdge === 'top'
+              ? pc.netRect.y
+              : pc.foldEdge === 'left'
+                ? pc.netRect.x
+                : pc.w - (pc.netRect.x + pc.netRect.w);
+        expect(margin, `${def.id}/${pc.nameKey} Falte=${pc.foldEdge}`).toBe(0);
+        checked++;
+      }
+    }
+    // Die Suche muss tatsächlich gefaltete Teile gefunden haben.
+    expect(checked).toBeGreaterThanOrEqual(10);
+  });
+
+  it('M02: der 10-mm-Umschlag liegt oben, die Falte unten (wie die Anleitung)', () => {
+    const p0 = blankProject('i88m02');
+    const p = { ...p0, base: { ...p0.base, form: 'book' as const, widthMm: 240, heightMm: 200, spineWidthMm: 30 } };
+    const m = makeInstance('M02', p.rows[0]!.id, { breite: 120, hoehe: 80, sections: 3, steg: 0 });
+    const c = construct({ ...p, modules: [m] });
+    const pc = c.pieces.find((x) => x.sourceModuleId === m.id && x.nameKey === 'piece.fach-geteilt')!;
+    expect(pc.foldEdge).toBe('bottom');
+    // Zuschnitt 140 × 110, Netz 120 × 80: 30 oben (NZ + Umschlag), 0 unten.
+    expect(pc.h - (pc.netRect.y + pc.netRect.h)).toBe(0);
+    expect(pc.netRect.y).toBe(30);
+    const press = c.operations.find((o) => o.moduleId === m.id && /press/.test(o.titleKey));
+    expect(press?.titleKey).toBe('op.press-bottom');
+  });
+});

@@ -1557,18 +1557,29 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
   const mk = (spec: PieceSpec, sourceModuleId?: string): ComputedPiece => {
     const cutRect = rect(0, 0, spec.w, spec.h);
     const hasSA = spec.kind === 'cut' && (spec.netW < spec.w || spec.netH < spec.h);
-    const nx =
+    let nx =
       spec.netX !== undefined
         ? spec.netX
         : hasSA
           ? Math.max(0, Math.round((spec.w - spec.netW) / 2))
           : 0;
-    const ny =
+    let ny =
       spec.netY !== undefined
         ? spec.netY
         : hasSA
           ? Math.max(0, Math.round((spec.h - spec.netH) / 2))
           : 0;
+    // #88: Eine deklarierte Faltkante ist eine fertige Bruchkante — zwischen
+    // Falte und Nähfeld darf KEINE Nahtzugabe liegen. Vorher trugen alle 10
+    // gefalteten Teile an der Falte die volle NZ (10 mm), während die Anleitung
+    // „an der Kante bügeln“ verlangte und der Umschlag auf der Gegenseite saß.
+    // Der verlorene Zuschlag wandert auf die gegenüberliegende Nahtkante.
+    if (spec.kind === 'cut' && spec.foldEdge && spec.foldEdge !== 'none') {
+      if (spec.foldEdge === 'bottom') ny = Math.max(0, spec.h - spec.netH);
+      else if (spec.foldEdge === 'top') ny = 0;
+      else if (spec.foldEdge === 'left') nx = 0;
+      else if (spec.foldEdge === 'right') nx = Math.max(0, spec.w - spec.netW);
+    }
     const netRect = spec.kind === 'cut' ? rect(nx, ny, Math.max(0, spec.netW), Math.max(0, spec.netH)) : rect(0, 0, spec.w, spec.h);
     // #108: Eckenradius wird hier — an der einzigen Stelle, an der ein Teil
     // final wird — auf die geometrisch mögliche Rundung geklemmt. Vorher blieb
