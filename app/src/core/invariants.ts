@@ -84,6 +84,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   }
 
   // INV-06 & INV-07: Zuschnittpläne aller Flächenmaterialien überlappungsfrei, abstandstreu & vollständig
+  // #92: Kein Teil mit nichtpositiver Stückzahl darf Nesting/Export erreichen —
+  // sonst entsteht ein semantisch leeres Schnittteil, das stillschweigend
+  // verschwindet, während die Anleitung es weiter beschreibt.
+  c.pieces.forEach((pc, idx) => {
+    if (!Number.isFinite(pc.count) || pc.count < 1 || !Number.isInteger(pc.count)) {
+      fail('INV-19', `Teil ${pc.nameKey} (Index ${idx}) hat ungültige Stückzahl ${String(pc.count)}`);
+    }
+  });
   if (c.fabricPlan) {
     const expectedFabricCount = c.pieces
       .filter((pc) => pc.kind === 'cut' && pc.material === 'fabric')

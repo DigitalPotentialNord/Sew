@@ -305,8 +305,8 @@ function checkContext(p: Project, d: DesignView, drawWide: boolean, freeAlongRow
   // Zeile ist Sache von V-G-01, nicht die eines einzelnen Moduls.
   const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
   return drawWide
-    ? { ...base, channelFreeMm: mm(rowRoom), rowHeightMm: mm(availW) }
-    : { ...base, channelFreeMm: mm(freeAlongRow), rowHeightMm: mm(rowRoom) };
+    ? { ...base, channelFreeMm: mm(rowRoom), rowHeightMm: mm(availW), rotated: true }
+    : { ...base, channelFreeMm: mm(freeAlongRow), rowHeightMm: mm(rowRoom), rotated: false };
 }
 
 /** Bei 90°/270°-Drehung werden Höhen- und Breiten-Fixes vertauscht:
@@ -1357,6 +1357,24 @@ function layout(
     }
   }
 
+  // #108: Radius größer als das halbe Teil ist geometrisch keine Rundung mehr.
+  // Das Modell klemmt ihn (buildPieces), hier wird der beschnittene Wunsch
+  // sichtbar gemacht, statt ihn still zu verwerfen.
+  if (normBase.cornerRadiusMm > 0) {
+    const shortest = Math.min(d.bookW, d.bookH);
+    const maxUseful = Math.round((shortest - 2 * effectiveSeamAllowance(p)) / 2);
+    if (maxUseful > 0 && normBase.cornerRadiusMm > maxUseful && normBase.cornerRadiusMm <= LIMITS.cornerRadiusMm.max) {
+      findings.push({
+        ruleId: 'V-G-05b',
+        severity: 'warn',
+        subject: { kind: 'panel' },
+        values: { radius: normBase.cornerRadiusMm, max: maxUseful },
+        fix: { kind: 'setCornerRadius', toMm: maxUseful },
+        dismissible: true,
+      });
+    }
+  }
+
   if (normBase.cornerRadiusMm > 0 && normBase.cornerRadiusMm < p.settings.seamAllowanceMm + 2) {
     findings.push({
       ruleId: 'V-G-05',
@@ -1537,12 +1555,18 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
           ? Math.max(0, Math.round((spec.h - spec.netH) / 2))
           : 0;
     const netRect = spec.kind === 'cut' ? rect(nx, ny, Math.max(0, spec.netW), Math.max(0, spec.netH)) : rect(0, 0, spec.w, spec.h);
-    const radius =
+    // #108: Eckenradius wird hier — an der einzigen Stelle, an der ein Teil
+    // final wird — auf die geometrisch mögliche Rundung geklemmt. Vorher blieb
+    // ein zu großer Radius im Modell und wurde erst beim Rendern beschnitten,
+    // sodass Modell, Nesting, SVG und PDF unterschiedliche Konturen sahen.
+    const radiusWanted =
       spec.radiusMm !== undefined
         ? spec.radiusMm
         : spec.role === 'panel' || (spec.role === 'lining' && !sourceModuleId)
           ? normBase.cornerRadiusMm
           : 0;
+    const maxRadius = Math.min(spec.w, spec.h) / 2;
+    const radius = Math.max(0, Math.min(radiusWanted, maxRadius));
     return {
       ...spec,
       // Einzige Diskretisierungsstelle (#56): Konturpunkte der Module/Formen
