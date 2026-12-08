@@ -35,6 +35,18 @@ import type {
   SnapAnchor,
 } from './types';
 import type { ProjectBase } from './construction';
+import {
+  accentMat as accentMatOf,
+  foreAnchor as partForeAnchor,
+  foreSet as partForeSet,
+  optNum,
+  optStr,
+  rangeFinding,
+  wrapAnchor as partWrapAnchor,
+  zipMaterial,
+} from './form-parts';
+
+export { optBool, optNum, optStr } from './form-parts';
 
 // ─── Typen ───────────────────────────────────────────────────────────────────
 
@@ -146,20 +158,9 @@ const FLAP_ROLES: readonly ClosureRole[] = ['snap', 'magnet', 'toggle', 'button'
 const HANDLE_ROLE: readonly ClosureRole[] = ['handle'];
 const ZIP_PULL_ROLE: readonly ClosureRole[] = ['zip-pull'];
 
-export const optStr = (o: Options | undefined, key: string, fallback: string): string => {
-  const v = o?.[key];
-  return typeof v === 'string' ? v : fallback;
-};
-export const optNum = (o: Options | undefined, key: string, fallback: number): number => {
-  const v = o?.[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-};
-export const optBool = (o: Options | undefined, key: string, fallback: boolean): boolean => {
-  const v = o?.[key];
-  return typeof v === 'boolean' ? v : fallback;
-};
 
-type Mat = PieceSpec['material'];
+
+import type { Mat } from './form-parts';
 
 /** Rechteckiges Zuschnittteil mit allseitiger Nahtzugabe. */
 const cutRect = (
@@ -300,48 +301,16 @@ const dedupe = (pts: readonly Pt[]): Pt[] => {
   return out;
 };
 
-const zipMaterial = (openingMm: number, spec = 'rv-spiral-5mm'): ExtraMaterial => ({
-  kind: 'zipper',
-  spec,
-  labelKey: 'mat.zipper',
-  amount: Math.round(openingMm + 2 * PRACTICE.zipEndTabMm),
-  unit: 'mm',
-  certainty: 'exact',
-  basisKey: 'basis.formZip',
-  basisValues: { oeffnung: Math.round(openingMm), blende: PRACTICE.zipEndTabMm },
-  purchaseHintKey: 'hint.formZip',
-});
 
-const rangeFinding = (key: BaseDimKey, value: number, min: number, max: number, labelKey: LocalizedKey): Finding => ({
-  ruleId: 'V-G-32',
-  severity: 'error',
-  subject: { kind: 'panel' },
-  values: { mass: labelKey, wert: Math.round(value), min, max },
-  fix: { kind: 'setBaseDim', key, toMm: Math.round(value < min ? min : max) },
-  dismissible: false,
-});
+
+
 
 /** Konstruktionsteil (Faltenstreifen, Deckel, Trenner) — Stoff oder Kontraststoff. */
-const accentMat = (ctx: FormContext): Mat => (ctx.kontrast ? 'contrast' : 'fabric');
+const accentMat = (ctx: FormContext): Mat => accentMatOf(ctx.kontrast);
 
 // ─── Anker-Helfer ────────────────────────────────────────────────────────────
 
-type AnchorKind = 'center' | 'upper' | 'lower';
-
-const foreAnchor = (d: DesignView, side: 'fore-left' | 'fore-right', kind: AnchorKind, roles: readonly ClosureRole[]): SnapAnchor => ({
-  id: `${side}:${kind}`,
-  edge: side,
-  x: side === 'fore-left' ? 0 : d.bookW,
-  y: kind === 'center' ? Math.round(d.bookH / 2) : kind === 'upper' ? Math.round(d.bookH * 0.3) : Math.round(d.bookH * 0.7),
-  nx: side === 'fore-left' ? -1 : 1,
-  ny: 0,
-  tx: 0,
-  ty: 1,
-  zoneLengthMm: Math.round(d.bookH / 3),
-  roles,
-  labelKey: `anchor.${side}.${kind}`,
-  position: kind,
-});
+const foreAnchor: typeof partForeAnchor = (...args) => partForeAnchor(...args);
 
 const topAnchor = (id: string, x: number, roles: readonly ClosureRole[], labelKey: LocalizedKey, zone: number): SnapAnchor => ({
   id,
@@ -358,20 +327,7 @@ const topAnchor = (id: string, x: number, roles: readonly ClosureRole[], labelKe
   position: 'center',
 });
 
-const wrapAnchor = (d: DesignView, kind: AnchorKind, roles: readonly ClosureRole[]): SnapAnchor => ({
-  id: `wrap:${kind}`,
-  edge: 'wrap',
-  x: d.bookW,
-  y: kind === 'center' ? Math.round(d.bookH / 2) : kind === 'upper' ? Math.round(d.bookH * 0.3) : Math.round(d.bookH * 0.7),
-  nx: 1,
-  ny: 0,
-  tx: 0,
-  ty: 1,
-  zoneLengthMm: Math.round(d.bookH / 3),
-  roles,
-  labelKey: `anchor.wrap.${kind}`,
-  position: kind,
-});
+const wrapAnchor: typeof partWrapAnchor = (...args) => partWrapAnchor(...args);
 
 const surfaceAnchor = (id: string, x: number, y: number, roles: readonly ClosureRole[], labelKey: LocalizedKey, zone: number): SnapAnchor => ({
   id,
@@ -388,14 +344,7 @@ const surfaceAnchor = (id: string, x: number, y: number, roles: readonly Closure
   position: 'center',
 });
 
-const foreSet = (d: DesignView, roles: readonly ClosureRole[]): SnapAnchor[] => [
-  foreAnchor(d, 'fore-right', 'center', roles),
-  foreAnchor(d, 'fore-left', 'center', roles),
-  foreAnchor(d, 'fore-right', 'upper', roles),
-  foreAnchor(d, 'fore-left', 'upper', roles),
-  foreAnchor(d, 'fore-right', 'lower', roles),
-  foreAnchor(d, 'fore-left', 'lower', roles),
-];
+const foreSet: typeof partForeSet = (...args) => partForeSet(...args);
 
 /** Reißverschluss-Enden oben (bei Formen mit RV in der Oberkante). */
 const zipPullTop = (d: DesignView): SnapAnchor[] => [
