@@ -13,6 +13,8 @@ import { construct } from '../core/construction';
 import { PRACTICE } from '../core/practice';
 import { buildTemplate } from '../core/project';
 import { PRODUCT_FORMS_ALL } from '../core/forms';
+import { TEMPLATES } from '../core/project';
+import { t } from '../i18n/de';
 
 const built = PRODUCT_FORMS_ALL.map((def) => ({
   id: def.id,
@@ -92,5 +94,16 @@ describe('Mengen sind plausibel zur Baugröße', () => {
       .reduce((a, p) => a + (p.w * p.h * (p.count ?? 1)) / 1e6, 0);
     expect(fabricM2, `${id}: ${fabricM2.toFixed(2)} m²`).toBeGreaterThan(0.05);
     expect(fabricM2, `${id}: ${fabricM2.toFixed(2)} m²`).toBeLessThan(4);
+  });
+});
+
+describe('Der Vorlagen-Bereich beschreibt sich selbst ehrlich', () => {
+  it('die Zahl im Hinweistext ist die Zahl der Karten', () => {
+    // 15 Vorlagen + „leeres Projekt“ = 16 Karten. Der Text darf keine
+    // hartkodierte Zahl mehr enthalten, sonst lügt er beim nächsten Zuwachs.
+    const hint = t('proj.templatesHint', { n: TEMPLATES.length });
+    expect(hint).toContain(String(TEMPLATES.length));
+    expect(hint).not.toMatch(/Drei /);
+    expect(TEMPLATES.length + 1).toBe(16);
   });
 });

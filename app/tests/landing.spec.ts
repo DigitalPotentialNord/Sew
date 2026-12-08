@@ -64,7 +64,8 @@ async function expectActiveForm(page: Page, form: FormExpectation): Promise<void
   await expect(page.locator('.design-title-pill .pill-dim')).toContainText(`${form.face} mm`);
   // Die Formauswahl im Projekt-Tab bestätigt die aktive Grundform eindeutig.
   await tab(page, 'Projekt').click();
-  await expect(page.locator('.form-picker-card[data-form-id]')).toHaveCount(12);
+  // Produkt- und Bauformen stehen gemeinsam im Picker: 12 + 12.
+  await expect(page.locator('.form-picker-card[data-form-id]')).toHaveCount(24);
   await expect(page.locator('.form-picker-card.active')).toHaveCount(1);
   await expect(page.locator(`.form-picker-card[data-form-id="${form.id}"]`)).toHaveAttribute('aria-pressed', 'true');
   await tab(page, 'Designen').click();
@@ -77,10 +78,11 @@ test.describe('Landingpage', () => {
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
     await expect(page.locator('.topbar')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
-    await expect(page.locator('.landing-sub')).toContainText(/Grundform/);
+    // Der Untertitel beschreibt jetzt zwölf durchkonstruierte Produkte.
+    await expect(page.locator('.landing-sub')).toContainText(/Produkte/);
   });
 
-  test('zeigt genau die zwölf Grundvorlagen mit ID, Name, Beschreibung und Maßen', async ({ page }) => {
+  test('zeigt genau die zwölf Bauformen mit ID, Name, Beschreibung und Maßen', async ({ page }) => {
     await openLanding(page);
     await expect(page.locator('.tpl-card')).toHaveCount(12);
 
@@ -135,7 +137,7 @@ test.describe('Landingpage', () => {
   });
 
   for (const form of FORMS) {
-    test(`Auswahl „${form.name}“ öffnet die Sandbox mit genau dieser Grundform`, async ({ page }) => {
+    test(`Auswahl „${form.name}“ öffnet die Sandbox mit genau dieser Bauform`, async ({ page }) => {
       await openLanding(page);
       await page.locator(`.tpl-card[data-template-id="${form.id}"] .tpl-card-action`).click();
       await expectActiveForm(page, form);
@@ -204,7 +206,7 @@ test.describe('Landingpage', () => {
 
   test('Tastatur: Karte per Tab und Enter auswählen', async ({ page }) => {
     await openLanding(page);
-    const action = page.locator('.tpl-card[data-template-id="book"] .tpl-card-action');
+    const action = page.locator('.tpl-card[data-form-id="book"] .tpl-card-action');
     await action.focus();
     await expect(action).toBeFocused();
     await page.keyboard.press('Enter');

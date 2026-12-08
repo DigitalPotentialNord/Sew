@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('Projektvorlagen sind vollständig sichtbar und die Ansicht scrollt nur einmal', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await page.getByRole('tab', { name: /Projekt/ }).click();
   const cards = page.locator('.template-thumb').filter({ has: page.locator('svg.tpl-illu') });
   await expect(cards).toHaveCount(3);

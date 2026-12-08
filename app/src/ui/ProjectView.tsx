@@ -110,7 +110,7 @@ export function ProjectView(): JSX.Element {
 
         <Panel title={t('proj.templates')}>
           <p className="hint" style={{ marginTop: 0, marginBottom: 12 }}>
-            {t('proj.templatesHint')}
+            {t('proj.templatesHint', { n: TEMPLATES.length })}
           </p>
           <div className="template-grid">
             {TEMPLATES.map((tpl) => {

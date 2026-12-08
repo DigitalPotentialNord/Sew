@@ -17,7 +17,7 @@ const tab = (page: Page, label: string) => page.getByRole('tab', { name: new Reg
 async function loadSchmuck(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.canvas-svg')).toBeVisible();
   await tab(page, 'Projekt').click();
@@ -40,14 +40,18 @@ test.describe('1 — Start und Vorlage', () => {
 
     await page.goto('/');
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    // Die Landingpage zeigt alle zwölf Grundvorlagen.
+    // Die Landingpage zeigt zwölf Produkte und zwölf Bauformen; die
+    // Bauform-Karten tragen die Klasse .tpl-card.
     await expect(page.locator('.tpl-card')).toHaveCount(12);
-    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+    await expect(page.locator('.prod-card')).toHaveCount(12);
+    await expect(page.locator('[data-template-id]')).toHaveCount(24);
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
     await tab(page, 'Projekt').click();
 
     const cards = page.locator('.template-card');
-    await expect(cards).toHaveCount(4); // 3 Vorlagen + "leeres Projekt"
+    // 3 Altprojekte + 12 Produktvorlagen + "leeres Projekt".
+    await expect(cards).toHaveCount(16);
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
       await expect(page.getByText(name, { exact: true })).toBeVisible();
     }
@@ -62,7 +66,7 @@ test.describe('1 — Start und Vorlage', () => {
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
       await page.goto('/');
       await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-      await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+      await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
       await expect(page.locator('.topbar')).toBeVisible();
       await tab(page, 'Projekt').click();
       await page.getByRole('button', { name: new RegExp(name) }).first().click();

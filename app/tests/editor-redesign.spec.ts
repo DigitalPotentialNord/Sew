@@ -21,7 +21,9 @@ test.describe('Starter-Erfahrung', () => {
     const landing = page.locator('[data-testid="landing-page"]');
     await expect(landing).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
+    // Zwölf Bauformen als .tpl-card, dazu zwölf Produkte als .prod-card.
     await expect(page.locator('.tpl-card')).toHaveCount(12);
+    await expect(page.locator('.prod-card')).toHaveCount(12);
 
     // Jede Vorlage hat eine eigene Illustration mit geschlossenem und
     // geöffnetem Zustand — nicht nur ein austauschbares Symbol.
@@ -45,7 +47,7 @@ test.describe('Starter-Erfahrung', () => {
       await expect(card.locator('[data-view="open"]'), id).toHaveCount(1);
     }
 
-    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     await expect(page.locator('.canvas-svg')).toBeVisible();
     await expect(page).toHaveURL(/#\/sandbox$/);
     await expect(page.locator('.design-title-pill')).toContainText(/Mäppchen/i);
@@ -73,7 +75,7 @@ test.describe('Kerninteraktionen (Walkthrough)', () => {
   async function openSchmuck(page: Page): Promise<void> {
     await page.goto('/');
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
     await tab(page, 'Projekt').click();
     await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();

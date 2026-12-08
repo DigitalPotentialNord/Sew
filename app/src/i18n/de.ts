@@ -648,7 +648,7 @@ export const de = {
   'proj.saved': 'Gespeichert',
   'proj.restore': 'Wiederherstellen',
   'proj.templates': 'Vorlagen',
-  'proj.templatesHint': 'Drei fertige Projekte — im Editor vollständig bearbeitbar.',
+  'proj.templatesHint': '{n} fertige Projekte — im Editor vollständig bearbeitbar.',
   'proj.myProjects': 'Meine Projekte',
   'proj.noProjects': 'Noch nichts gespeichert.',
   'proj.libraryCount': '{n} / {max} Projekte',
