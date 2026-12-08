@@ -283,7 +283,18 @@ function toiletryLayout(base: ProjectBase): InteriorLayout {
   // mindestens `nz` Platz. Das ist die Bedingung von V-G-24 — sie wird hier
   // vorab eingehalten, statt sie hinterher als Warnung zu erzeugen.
   const pocketClearance = PRACTICE.seamAllowanceMm;
-  const bottleH = Math.max(50, Math.min(h - pocketClearance - 40, Math.round(d * 1.2)));
+  // Drei Zeilen müssen in `h` passen: Flaschen oben, Kleinteile, Netz unten.
+  // Die Höhen folgen deshalb dem Platz (55 / 25 / 20 %), nicht festen Wunsch-
+  // maßen — sonst wirbt die Vorlage mit 160 mm Höhe, die sie nicht bauen kann.
+  // Drei Zeilen + Nahtreserve müssen in `h` passen. `h` ist bereits die
+  // Innenfläche (Rand + Sicherheitsabstand abgezogen) — hier wird NICHT noch
+  // einmal ein Mindestwert darübergelegt, sonst sprengt die Summe die Fläche.
+  const usable = Math.max(60, h - pocketClearance);
+  // Fensterhöhe (M17) hat eine harte Untergrenze; die Zeile darf sie nicht
+  // unterschreiten, sonst schlägt die Modulprüfung zu.
+  const netH = Math.max(minHeightOf('M17', { blendenHoehe: 18 }), Math.round(usable * 0.22));
+  const smallH = Math.max(28, Math.round(usable * 0.20));
+  const bottleH = Math.max(36, Math.min(Math.round(d * 1.2), usable - netH - smallH));
   // Zwei Flaschenfächer oben (breit, tief), darunter ein geteiltes Fach.
   const half = split(2, w) as [number, number];
   return {
@@ -293,15 +304,15 @@ function toiletryLayout(base: ProjectBase): InteriorLayout {
       { typeId: 'M01', row: 0, params: { breite: half[0], hoehe: bottleH, saum: 'einschlag', saumbreite: 12, inhaltTiefe: Math.min(25, Math.round(d / 4)) } },
       { typeId: 'M01', row: 0, side: 'right', params: { breite: half[1], hoehe: bottleH, saum: 'einschlag', saumbreite: 12, inhaltTiefe: Math.min(25, Math.round(d / 4)) } },
       // Rechte Fläche trägt die Kleinteile: geteiltes Steckfach für Tiegel.
-      { typeId: 'M02', row: 1, side: 'right', params: { breite: Math.max(80, Math.round(w * 0.85)), hoehe: Math.max(45, Math.round(h * 0.22)), faecher: Math.max(2, Math.min(5, Math.round(w / 60))) } },
+      { typeId: 'M02', row: 1, side: 'right', params: { breite: Math.max(80, Math.round(w * 0.85)), hoehe: smallH, faecher: Math.max(2, Math.min(5, Math.round(w / 60))) } },
       // M17 Netz-RV-Fach auf der linken Fläche: der Standard für nasse Kleinteile.
-      { typeId: 'M17', row: 2, params: { breite: Math.max(60, Math.round(w * 0.9)), hoehe: Math.max(70, Math.round(h * 0.22)), blendenHoehe: 18, inhaltTiefe: 6 } },
+      { typeId: 'M17', row: 2, params: { breite: Math.max(60, Math.round(w * 0.9)), hoehe: netH, blendenHoehe: 18, inhaltTiefe: 6 } },
       // Rechte Fläche: flaches RV-Fach für Tuben und Tiegel — bewusst KEIN
       // zweites Netzfenster: zwei Fenster mit Reißverschluss lägen sich beim
       // Zuklappen mit ihren Schiebern gegenüber (V-G-25).
       // (Steckfach statt RV-Tasche: ein Reißverschluss gegenüber dem Netz-
       // fenster würde beim Zuklappen auf dessen Schieber treffen.)
-      { typeId: 'M01', row: 2, side: 'right', params: { breite: Math.max(60, Math.round(w * 0.8)), hoehe: Math.max(50, Math.round(h * 0.2)), saum: 'saum', saumbreite: 10, inhaltTiefe: 0 } },
+      { typeId: 'M01', row: 2, side: 'right', params: { breite: Math.max(60, Math.round(w * 0.8)), hoehe: netH, saum: 'saum', saumbreite: 10, inhaltTiefe: 0 } },
     ],
   };
 }
@@ -402,32 +413,58 @@ function insertLayout(base: ProjectBase): InteriorLayout {
   return { rowNames: ['Flasche', 'Wertsachen', 'Tablet'], modules };
 }
 
+/**
+ * Ein Akkordeon-Fachblatt (M18) passend zur Fläche.
+ *
+ * M18 kennt kein Höhenfeld — die Bauhöhe ergibt sich aus Vorderhöhe und
+ * Stufenversatz. Wer hier `hoehe` setzt, setzt nichts. Die Vorderhöhe wird
+ * deshalb so gewählt, dass das fertige Blatt in die Fläche passt.
+ */
+function stagePanel(w: number, rowH: number, stages: number): LayoutModule {
+  const n = Math.max(1, Math.min(4, Math.round(stages)));
+  const step = 24; // Standard-Stufenversatz von M18
+  // Die FERTIGE Blatthöhe ist das, was die Zeile kostet: vorderHoehe + (n−1)·step.
+  // Beide Flächen müssen deshalb dieselbe Blatthöhe haben, sonst wird eine
+  // Seite unnötig hoch und sprengt die Zeile.
+  const front = Math.max(45, Math.min(160, Math.round(rowH - (n - 1) * step)));
+  return {
+    typeId: 'M18',
+    row: 0,
+    params: { breite: Math.max(60, Math.min(280, Math.round(w * 0.92))), stufen: n, vorderHoehe: front, stufenVersatz: step },
+  };
+}
+
 function accordionLayout(base: ProjectBase): InteriorLayout {
   const b = normalizeBase(base);
   const { w, h } = innerBox(b);
   const leaves = optNum(b.options, 'faecher', 3);
+  // Höchstes Blatt = 3 Stufen; das bestimmt die Zeilenhöhe. 2 Stufen bekommen
+  // dieselbe Blatthöhe (mehr Vorderhöhe), damit die Zeile nicht schief wird.
+  const maxStages = Math.min(4, Math.max(2, leaves));
+  const step = 24;
+  const minPanel = 45 + (maxStages - 1) * step; // 45 mm ist M18s kleinste Vorderhöhe
+  // Die Zeile darf bis auf die Bandzeile (30 mm) die ganze Fläche nutzen.
+  const panelH = Math.max(minPanel, Math.min(160 + (maxStages - 1) * step, h - 34));
   const modules: LayoutModule[] = [
     // Fachblätter: 92 % der Breite — bei 100 % meldet die Layout-Prüfung
     // „Zeile zu voll“ (V-G-08), obwohl das Akkordeon bewusst randlos füllt.
-    { typeId: 'M18', row: 0, params: { breite: Math.max(60, Math.round(w * 0.92)), hoehe: Math.max(60, Math.round(h * 0.5)), etagen: Math.min(3, leaves) } },
+    // M18 hat KEIN `hoehe`-Feld: die Bauhöhe ist vorderHoehe + (stufen−1)·Versatz.
+    // Deshalb wird hier die Vorderhöhe gesteuert, nicht eine (unbekannte) Höhe.
+    stagePanel(w, panelH, leaves),
   ];
   // Zweite Fläche: ein zweites Etagenfach, damit das Akkordeon beim Aufklappen
   // nicht nur auf einer Seite Taschen zeigt.
   if (leaves > 1) {
-    modules.push({
-      typeId: 'M18',
-      row: 0,
-      side: 'right',
-      params: { breite: Math.max(60, Math.round(w * 0.92)), hoehe: Math.max(60, Math.round(h * 0.4)), etagen: Math.min(3, Math.max(1, leaves - 1)) },
-    });
+    modules.push({ ...stagePanel(w, panelH, Math.max(1, leaves - 1)), row: 0, side: 'right' });
   }
-  // Verschluss als echtes Bauteil: Klett (M23) oder Band (M19).
-  modules.push(
-    optStr(b.options, 'verschluss', 'band') === 'klett'
-      ? { typeId: 'M23', row: 1, params: {} }
-      : { typeId: 'M19', row: 1, params: { laenge: Math.max(240, Math.round(2 * b.heightMm * 0.6)), breite: 25 } },
-  );
-  return { rowNames: ['Fächer', 'Verschluss'], modules };
+  // Der Verschluss ist bei dieser Form ein ZUSCHNITTTEIL (`pieces()` liefert
+  // Band oder Klettsteg) — kein Snap-on-Modul. Ein M23 (Magnet) bräuchte einen
+  // Magnetanker, den das Akkordeon nicht hat (V-G-35); ein M19 (Bindeband)
+  // existiert doppelt, weil das Band schon im Zuschnitt liegt. Deshalb bleibt
+  // die Verschlusszeile bei der Bandwahl leer und die Form trägt ihren
+  // Verschluss selbst (`builtInClosure`).
+  void optStr(b.options, 'verschluss', 'band');
+  return { rowNames: ['Fächer'], modules };
 }
 
 function rollLayout(base: ProjectBase): InteriorLayout {
@@ -653,6 +690,38 @@ export function interiorLayout(base: ProjectBase): InteriorLayout | null {
 }
 
 /**
+ * Mindestmaße, die eine Produktform für ihre gewählten Optionen braucht.
+ *
+ * Warum das hier steht und nicht in der Form: das Innenlayout und die
+ * Optionen kennen die Wahrheit („A3 braucht 297 × 420 mm Papier“), die
+ * Formprüfung meldet nur den Fehler. Wer eine Option wählt, die nicht in die
+ * aktuelle Fläche passt, soll die Fläche mitwachsen sehen — nicht in einem
+ * Fehler landen, den er selbst nicht ausgelöst hat.
+ *
+ * Gibt `null` zurück, wenn keine Vergrößerung nötig ist.
+ */
+export function minDimsFor(base: ProjectBase): { widthMm?: number; heightMm?: number; spineWidthMm?: number } | null {
+  const b = normalizeBase(base);
+  if (!isProductFormId(b.form)) return null;
+  // Nur die Fälle, in denen eine Option ein physisches Mindestmaß setzt.
+  if (b.form === 'accordion') {
+    // Jedes Fachblatt braucht 10 mm Bund; gewählt werden 2–5 Blätter.
+    const leaves = optNum(b.options, 'faecher', 3);
+    const needSpine = 10 * leaves;
+    return b.spineWidthMm < needSpine ? { spineWidthMm: needSpine } : null;
+  }
+  if (b.form === 'art-portfolio') {
+    const format = optStr(b.options, 'format', 'a4');
+    const need = format === 'a3' ? { w: 297, h: 420 } : { w: 210, h: 297 };
+    const out: { widthMm?: number; heightMm?: number } = {};
+    if (b.widthMm < need.w + 20) out.widthMm = need.w + 20;
+    if (b.heightMm < need.h + 20) out.heightMm = need.h + 20;
+    return Object.keys(out).length ? out : null;
+  }
+  return null;
+}
+
+/**
  * Baut die Modul-Instanzen für ein Projekt. `makeInstance` kommt von außen, weil
  * die ID-Erzeugung im Store liegt (und damit testbar bleibt).
  */
@@ -711,11 +780,18 @@ export function relayoutInterior(
   if (!isProductFormId(p.base.form)) return p;
   const layout = interiorLayout(p.base);
   if (!layout) return p;
-  const current = p.modules
-    .filter((m) => !moduleDef(m.typeId).exterior)
-    .map((m) => m.typeId)
-    .join(',');
-  const derived = layout.modules.map((m) => m.typeId).join(',');
+  // Vergleichbare Sequenz: das Layout führt Außen-Module (Band, Griff,
+  // Reißverschluss-Zuglasche) mit, das Projekt hält sie in eigenen Einträgen.
+  // Beide Seiten müssen deshalb auf dieselbe Menge gebracht werden — sonst
+  // gilt jedes Layout mit Außenverschluss als „vom Nutzer verändert“ und wird
+  // stillschweigend nie mehr aktualisiert.
+  const interiorOf = (mods: readonly { typeId: ModuleTypeId }[]): string =>
+    mods
+      .filter((m) => !moduleDef(m.typeId).exterior)
+      .map((m) => m.typeId)
+      .join(',');
+  const current = interiorOf(p.modules);
+  const derived = interiorOf(layout.modules);
   if (!opts.force && current !== '' && current !== derived) return p;
   const rowSpecs = layout.rowNames.map((name, i) => ({ id: `r${i + 1}`, name }));
   const keptExterior = p.modules.filter((m) => moduleDef(m.typeId).exterior);

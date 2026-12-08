@@ -165,7 +165,10 @@ const BOXY_POUCH: BaseFormDef = {
   },
   extraMaterials: (b) => {
     const out: ExtraMaterial[] = [
-      zipMaterial(2 * b.widthMm + b.heightMm),
+      // EINE Formel für Einkauf und Anleitung. Zuvor stand hier 2·B+H
+      // gegen 2·(B+H) in der Anleitung — bis zu 296 mm zu wenig
+      // Reißverschluss gekauft, während die Anleitung mehr verlangte.
+      zipMaterial(standardZipLengthMm(2 * (b.widthMm + b.heightMm))),
     ];
     if (optStr(b.options, 'griff', 'lasche') === 'lasche') {
       out.push(webbingMaterial(160, 25));
@@ -469,9 +472,9 @@ const ACCORDION: BaseFormDef = {
   category: 'aufbewahrung',
   featureKeys: ['product.accordion.f1', 'product.accordion.f2', 'product.accordion.f3'],
   dims: [
-    dim('widthMm', 'product.accordion.dim.widthMm', 200, 320, 5),
-    dim('heightMm', 'product.accordion.dim.heightMm', 120, 240, 5),
-    dim('spineWidthMm', 'product.accordion.dim.spineWidthMm', 15, 45, 1, {
+    dim('widthMm', 'product.accordion.dim.widthMm', 235, 320, 5),
+    dim('heightMm', 'product.accordion.dim.heightMm', 140, 240, 5),
+    dim('spineWidthMm', 'product.accordion.dim.spineWidthMm', 23, 50, 1, {
       helpKey: 'product.accordion.dim.spineWidthMm.help',
     }),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 20, 2),
@@ -615,8 +618,8 @@ const ACCORDION: BaseFormDef = {
   closeOp: { titleKey: 'product.accordion.op.close', values: {} },
   validate: (b) => {
     const out: Finding[] = [];
-    if (b.widthMm < 200 || b.widthMm > 320) out.push(rangeFinding('widthMm', b.widthMm, 200, 320, 'product.accordion.dim.widthMm'));
-    if (b.heightMm < 120 || b.heightMm > 240) out.push(rangeFinding('heightMm', b.heightMm, 120, 240, 'product.accordion.dim.heightMm'));
+    if (b.widthMm < 235 || b.widthMm > 320) out.push(rangeFinding('widthMm', b.widthMm, 235, 320, 'product.accordion.dim.widthMm'));
+    if (b.heightMm < 140 || b.heightMm > 240) out.push(rangeFinding('heightMm', b.heightMm, 140, 240, 'product.accordion.dim.heightMm'));
     const leaves = optNum(b.options, 'faecher', 3);
     const depthPerLeaf = b.spineWidthMm / Math.max(1, leaves);
     if (depthPerLeaf < 10) {
@@ -672,7 +675,7 @@ const ROLL_ORGANIZER: BaseFormDef = {
     dim('widthMm', 'product.roll.dim.widthMm', 200, 320, 5, {
       helpKey: 'product.roll.dim.widthMm.help',
     }),
-    dim('heightMm', 'product.roll.dim.heightMm', 340, 620, 10, {
+    dim('heightMm', 'product.roll.dim.heightMm', 420, 600, 10, {
       helpKey: 'product.roll.dim.heightMm.help',
     }),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 30, 2),
@@ -786,7 +789,7 @@ const ROLL_ORGANIZER: BaseFormDef = {
   validate: (b) => {
     const out: Finding[] = [];
     if (b.widthMm < 200 || b.widthMm > 320) out.push(rangeFinding('widthMm', b.widthMm, 200, 320, 'product.roll.dim.widthMm'));
-    if (b.heightMm < 340 || b.heightMm > 620) out.push(rangeFinding('heightMm', b.heightMm, 340, 620, 'product.roll.dim.heightMm'));
+    if (b.heightMm < 420 || b.heightMm > 600) out.push(rangeFinding('heightMm', b.heightMm, 420, 600, 'product.roll.dim.heightMm'));
     const strips = optNum(b.options, 'kanelleiste', 2);
     if (strips * 70 > b.heightMm - 60) {
       out.push({

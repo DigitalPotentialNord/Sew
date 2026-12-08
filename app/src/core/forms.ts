@@ -49,7 +49,7 @@ export { optBool, optNum, optStr } from './form-parts';
 // Produktformen: eigenes Modul (kein Zyklus, da es nur TYPEN aus
 // `form-types.ts` zieht). Hier registriert, damit `FORMS` die eine Wahrheit
 // für alle Vorlagen bleibt.
-import { PRODUCT_FORMS, PRODUCT_FORM_IDS } from './product-forms-a';
+import { PRODUCT_FORMS } from './product-forms-a';
 import { PRODUCT_FORMS_B } from './product-forms-b';
 import { PRODUCT_FORMS_C } from './product-forms-c';
 
@@ -1425,12 +1425,19 @@ export function isBaseFormId(id: unknown): id is BaseFormId {
 }
 
 /** Ist die Form ein konkretes Produkt (im Gegensatz zu einer Bauform)? */
-export function isProductFormId(id: unknown): id is BaseFormId {
-  if (typeof id !== 'string') return false;
-  return PRODUCT_FORM_IDS.includes(id as BaseFormId);
-}
-
 const PRODUCT_BY_ID = new Map<string, BaseFormDef>(PRODUCT_FORMS_ALL.map((f) => [f.id, f]));
+
+/**
+ * Ist das eine Produktform (eine der zwölf konkreten Produkte)?
+ *
+ * ACHTUNG: gefragt wird gegen `PRODUCT_FORMS_ALL` — also gegen ALLE drei
+ * Gruppen (A/B/C). `PRODUCT_FORM_IDS` aus `product-forms-a.ts` enthält nur
+ * Gruppe A; wer dagegen prüft, hält acht der zwölf Produkte für Bauformen und
+ * überspringt ihr Innenlayout.
+ */
+export function isProductFormId(id: unknown): id is BaseFormId {
+  return typeof id === 'string' && PRODUCT_BY_ID.has(id);
+}
 
 /** Produktform-Definition oder `undefined` (Bauformen haben keine Kategorie). */
 export function productFormDef(id: BaseFormId): BaseFormDef | undefined {

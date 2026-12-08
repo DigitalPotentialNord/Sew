@@ -269,7 +269,14 @@ describe('Auswahl: jede der 24 Karten ist anklickbar und übergibt ihre echte ID
       const s = useStore.getState();
       expect(s.project.base.form, form.id).toBe(form.id);
       expect(s.project.name, form.id).toBe(t(form.nameKey));
-      expect(s.project.modules, form.id).toEqual([]);
+      // Eine Produktform ist ein fertiges Produkt und bringt ihr Innenleben
+      // mit; eine Bauform startet als leeres Blatt. Beides muss fehlerfrei
+      // sein — nur ein leeres Blatt ist bei einem Produkt ein Fehler.
+      if (form.hookKind === 'product') {
+        expect(s.project.modules.length, `${form.id} startet ohne Innenleben`).toBeGreaterThan(0);
+      } else {
+        expect(s.project.modules, form.id).toEqual([]);
+      }
       expect(s.pendingDiscard, form.id).toBeNull();
       // Genau ein aktueller Stand, kein Bibliothekseintrag (kein doppeltes Projekt).
       expect(s.library, form.id).toEqual([]);

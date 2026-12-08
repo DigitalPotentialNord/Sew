@@ -46,10 +46,10 @@ const ART_PORTFOLIO: BaseFormDef = {
     dim('widthMm', 'product.portfolio.dim.widthMm', 240, 340, 10, {
       helpKey: 'product.portfolio.dim.widthMm.help',
     }),
-    dim('heightMm', 'product.portfolio.dim.heightMm', 320, 460, 10, {
+    dim('heightMm', 'product.portfolio.dim.heightMm', 320, 470, 10, {
       helpKey: 'product.portfolio.dim.heightMm.help',
     }),
-    dim('spineWidthMm', 'product.portfolio.dim.spineWidthMm', 15, 50, 1),
+    dim('spineWidthMm', 'product.portfolio.dim.spineWidthMm', 16, 50, 1),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 20, 2),
   ],
   options: [
@@ -173,7 +173,7 @@ const ART_PORTFOLIO: BaseFormDef = {
   validate: (b) => {
     const out: Finding[] = [];
     if (b.widthMm < 240 || b.widthMm > 340) out.push(rangeFinding('widthMm', b.widthMm, 240, 340, 'product.portfolio.dim.widthMm'));
-    if (b.heightMm < 320 || b.heightMm > 460) out.push(rangeFinding('heightMm', b.heightMm, 320, 460, 'product.portfolio.dim.heightMm'));
+    if (b.heightMm < 320 || b.heightMm > 470) out.push(rangeFinding('heightMm', b.heightMm, 320, 470, 'product.portfolio.dim.heightMm'));
     const format = optStr(b.options, 'format', 'a4');
     const need = format === 'a3' ? { w: 297, h: 420 } : { w: 210, h: 297 };
     if (b.heightMm < need.h + 20) {
@@ -225,7 +225,7 @@ const CRAFT_CASE: BaseFormDef = {
   featureKeys: ['product.craft.f1', 'product.craft.f2', 'product.craft.f3'],
   dims: [
     dim('widthMm', 'product.craft.dim.widthMm', 220, 300, 5),
-    dim('heightMm', 'product.craft.dim.heightMm', 200, 360, 5, {
+    dim('heightMm', 'product.craft.dim.heightMm', 245, 360, 5, {
       helpKey: 'product.craft.dim.heightMm.help',
     }),
     dim('spineWidthMm', 'product.craft.dim.spineWidthMm', 30, 80, 2),
@@ -303,7 +303,10 @@ const CRAFT_CASE: BaseFormDef = {
     // Bindeband: die Mappe wird mit einem breiten Band verschlossen, das
     // um den Rücken läuft. Der Verschluss ist damit Teil des Zuschnitts —
     // kein Modul, das man vergessen kann.
-    const bandLen = 2 * (d.bookH + d.spineW) - 40 + PRACTICE.rollTieTailMm;
+    // Ein Band, das den Rücken EINMAL umläuft: Höhe + Bund + Zugabe zum
+    // Verknoten. (Vorher stand hier 2 · (Höhe + Bund) — das ergab ein 1 Meter
+    // langes Band für eine 260 mm breite Mappe.)
+    const bandLen = d.bookH + d.spineW + PRACTICE.rollTieTailMm;
     out.push({
       spec: cutRect('bindeband', 'product.craft.piece.tie', PRACTICE.rollTieWidthMm + 2 * nz, bandLen + 2 * nz, nz, accent(ctx), 'closure', {
         noteKey: 'note.craft.tie',
@@ -324,7 +327,7 @@ const CRAFT_CASE: BaseFormDef = {
   },
   extraMaterials: (b) => {
     const d = CRAFT_CASE.design(b);
-    const bandLen = 2 * (d.bookH + d.spineW) - 40 + PRACTICE.rollTieTailMm;
+    const bandLen = d.bookH + d.spineW + PRACTICE.rollTieTailMm;
     return [webbingMaterial(bandLen, PRACTICE.rollTieWidthMm)];
   },
   operations: (b) => {
@@ -342,7 +345,7 @@ const CRAFT_CASE: BaseFormDef = {
   validate: (b) => {
     const out: Finding[] = [];
     if (b.widthMm < 220 || b.widthMm > 300) out.push(rangeFinding('widthMm', b.widthMm, 220, 300, 'product.craft.dim.widthMm'));
-    if (b.heightMm < 200 || b.heightMm > 360) out.push(rangeFinding('heightMm', b.heightMm, 200, 360, 'product.craft.dim.heightMm'));
+    if (b.heightMm < 245 || b.heightMm > 360) out.push(rangeFinding('heightMm', b.heightMm, 245, 360, 'product.craft.dim.heightMm'));
     const needle = optStr(b.options, 'nadellaenge', 'lang') === 'lang' ? 200 : 150;
     if (needle + 20 > b.heightMm) {
       out.push({
@@ -385,7 +388,7 @@ const TRAVEL_WALLET: BaseFormDef = {
     dim('heightMm', 'product.wallet.dim.heightMm', 130, 200, 5, {
       helpKey: 'product.wallet.dim.heightMm.help',
     }),
-    dim('spineWidthMm', 'product.wallet.dim.spineWidthMm', 12, 30, 1),
+    dim('spineWidthMm', 'product.wallet.dim.spineWidthMm', 15, 30, 1),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 20, 2),
   ],
   options: [
@@ -527,7 +530,7 @@ const LUNCH_BAG: BaseFormDef = {
   category: 'alltag',
   featureKeys: ['product.lunch.f1', 'product.lunch.f2', 'product.lunch.f3'],
   dims: [
-    dim('widthMm', 'product.lunch.dim.widthMm', 200, 300, 5),
+    dim('widthMm', 'product.lunch.dim.widthMm', 220, 300, 5),
     dim('heightMm', 'product.lunch.dim.heightMm', 140, 240, 5),
     dim('spineWidthMm', 'product.lunch.dim.spineWidthMm', 100, 180, 5, {
       helpKey: 'product.lunch.dim.spineWidthMm.help',
@@ -661,7 +664,11 @@ const LUNCH_BAG: BaseFormDef = {
     return out;
   },
   extraMaterials: (b) => {
-    const out: ExtraMaterial[] = [zipMaterial(b.widthMm)];
+    // Einkauf und Anleitung müssen dieselbe Zahl nennen. Die Anleitung nennt
+    // die handelsübliche Länge (standardZipLengthMm), also muss die
+    // Einkaufsliste mindestens diese Länge enthalten — vorher stand hier die
+    // reine Öffnung, 36 mm zu wenig.
+    const out: ExtraMaterial[] = [zipMaterial(standardZipLengthMm(b.widthMm))];
     if (optStr(b.options, 'griff', 'tragegriff') === 'tragegriff') {
       out.push(webbingMaterial(300, 30));
     }
@@ -682,7 +689,7 @@ const LUNCH_BAG: BaseFormDef = {
   closeOp: { titleKey: 'product.lunch.op.close', values: {} },
   validate: (b) => {
     const out: Finding[] = [];
-    if (b.widthMm < 200 || b.widthMm > 300) out.push(rangeFinding('widthMm', b.widthMm, 200, 300, 'product.lunch.dim.widthMm'));
+    if (b.widthMm < 220 || b.widthMm > 300) out.push(rangeFinding('widthMm', b.widthMm, 220, 300, 'product.lunch.dim.widthMm'));
     if (b.heightMm < 140 || b.heightMm > 240) out.push(rangeFinding('heightMm', b.heightMm, 140, 240, 'product.lunch.dim.heightMm'));
     if (b.spineWidthMm < 100 || b.spineWidthMm > 180) out.push(rangeFinding('spineWidthMm', b.spineWidthMm, 100, 180, 'product.lunch.dim.spineWidthMm'));
     // Eine Brotdose ist 60 mm hoch; darunter ist das Produkt nutzlos.

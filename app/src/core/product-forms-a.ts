@@ -169,7 +169,7 @@ const TOILETRY_HANG: BaseFormDef = {
     dim('spineWidthMm', 'product.toiletry.dim.spineWidthMm', 40, 90, 2, {
       helpKey: 'product.toiletry.dim.spineWidthMm.help',
     }),
-    dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 40, 2),
+    dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 34, 2),
   ],
   options: [
     {
@@ -853,10 +853,18 @@ export const PRODUCT_FORMS: readonly BaseFormDef[] = [
   TECH_ORGANIZER,
 ];
 
-export const PRODUCT_FORM_IDS: readonly BaseFormId[] = PRODUCT_FORMS.map((f) => f.id);
+/**
+ * IDs der Produktformen aus Gruppe A — **nur** diese Datei.
+ * Für „ist das eine Produktform?" immer `isProductFormId` aus `forms.ts`
+ * benutzen (das kennt alle drei Gruppen). Siehe Kommentar dort.
+ */
+export const PRODUCT_FORM_IDS_GROUP_A: readonly BaseFormId[] = PRODUCT_FORMS.map((f) => f.id);
+/** @deprecated Nutze `isProductFormId` aus `forms.ts` (alle Gruppen) oder `PRODUCT_FORM_IDS_GROUP_A`. */
+export const PRODUCT_FORM_IDS = PRODUCT_FORM_IDS_GROUP_A;
 export const PRODUCT_FORM_BY_ID = new Map<string, BaseFormDef>(PRODUCT_FORMS.map((f) => [f.id, f]));
 
-export function isProductFormId(id: unknown): id is BaseFormId {
+/** @deprecated Nutze `isProductFormId` aus `forms.ts` — dieses kennt nur Gruppe A. */
+export function isProductFormIdGroupA(id: unknown): id is BaseFormId {
   return typeof id === 'string' && PRODUCT_FORM_BY_ID.has(id);
 }
 
