@@ -257,6 +257,75 @@ Box-Konstruktion — sie werden **nicht** als zwei identische Formen gebaut,
 sondern als Box mit **unterschiedlichen Optionssätzen** (Pinselhalter vs.
 weiter RV).
 
+### 3.1 Redundanzprüfung der fünf Verdachtspaare
+
+Die Anforderung nennt fünf Paare, die sich überschneiden könnten. Geprüft wurde
+nicht nach Gefühl, sondern an drei harten Kriterien aus der Konstruktion:
+**gemeinsame Module** (Jaccard-Index der Modultypen), **Fertigmaße**
+(geschlossen) und **Verschlussmechanik**. Messwerte aus
+`construct(buildTemplate(id))`, Branch `arena/2c98dd5a-sew`.
+
+| Paar | Maße A / B | gemeinsame Module | Jaccard | Urteil |
+| --- | --- | --- | ---: | --- |
+| `makeup-case` / `toiletry-hang` | 240×170×70 / 240×220×60 | **keine** | 0,00 | **keine Redundanz** |
+| `boxy-pouch` / `makeup-case` | 200×120×80 / 240×170×70 | **keine** | 0,00 | **keine Redundanz** |
+| `boxy-pouch` / `toiletry-hang` | 200×120×80 / 240×220×60 | M01, M02 | 0,67 | Überlappung, aber andere Silhouette |
+| `tech-organizer` / `bag-insert` | 220×300×30 / 280×160×120 | M01 | 0,25 | **keine Redundanz** |
+| `roll-organizer` / `craft-case` | 280×43×43 / 260×350×40 | M06, M16 | 0,33 | Überlappung, aber andere Funktion |
+| `travel-wallet` / `art-portfolio` | 230×190×20 / 300×400×30 | M01 | 0,20 | **keine Redundanz** |
+
+**Einzelurteile:**
+
+1. **`makeup-case` vs. `toiletry-hang` — behalten beide.** Der Kulturbeutel ist
+   eine hängende Klappform mit Aufhängung (`aufhaengung`) und beschichtetem
+   Futter; das Make-up-Etui ist eine stehende Box mit Pinselwand (`pinselwand`)
+   und RV-Deckel (`deckel`). Kein gemeinsames Modul, andere Aufstellmechanik.
+   Wer eines kauft, kauft nicht das andere.
+
+2. **`boxy-pouch` vs. Make-up-Etuis — behalten beide.** Die Boxy Pouch hat
+   *keine* Fächer im Deckel; sie ist ein Volumenbeutel mit Grifflasche. Das
+   Make-up-Etui lebt von der stehenden Pinselwand im Deckel. Die gemeinsame
+   Basis (Boxform) ist Konstruktionsdetail, nicht Produktduplikat.
+
+3. **`tech-organizer` vs. „generische Fächer“ — behalten.** Der Tech-Organizer
+   ist die einzige Vorlage mit Tablett-Fachwand (`tablet-wand`), Polsterlage
+   (`polsterung`) und Netzfenster (`netzfenster`). Ein generisches Steckfach
+   schützt kein Tablet. Nur M01 gemeinsam (Jaccard 0,25).
+
+4. **`roll-organizer` vs. `craft-case` — behalten, aber Grenze dokumentieren.**
+   Beide nutzen M06 (Kanal-Leiste) und M16 (Scherenfach) — das ist die echte
+   Überlappung (Jaccard 0,33). Unterschied: die Wickelrolle (280×43×43
+   gerollt) schützt Nadeln/Stäbchen flach und hängt nicht; der Craft-Organizer
+   (260×350×40, aufgeschlagen 560 mm) hat zusätzlich RV-Zubehörfach (M14),
+   Maßbandfach (M15) und ein langes Bindeband. **Grenze:** wer nur Nadeln
+   verstauen will, braucht die Wickelrolle; wer Schere + Zubehör + Maßband
+   mitnimmt, den Craft-Organizer. Überschneidung bleibt bei „Nadeln + Schere“.
+   → *Nicht* zusammenlegen: die Konstruktionsreihenfolge unterscheidet sich
+   (Wickelrolle rollt, Craft-Organizer klappt).
+
+5. **`travel-wallet` vs. Dokumenten-Organizer (`art-portfolio`) — behalten
+   beide.** Reise-Wallet: 230×190×20, Kartensteckfächer (`kartenfaecher`),
+   Passfach, RV-Sicherheitsfach. Art Portfolio: 300×400×30, A4/A3-Format,
+   Deckelplatten, Stifthalter. Nur M01 gemeinsam (Jaccard 0,20). Das eine
+   passt in die Jackentasche, das andere trägt Zeichenblöcke.
+
+### 3.2 Ergebnis: 12 von 12 gerechtfertigt
+
+Gemessen an Modulüberschneidung und Aufstellmechanik ist **keine** der zwölf
+Vorlagen ein Duplikat einer anderen. Die zwei Paare mit echter Überschneidung
+(`roll-organizer`/`craft-case`, `boxy-pouch`/`toiletry-hang`) unterscheiden
+sich im *Wie*, nicht im *Was*: gerollt vs. geklappt, hängend vs. stehend.
+
+**Empfehlung: alle zwölf behalten.** Eine Reduktion auf z. B. neun würde drei
+kommerziell belegte Kategorien entfernen (siehe § 2: alle zwölf sind als
+Schnittmuster mit Preis $8–15 und aktiver Nachfrage belegt), ohne dass eine
+verbleibende Vorlage deren Funktion übernimmt.
+
+Die Aufräumarbeit liegt nicht im Streichen, sondern in der **Abgrenzung im
+Text**: die Karten müssen den Unterschied im ersten Satz nennen („hängend“ vs.
+„stehend“, „gerollt“ vs. „geklappt“). Das ist eine Copy-Aufgabe, keine
+Streich-Aufgabe.
+
 **Produktformen (9 neue) + 12 Vorlagen (eine je Produkt):**
 
 | Vorlage-ID | Produktform | Grundlage |
