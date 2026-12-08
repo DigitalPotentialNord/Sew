@@ -48,14 +48,15 @@ function renderLive(el: ReactElement): string {
   return renderToStaticMarkup(el);
 }
 
-describe('UI-Render-Verträge: 12 Grundformen, Maßsteuerung, Snap-on & Zuschnitt', () => {
-  it('ProjectView rendert exakt 4 klassische .template-card und alle 12 .form-picker-card', () => {
+describe('UI-Render-Verträge: 24 Formen, Maßsteuerung, Snap-on & Zuschnitt', () => {
+  it('ProjectView rendert exakt 4 klassische .template-card und alle 24 .form-picker-card', () => {
     useStore.getState().loadTemplate('schmuck', { force: true });
     const html = renderLive(createElement(ProjectView));
     const templateCards = html.match(/class="[^"]*\btemplate-card\b[^"]*"/g) ?? [];
     const formCards = html.match(/class="[^"]*\bform-picker-card\b[^"]*"/g) ?? [];
     expect(templateCards).toHaveLength(4);
-    expect(formCards).toHaveLength(12);
+    // 12 Bauformen + 12 Produktformen im Formwähler.
+    expect(formCards).toHaveLength(24);
   });
 
   it('StartScreen rendert den Einstiegs-Dialog und bindet FORMS für den Bauart-Schritt ein', () => {

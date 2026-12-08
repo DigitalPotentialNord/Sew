@@ -58,7 +58,7 @@ export const projectSchema = z.object({
     form: z.enum(FORM_IDS as unknown as [string, ...string[]]),
     widthMm: z.number().int().min(0).max(LIMITS.baseWidthMm.max),
     heightMm: z.number().int().min(40).max(LIMITS.baseHeightMm.max),
-    spineWidthMm: z.number().int().min(0).max(LIMITS.spineWidthMm.max),
+    spineWidthMm: z.number().int().min(0).max(LIMITS.schemaSpineWidthMm.max),
     cornerRadiusMm: z.number().int().min(0).max(LIMITS.cornerRadiusMm.max),
     hasLining: z.boolean(),
     depthMm: z.number().int().min(20).max(260).optional(),

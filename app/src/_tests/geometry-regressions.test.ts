@@ -312,9 +312,10 @@ describe('#122 — M02 und M12 teilen dieselbe exakte Mindestfachbreite', () => 
 
 describe('Geometrie-Matrix: 12 Grundformen × 27 Module', () => {
   it('enthält alle Grundformen und Modultypen mit eindeutigen IDs', () => {
-    expect(FORM_IDS).toHaveLength(12);
+    // 12 Bauformen + 12 Produktformen — die Matrix unten läuft über beide.
+    expect(FORM_IDS).toHaveLength(24);
     expect(MODULES).toHaveLength(27);
-    expect(new Set(FORM_IDS).size).toBe(12);
+    expect(new Set(FORM_IDS).size).toBe(24);
     expect(new Set(MODULES.map((m) => m.id)).size).toBe(27);
   });
 

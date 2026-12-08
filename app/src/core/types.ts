@@ -40,6 +40,7 @@ export interface MaterialRef {
 // ─── Schnittteile ────────────────────────────────────────────────────────────
 /** Grundformen (Bauformen) des Mäppchens/Etuis — siehe `forms.ts`. */
 export type BaseFormId =
+  // ── Zwölf allgemeine Bauformen (Phase 3, unverändert) ──────────────────────
   | 'book'
   | 'rect-zip'
   | 'flat-pouch'
@@ -51,7 +52,32 @@ export type BaseFormId =
   | 'zip-around'
   | 'flap-snap'
   | 'cosmetic'
-  | 'compartment';
+  | 'compartment'
+  // ── Produktformen (Vorlagenbibliothek): jedes ist ein konkretes Produkt ────
+  /** Reise-Kulturbeutel, hängend, mit Aufhängung in der Obernaht. */
+  | 'toiletry-hang'
+  /** Schmuckrolle mit Ring-, Ohrring- und Kettenzone, Bindeband. */
+  | 'jewelry-roll'
+  /** Make-up-Organizer mit Stellboden und Pinselfach. */
+  | 'makeup-case'
+  /** Tech-Organizer mit gepolsterter Mappe, Kabelschlaufen, Netzfach. */
+  | 'tech-organizer'
+  /** Boxy Pouch: weiter RV über die ganze Länge, Bodennaht. */
+  | 'boxy-pouch'
+  /** Herausnehmbarer Taschen-Einsatz mit Flaschenhaltern. */
+  | 'bag-insert'
+  /** Akkordeon-Organizer mit Fachblättern und Faltenband. */
+  | 'accordion'
+  /** Rollbare Werkzeug-/Nadelrolle mit Kanälen und Schlaufen. */
+  | 'roll-organizer'
+  /** Art Portfolio: RV-Mappe mit Stifthaltern und Papierfach. */
+  | 'art-portfolio'
+  /** Craft-Organizer für Häkeln/Stricken: Nadelkanäle, Schere, Zubehör. */
+  | 'craft-case'
+  /** Reise-Wallet: Passfach, Kartensteckfächer, RV-Sicherheitsfach. */
+  | 'travel-wallet'
+  /** Lunch-Organizer: Isolierlage, flacher Boden, Tragegriff. */
+  | 'lunch-bag';
 
 /**
  * Funktionale Rolle eines außen liegenden Verschluss-/Anbauteils (Snap-on).

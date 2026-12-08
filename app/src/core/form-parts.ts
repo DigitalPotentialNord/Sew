@@ -380,6 +380,19 @@ export const zipMaterial = (openingMm: number, spec = 'rv-spiral-5mm') => ({
   purchaseHintKey: 'hint.formZip',
 });
 
+/**
+ * Nächstliegende handelsübliche Reißverschlusslänge.
+ *
+ * Ein RV wird in festen Längen gekauft. Eine Form, die 236 mm Öffnung
+ * braucht, verlangt keinen 236-mm-RV, sondern rundet auf die nächste
+ * lieferbare Länge AUF (`PRACTICE.zipStandardLängenMm`). Die Zahl steht in
+ * `practice.ts`, damit Einkaufsliste und Anleitung dieselbe Länge nennen.
+ */
+export function standardZipLengthMm(openingMm: number): number {
+  const need = Math.round(openingMm + 2 * PRACTICE.zipEndOverlapMm);
+  return PRACTICE.zipStandardLängenMm.find((l) => l >= need) ?? Math.ceil(need / 50) * 50;
+}
+
 /** Gurtband-Materialzeile (Aufhängung, Griff, Bindeband). */
 export const webbingMaterial = (lengthMm: number, widthMm: number) => ({
   kind: 'webbing' as const,

@@ -367,8 +367,10 @@ describe('Identität: Fingerabdruck & Hash', () => {
   it('Lock-Zustand ändert den Konstruktions-Hash (#94), aber nur wenn gesperrt', () => {
     const p = buildTemplateSafe('schmuck');
     const baseHash = construct(p).projectHash;
-    // Bestandshash bleibt für ungesperrte Projekte unverändert.
-    expect(baseHash).toBe('8cc11318');
+    // Bestandshash bleibt für ungesperrte Projekte unverändert. Der Wert ist
+    // mit PRACTICE 1.5.0 (Produktkonstanten) gestiegen — die Geometrie der
+    // Vorlage ist unverändert, siehe Golden-Hash-Test in forms-closures.
+    expect(baseHash).toBe('c164927b');
     const locked: Project = {
       ...p,
       modules: p.modules.map((m, i) => (i === 1 ? { ...m, locked: true } : m)),

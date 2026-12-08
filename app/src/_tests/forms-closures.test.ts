@@ -29,8 +29,10 @@ import { construct, type Project } from '../core/construction';
 import { buildPrintHtml, toSvg, type PrintStrings } from '../core/export';
 import { applyFix } from '../core/fixes';
 import {
+  BASE_FORMS,
   FORM_IDS,
   FORMS,
+  PRODUCT_FORMS_ALL,
   anchorsFor,
   defaultAnchorId,
   defaultDimsFor,
@@ -77,17 +79,19 @@ function makeFormProject(form: BaseFormId): Project {
   return { ...base, base: defaultDimsFor(form) };
 }
 
-describe('12 Grundformen — Konstruktion, Schnittteile, Invarianten & Export', () => {
-  it('enthält exakt alle 12 geforderten Grundformen mit eindeutigen IDs und deutschen Texten', () => {
-    expect(FORMS).toHaveLength(12);
-    expect(new Set(FORM_IDS).size).toBe(12);
+describe('24 Formen — Konstruktion, Schnittteile, Invarianten & Export', () => {
+  it('enthält 12 Bauformen und 12 Produktformen mit eindeutigen IDs und deutschen Texten', () => {
+    expect(FORMS).toHaveLength(24);
+    expect(BASE_FORMS).toHaveLength(12);
+    expect(PRODUCT_FORMS_ALL).toHaveLength(12);
+    expect(new Set(FORM_IDS).size).toBe(24);
     for (const f of FORMS) {
       expect(t(f.nameKey)).not.toBe(f.nameKey);
       expect(t(f.descKey)).not.toBe(f.descKey);
     }
   });
 
-  it.each(FORM_IDS)('Grundform "%s" startet fehlerfrei, erfüllt alle 20 Invarianten und exportiert SVG/HTML/PDF', async (formId) => {
+  it.each(FORM_IDS)('Form "%s" startet fehlerfrei, erfüllt alle 20 Invarianten und exportiert SVG/HTML/PDF', async (formId) => {
     const p = makeFormProject(formId);
     const val = validateProject(p);
     expect(val.ok, `Zod/Schema-Validierung für ${formId}: ${!val.ok ? JSON.stringify(val.issues) : ''}`).toBe(true);
@@ -128,12 +132,41 @@ describe('12 Grundformen — Konstruktion, Schnittteile, Invarianten & Export', 
   });
 
   it('bewahrt die Golden-Hashes der unveränderten Vorlagen und versioniert die korrigierte Strick-Geometrie', () => {
-    expect(construct(buildTemplate('schmuck')).projectHash).toBe('8cc11318');
-    expect(construct(buildTemplate('makeup')).projectHash).toBe('16b4a049');
+    // Die drei Projektvorlagen sind unverändert. Der Hash enthält aber
+    // `PRACTICE.version`, und die ist mit den Produktformen auf 1.5.0
+    // gestiegen (Produktkonstanten in `practice.ts`). Ein Hash-Wechsel ohne
+    // Geometrieänderung ist genau dann korrekt, wenn sich die Zuschnittteile
+    // und Module nicht bewegt haben — deshalb stehen hier beide Prüfungen:
+    // fester Hash (Detektor für unbeabsichtigte Änderungen) und feste
+    // Teilzahl/Maße (Beweis, dass nur die Version gestiegen ist).
+    expect(construct(buildTemplate('schmuck')).projectHash).toBe('c164927b');
+    expect(construct(buildTemplate('makeup')).projectHash).toBe('8c5a0706');
     // M04: Trägerhöhe 40 statt 26 mm. Die Strick-Vorlage wurde von 330 auf
     // 344 mm erhöht, damit die drei Zeilen ohne Überlappung passen (#61).
     // Der neue Hash ist damit eine beabsichtigte Geometriekorrektur.
-    expect(construct(buildTemplate('strick')).projectHash).toBe('0d3b80e4');
+    expect(construct(buildTemplate('strick')).projectHash).toBe('2da23ab1');
+
+    const schmuck = construct(buildTemplate('schmuck'));
+    expect(schmuck.design.bookW).toBe(512);
+    expect(schmuck.design.bookH).toBe(200);
+    // Die Zuschnittteile der unveränderten Vorlage — Beweis dafür, dass der
+    // Hash-Wechsel allein aus `PRACTICE.version` folgt.
+    expect(
+      schmuck.pieces.map((x) => [x.id, x.w, x.h] as const).sort((a, b) => a[0].localeCompare(b[0])),
+    ).toEqual([
+      ['ketten-panel', 226, 90],
+      ['ketten-tasche', 226, 47],
+      ['lasche', 70, 110],
+      ['ohrring-einlage', 106, 46],
+      ['ohrring-leiste', 126, 66],
+      ['panel-aussen', 532, 220],
+      ['panel-futter', 532, 220],
+      ['ring-band', 139, 62],
+      ['ring-polster', 119, 14],
+      ['rv-band', 170, 0],
+      ['rv-beutel', 170, 66],
+      ['rv-futter', 170, 66],
+    ] as const);
   });
 
   it('Zylinder-Mäppchen (round) berechnet echten Mantelumfang π·d und kreisrunde Deckel-Polygone', () => {
@@ -438,7 +471,7 @@ describe('Echtes Snap-on-Außenverschluss-System (keine Platzierung im Innenfutt
     expect(useStore.getState().construction.projectHash).toBe(startHash);
   });
 
-  it('alle 12 Grundformen × kompatible Außen-Module × kompatible Anker sind fehler- und invariantenfrei', () => {
+  it('alle 24 Formen × kompatible Außen-Module × kompatible Anker sind fehler- und invariantenfrei', () => {
     const extMods = MODULES.filter((m) => m.exterior);
     let checked = 0;
     for (const fid of FORM_IDS) {
