@@ -241,7 +241,11 @@ test.describe('Landingpage', () => {
           rows.set(key, (rows.get(key) ?? 0) + 1);
         }
         const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
-        const illus = Array.from(document.querySelectorAll('.tpl-card-illu'));
+        // Nur die Illustrationen DIESES Rasters. Seit der Produktbibliothek
+        // gibt es zwei Raster auf der Seite (12 Produkte in 3 Spalten, 12
+        // Bauformen in 4); ein measure über beide mischt zwei Layouts.
+        const ownGrid = cards[0]?.closest('.landing-grid');
+        const illus = Array.from(ownGrid?.querySelectorAll('.tpl-card-illu') ?? []);
         const illuRects = illus.map((el) => el.getBoundingClientRect());
         return {
           docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,

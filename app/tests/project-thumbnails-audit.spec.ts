@@ -5,8 +5,10 @@ test('Projektvorlagen sind vollständig sichtbar und die Ansicht scrollt nur ein
   await page.goto('/');
   await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await page.getByRole('tab', { name: /Projekt/ }).click();
+  // Seit der Produktbibliothek hat jede der 15 Vorlagen (3 Altprojekte +
+  // 12 Produkte) eine echte Illustration — nicht mehr nur drei.
   const cards = page.locator('.template-thumb').filter({ has: page.locator('svg.tpl-illu') });
-  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveCount(15);
   for (const card of await cards.all()) {
     const box = await card.boundingBox(), svg = await card.locator('svg.tpl-illu').boundingBox();
     expect(svg!.y).toBeGreaterThanOrEqual(box!.y - 0.1);

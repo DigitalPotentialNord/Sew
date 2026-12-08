@@ -52,11 +52,14 @@ test.describe('1 — Start und Vorlage', () => {
     const cards = page.locator('.template-card');
     // 3 Altprojekte + 12 Produktvorlagen + "leeres Projekt".
     await expect(cards).toHaveCount(16);
+    // Auf den Vorlagen-Bereich eingegrenzt: seit der Produktbibliothek heißt
+    // auch eine Produktvorlage „Make-up-Organizer“, der Text allein ist
+    // mehrdeutig (Landingpage, Picker, Vorlagenliste).
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
-      await expect(page.getByText(name, { exact: true })).toBeVisible();
+      await expect(cards.filter({ hasText: name }).first(), name).toBeVisible();
     }
 
-    await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
+    await cards.filter({ hasText: 'Schmuck-Organizer' }).first().click();
     await tab(page, 'Designen').click();
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
     expect(errors, errors.join('\n')).toEqual([]);
