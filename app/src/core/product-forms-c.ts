@@ -39,6 +39,7 @@ const ART_PORTFOLIO: BaseFormDef = {
   descKey: 'product.portfolio.desc',
   icon: 'brush',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'hobby',
   featureKeys: ['product.portfolio.f1', 'product.portfolio.f2', 'product.portfolio.f3'],
   dims: [
@@ -218,11 +219,13 @@ const CRAFT_CASE: BaseFormDef = {
   descKey: 'product.craft.desc',
   icon: 'channel',
   hookKind: 'product',
+  // Bindeband liegt im Zuschnitt (kein Snap-on-Modul) — Verschluss ist eingebaut.
+  builtInClosure: true,
   category: 'hobby',
   featureKeys: ['product.craft.f1', 'product.craft.f2', 'product.craft.f3'],
   dims: [
     dim('widthMm', 'product.craft.dim.widthMm', 220, 300, 5),
-    dim('heightMm', 'product.craft.dim.heightMm', 180, 280, 5, {
+    dim('heightMm', 'product.craft.dim.heightMm', 200, 360, 5, {
       helpKey: 'product.craft.dim.heightMm.help',
     }),
     dim('spineWidthMm', 'product.craft.dim.spineWidthMm', 30, 80, 2),
@@ -297,6 +300,17 @@ const CRAFT_CASE: BaseFormDef = {
       faces: 'none',
       toPiece: (x: number, y: number) => ({ x: x + 10, y: y + 10 }),
     });
+    // Bindeband: die Mappe wird mit einem breiten Band verschlossen, das
+    // um den Rücken läuft. Der Verschluss ist damit Teil des Zuschnitts —
+    // kein Modul, das man vergessen kann.
+    const bandLen = 2 * (d.bookH + d.spineW) - 40 + PRACTICE.rollTieTailMm;
+    out.push({
+      spec: cutRect('bindeband', 'product.craft.piece.tie', PRACTICE.rollTieWidthMm + 2 * nz, bandLen + 2 * nz, nz, accent(ctx), 'closure', {
+        noteKey: 'note.craft.tie',
+      }),
+      faces: 'none',
+      toPiece: (x: number, y: number) => ({ x: x + nz, y: y + nz }),
+    });
     if (b.options?.schere !== false) {
       out.push({
         spec: cutRect('scherentasche', 'product.craft.piece.scissorsPocket', 100, 210, nz, accent(ctx), 'construction', {
@@ -308,10 +322,15 @@ const CRAFT_CASE: BaseFormDef = {
     }
     return out;
   },
-  extraMaterials: () => [],
+  extraMaterials: (b) => {
+    const d = CRAFT_CASE.design(b);
+    const bandLen = 2 * (d.bookH + d.spineW) - 40 + PRACTICE.rollTieTailMm;
+    return [webbingMaterial(bandLen, PRACTICE.rollTieWidthMm)];
+  },
   operations: (b) => {
     const ops: OpSpec[] = [
       { kind: 'fuse', dependsOn: [], titleKey: 'product.craft.op.fuse', values: {} },
+      { kind: 'stitch', dependsOn: [], titleKey: 'product.craft.op.tie', values: {} },
       { kind: 'stitch', dependsOn: [], titleKey: 'product.craft.op.channels', values: { laenge: optStr(b.options, 'nadellaenge', 'lang') === 'lang' ? 200 : 150 } },
     ];
     if (b.options?.schere !== false) {
@@ -323,7 +342,7 @@ const CRAFT_CASE: BaseFormDef = {
   validate: (b) => {
     const out: Finding[] = [];
     if (b.widthMm < 220 || b.widthMm > 300) out.push(rangeFinding('widthMm', b.widthMm, 220, 300, 'product.craft.dim.widthMm'));
-    if (b.heightMm < 180 || b.heightMm > 280) out.push(rangeFinding('heightMm', b.heightMm, 180, 280, 'product.craft.dim.heightMm'));
+    if (b.heightMm < 200 || b.heightMm > 360) out.push(rangeFinding('heightMm', b.heightMm, 200, 360, 'product.craft.dim.heightMm'));
     const needle = optStr(b.options, 'nadellaenge', 'lang') === 'lang' ? 200 : 150;
     if (needle + 20 > b.heightMm) {
       out.push({
@@ -358,6 +377,7 @@ const TRAVEL_WALLET: BaseFormDef = {
   descKey: 'product.wallet.desc',
   icon: 'wallet',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'reise',
   featureKeys: ['product.wallet.f1', 'product.wallet.f2', 'product.wallet.f3'],
   dims: [
@@ -365,7 +385,7 @@ const TRAVEL_WALLET: BaseFormDef = {
     dim('heightMm', 'product.wallet.dim.heightMm', 130, 200, 5, {
       helpKey: 'product.wallet.dim.heightMm.help',
     }),
-    dim('spineWidthMm', 'product.wallet.dim.spineWidthMm', 6, 30, 1),
+    dim('spineWidthMm', 'product.wallet.dim.spineWidthMm', 12, 30, 1),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', 0, 20, 2),
   ],
   options: [
@@ -403,7 +423,7 @@ const TRAVEL_WALLET: BaseFormDef = {
     faceLeftKey: 'product.wallet.faceLeft',
     faceRightKey: 'product.wallet.faceRight',
     spineKey: 'product.wallet.spine',
-    zipEdges: ['none'],
+    zipEdges: ['perimeter'],
     caps: [],
     silhouette: 'book',
     bulkAgainst: 'spine',
@@ -503,6 +523,7 @@ const LUNCH_BAG: BaseFormDef = {
   descKey: 'product.lunch.desc',
   icon: 'pouch',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'alltag',
   featureKeys: ['product.lunch.f1', 'product.lunch.f2', 'product.lunch.f3'],
   dims: [

@@ -49,12 +49,13 @@ function renderLive(el: ReactElement): string {
 }
 
 describe('UI-Render-Verträge: 24 Formen, Maßsteuerung, Snap-on & Zuschnitt', () => {
-  it('ProjectView rendert exakt 4 klassische .template-card und alle 24 .form-picker-card', () => {
+  it('ProjectView rendert alle 15 Projektvorlagen als .template-card und alle 24 .form-picker-card', () => {
     useStore.getState().loadTemplate('schmuck', { force: true });
     const html = renderLive(createElement(ProjectView));
     const templateCards = html.match(/class="[^"]*\btemplate-card\b[^"]*"/g) ?? [];
     const formCards = html.match(/class="[^"]*\bform-picker-card\b[^"]*"/g) ?? [];
-    expect(templateCards).toHaveLength(4);
+    // 3 klassische + 12 Produktvorlagen + 1 leere Karte.
+    expect(templateCards).toHaveLength(16);
     // 12 Bauformen + 12 Produktformen im Formwähler.
     expect(formCards).toHaveLength(24);
   });

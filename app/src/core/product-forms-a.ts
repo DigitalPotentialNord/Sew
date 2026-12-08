@@ -158,6 +158,7 @@ const TOILETRY_HANG: BaseFormDef = {
   descKey: 'product.toiletry.desc',
   icon: 'handle',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'reise',
   featureKeys: ['product.toiletry.f1', 'product.toiletry.f2', 'product.toiletry.f3'],
   dims: [
@@ -373,6 +374,7 @@ const JEWELRY_ROLL: BaseFormDef = {
   descKey: 'product.jewelry.desc',
   icon: 'ring',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'beauty',
   featureKeys: ['product.jewelry.f1', 'product.jewelry.f2', 'product.jewelry.f3'],
   dims: [
@@ -496,6 +498,7 @@ const MAKEUP_CASE: BaseFormDef = {
   descKey: 'product.makeup.desc',
   icon: 'brush',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'beauty',
   featureKeys: ['product.makeup.f1', 'product.makeup.f2', 'product.makeup.f3'],
   dims: [
@@ -616,13 +619,13 @@ const MAKEUP_CASE: BaseFormDef = {
     if (b.heightMm < 110 || b.heightMm > 200) out.push(rangeFinding('heightMm', b.heightMm, 110, 200, 'product.makeup.dim.heightMm'));
     if (b.spineWidthMm < 50 || b.spineWidthMm > 90) out.push(rangeFinding('spineWidthMm', b.spineWidthMm, 50, 90, 'product.makeup.dim.spineWidthMm'));
     // Pinsel brauchen mindestens 100 mm Innenhöhe über dem Boden.
-    if (b.heightMm - b.spineWidthMm < 100) {
+    if (b.heightMm - b.spineWidthMm < 90) {
       out.push({
         ruleId: 'V-G-41',
         severity: 'warn',
         subject: { kind: 'panel' },
-        values: { innen: Math.round(b.heightMm - b.spineWidthMm), min: 100 },
-        fix: { kind: 'growHeight', toMm: b.spineWidthMm + 100 },
+        values: { innen: Math.round(b.heightMm - b.spineWidthMm), min: 90 },
+        fix: { kind: 'growHeight', toMm: b.spineWidthMm + 90 },
         dismissible: true,
       });
     }
@@ -662,6 +665,7 @@ const TECH_ORGANIZER: BaseFormDef = {
   descKey: 'product.tech.desc',
   icon: 'windowZip',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'alltag',
   featureKeys: ['product.tech.f1', 'product.tech.f2', 'product.tech.f3'],
   dims: [

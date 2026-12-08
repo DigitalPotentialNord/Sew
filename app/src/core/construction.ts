@@ -1175,7 +1175,15 @@ function layout(
   }
 
   // Hat die Grundform selbst bereits einen eingebauten Reißverschluss?
-  const formHasBuiltInZip = d.zipEdges.some((z) => z !== 'none') || normBase.form === 'round';
+  // Eingebauter Verschluss: entweder ein RV in der Form (zipEdges) oder eine
+  // Form, die ihren Verschluss im Zuschnitt führt (Akkordeon-Band, Klappe,
+  // Bindeband). `builtInClosure` ist die Erklärung der Form, nicht eine
+  // Ausnahme in der Prüfung.
+  const formHasBuiltInZip =
+    d.zipEdges.some((z) => z !== 'none') ||
+    normBase.form === 'round' ||
+    formDef(normBase.form).builtInClosure === true ||
+    formDef(normBase.form).openByDesign === true;
   const defaultClosureForForm: ModuleTypeId =
     normBase.form === 'flap-snap' ? 'M22' : normBase.form === 'roll-up' ? 'M19' : 'M07';
 

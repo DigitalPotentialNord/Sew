@@ -165,6 +165,12 @@ export const PRACTICE = {
   passportMm: { w: 125, h: 88 } as const,
   /** Innenzugabe um ein Passfach herum (mm je Seite). */
   passportClearanceMm: 6,
+  /**
+   * Sicherheitsrand der Innen-Layout-Rechnung (mm). Die Layout-Engine gibt
+   * jeder Zeile die Resthöhe der Fläche; ohne diesen Rand sitzen Module bei
+   * „passt genau“ auf der Rundungsgrenze und lösen V-G-14 aus.
+   */
+  layoutSafetyMm: 6,
 } as const;
 
 export const LIMITS = {

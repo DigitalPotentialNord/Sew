@@ -49,7 +49,7 @@ export { optBool, optNum, optStr } from './form-parts';
 // Produktformen: eigenes Modul (kein Zyklus, da es nur TYPEN aus
 // `form-types.ts` zieht). Hier registriert, damit `FORMS` die eine Wahrheit
 // für alle Vorlagen bleibt.
-import { PRODUCT_FORMS } from './product-forms-a';
+import { PRODUCT_FORMS, PRODUCT_FORM_IDS } from './product-forms-a';
 import { PRODUCT_FORMS_B } from './product-forms-b';
 import { PRODUCT_FORMS_C } from './product-forms-c';
 
@@ -1424,6 +1424,19 @@ export function isBaseFormId(id: unknown): id is BaseFormId {
   return typeof id === 'string' && BY_ID.has(id);
 }
 
+/** Ist die Form ein konkretes Produkt (im Gegensatz zu einer Bauform)? */
+export function isProductFormId(id: unknown): id is BaseFormId {
+  if (typeof id !== 'string') return false;
+  return PRODUCT_FORM_IDS.includes(id as BaseFormId);
+}
+
+const PRODUCT_BY_ID = new Map<string, BaseFormDef>(PRODUCT_FORMS_ALL.map((f) => [f.id, f]));
+
+/** Produktform-Definition oder `undefined` (Bauformen haben keine Kategorie). */
+export function productFormDef(id: BaseFormId): BaseFormDef | undefined {
+  return PRODUCT_BY_ID.get(id);
+}
+
 /** Optionen auf bekannte Schlüssel/Standardwerte normalisieren. */
 export function normalizeOptions(form: BaseFormDef, raw: Options | undefined): Options {
   const out: Record<string, OptionValue> = {};
@@ -1514,15 +1527,15 @@ export function defaultDimsFor(form: BaseFormId): ProjectBase {
     // (docs/product/template-library-redesign.md §4).
     'toiletry-hang': { widthMm: 240, heightMm: 220, spineWidthMm: 60, cornerRadiusMm: 20 },
     'jewelry-roll': { widthMm: 260, heightMm: 420, spineWidthMm: 0, cornerRadiusMm: 16 },
-    'makeup-case': { widthMm: 240, heightMm: 150, spineWidthMm: 70, cornerRadiusMm: 12 },
+    'makeup-case': { widthMm: 240, heightMm: 170, spineWidthMm: 70, cornerRadiusMm: 12 },
     'tech-organizer': { widthMm: 220, heightMm: 300, spineWidthMm: 30, cornerRadiusMm: 16 },
     'boxy-pouch': { widthMm: 200, heightMm: 120, spineWidthMm: 80, cornerRadiusMm: 0 },
     'bag-insert': { widthMm: 280, heightMm: 160, spineWidthMm: 120, cornerRadiusMm: 0 },
-    accordion: { widthMm: 260, heightMm: 160, spineWidthMm: 24, cornerRadiusMm: 12 },
+    accordion: { widthMm: 260, heightMm: 160, spineWidthMm: 30, cornerRadiusMm: 12 },
     'roll-organizer': { widthMm: 280, heightMm: 480, spineWidthMm: 0, cornerRadiusMm: 16 },
     'art-portfolio': { widthMm: 300, heightMm: 400, spineWidthMm: 30, cornerRadiusMm: 16 },
-    'craft-case': { widthMm: 260, heightMm: 220, spineWidthMm: 40, cornerRadiusMm: 16 },
-    'travel-wallet': { widthMm: 230, heightMm: 150, spineWidthMm: 12, cornerRadiusMm: 12 },
+    'craft-case': { widthMm: 260, heightMm: 350, spineWidthMm: 40, cornerRadiusMm: 16 },
+    'travel-wallet': { widthMm: 230, heightMm: 190, spineWidthMm: 20, cornerRadiusMm: 12 },
     'lunch-bag': { widthMm: 240, heightMm: 200, spineWidthMm: 140, cornerRadiusMm: 16 },
   };
   return normalizeBase({

@@ -122,6 +122,28 @@ export interface BaseFormDef {
    * beide Gruppen; das Modell bleibt für beide identisch.
    */
   readonly hookKind?: 'generic' | 'product';
+  /**
+   * Hat die Form ihren Verschluss **konstruktiv gebaut** (RV in der Obernaht,
+   * umlaufender RV, Bindeband, Steckschloss in der Klappe)?
+   *
+   * `true` heißt: die Form braucht kein zusätzliches Verschluss-Modul. Das
+   * betrifft die Warnung V-G-10 („kein Verschluss vorhanden“) und die
+   * 10-Punkte-Prüfliste. Bauformen lassen das Feld weg und verhalten sich
+   * wie bisher; Produktformen mit RV/Flap/Tie setzen es.
+   */
+  readonly builtInClosure?: boolean;
+  /**
+   * Das Produkt ist **offen konzipiert** (Taschen-Einsatz, Stifte-Mappe).
+   * `true` unterdrückt die Warnung V-G-10 („kein Verschluss“) mit Begründung,
+   * statt einen Verschluss zu erfinden, den das Produkt nicht hat.
+   */
+  readonly openByDesign?: boolean;
+  /**
+   * Der Verschluss wird über ein **Snap-on-Außenmodul** gewählt (z. B. Band an
+   * der Außenkante). Dann bleibt V-G-10 stehen, weil die Vorlage selbst noch
+   * keinen Verschluss hat — das ist ehrlich und der Fix ist ein echter Klick.
+   */
+  readonly closureByModule?: boolean;
   /** Kategorie der Produktbibliothek. Nur bei `hookKind === 'product'` gesetzt. */
   readonly category?: ProductCategory;
   /**

@@ -55,6 +55,7 @@ const BOXY_POUCH: BaseFormDef = {
   descKey: 'product.boxy.desc',
   icon: 'zip',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'aufbewahrung',
   featureKeys: ['product.boxy.f1', 'product.boxy.f2', 'product.boxy.f3'],
   dims: [
@@ -227,6 +228,7 @@ const BAG_INSERT: BaseFormDef = {
   descKey: 'product.insert.desc',
   icon: 'insert',
   hookKind: 'product',
+  openByDesign: true,
   category: 'aufbewahrung',
   featureKeys: ['product.insert.f1', 'product.insert.f2', 'product.insert.f3'],
   dims: [
@@ -463,6 +465,7 @@ const ACCORDION: BaseFormDef = {
   descKey: 'product.accordion.desc',
   icon: 'tiered',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'aufbewahrung',
   featureKeys: ['product.accordion.f1', 'product.accordion.f2', 'product.accordion.f3'],
   dims: [
@@ -662,6 +665,7 @@ const ROLL_ORGANIZER: BaseFormDef = {
   descKey: 'product.roll.desc',
   icon: 'roll',
   hookKind: 'product',
+  builtInClosure: true,
   category: 'hobby',
   featureKeys: ['product.roll.f1', 'product.roll.f2', 'product.roll.f3'],
   dims: [

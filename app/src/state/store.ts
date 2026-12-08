@@ -10,6 +10,7 @@ import { checkConstructionInvariants } from '../core/invariants';
 import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase } from '../core/forms';
 import { clamp, mm } from '../core/geometry';
 import { moduleDef } from '../core/modules';
+import { relayoutInterior } from '../core/product-interior';
 import { resolveParametricChange } from '../core/parametric';
 import {
   alignModulesFree,
@@ -107,6 +108,7 @@ export function isFixBlockedByLock(p: Project, fix: FixKind): boolean {
 }
 
 /** Wendet einen einzelnen Fix an (inkl. `addModule` über optimale Platzierung). */
+
 function applyFixStep(
   p: Project,
   fix: FixKind,
@@ -697,8 +699,11 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     setBaseDim: (key, valueMm) => {
-      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() }), {
-        mergeKey: `base:${key}`,
+      get().setPar((prev) => {
+        const next = { ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() };
+        // Produktformen: Innenleben folgt den neuen Maßen (Fachbreiten,
+        // Schlaufenzahl, Kanalhöhe). Bauformen bleiben unverändert.
+        return relayoutInterior(next, makeInstance);
       });
     },
 
@@ -706,11 +711,15 @@ export const useStore = create<StoreState>((set, get) => {
       get().setPar((prev) => {
         const curOpts = prev.base.options ?? {};
         if (curOpts[key] === value) return prev;
-        return {
+        const next = {
           ...prev,
           updatedAt: nowIso(),
           base: normalizeBase({ ...prev.base, options: { ...curOpts, [key]: value } }),
         };
+        // Produktform-Optionen ändern das Innenleben mit (z. B. „ohne
+        // Polsterung“ → flacheres Tablet-Fach). Nur wenn die Vorlage noch
+        // unverändert ist; Handarbeit bleibt Handarbeit.
+        return relayoutInterior(next, makeInstance);
       });
     },
 
