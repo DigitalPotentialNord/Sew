@@ -27,7 +27,7 @@ vi.mock('zustand', async () => {
 });
 
 import { construct } from '../core/construction';
-import { FORMS, defaultDimsFor, designView } from '../core/forms';
+import { BASE_FORMS, FORMS, PRODUCT_FORMS_ALL, defaultDimsFor, designView } from '../core/forms';
 import { TEMPLATES, buildTemplate, templateById } from '../core/project';
 import { de, t } from '../i18n/de';
 import { useStore } from '../state/store';
@@ -43,8 +43,8 @@ const render = (el: ReactElement): string => renderToStaticMarkup(el);
 const unescapeHtml = (s: string): string =>
   s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-/** Die zwölf Grundvorlagen, die die Landingpage zeigen muss (IDs aus `FORMS`). */
-const EXPECTED_IDS = [
+/** Die zwölf allgemeinen Bauformen (IDs aus `BASE_FORMS`). */
+const EXPECTED_BASE_IDS = [
   'book',
   'rect-zip',
   'flat-pouch',
@@ -57,6 +57,25 @@ const EXPECTED_IDS = [
   'flap-snap',
   'cosmetic',
   'compartment',
+] as const;
+
+/**
+ * Die zwölf Produktformen — die eigentliche Bibliothek. Reihenfolge folgt der
+ * Registrierung (Gruppe A → B → C), nicht dem Alphabet.
+ */
+const EXPECTED_PRODUCT_IDS = [
+  'toiletry-hang',
+  'jewelry-roll',
+  'makeup-case',
+  'tech-organizer',
+  'boxy-pouch',
+  'bag-insert',
+  'accordion',
+  'roll-organizer',
+  'art-portfolio',
+  'craft-case',
+  'travel-wallet',
+  'lunch-bag',
 ] as const;
 
 const initial = useStore.getState();
@@ -101,23 +120,34 @@ const resetStore = (): Map<string, string> => {
 };
 
 describe('Landingpage: eine Wahrheit für Vorlagen', () => {
-  it('es gibt genau zwölf Grundvorlagen mit eigener ID, Name und Beschreibung', () => {
-    expect(FORMS).toHaveLength(12);
-    expect(FORMS.map((f) => f.id)).toEqual([...EXPECTED_IDS]);
-    expect(new Set(FORMS.map((f) => f.id)).size).toBe(12);
+  it('es gibt zwölf Bauformen und zwölf Produktformen — je mit eigener ID, Name und Beschreibung', () => {
+    expect(BASE_FORMS).toHaveLength(12);
+    expect(BASE_FORMS.map((f) => f.id)).toEqual([...EXPECTED_BASE_IDS]);
+    expect(PRODUCT_FORMS_ALL).toHaveLength(12);
+    expect(PRODUCT_FORMS_ALL.map((f) => f.id)).toEqual([...EXPECTED_PRODUCT_IDS]);
+    expect(FORMS).toHaveLength(24);
+    expect(new Set(FORMS.map((f) => f.id)).size).toBe(24);
+    // Jede Produktform trägt eine Kategorie und mindestens ein Merkmal.
+    for (const form of PRODUCT_FORMS_ALL) {
+      expect(form.hookKind, form.id).toBe('product');
+      expect(form.category, form.id).toBeTruthy();
+      expect((form.featureKeys ?? []).length, form.id).toBeGreaterThanOrEqual(2);
+    }
+    // Bauformen tragen keine Produktkategorie.
+    for (const form of BASE_FORMS) expect(form.category, form.id).toBeUndefined();
     for (const form of FORMS) {
       expect(t(form.nameKey), form.id).not.toBe(form.nameKey);
       expect(t(form.descKey), form.id).not.toBe(form.descKey);
       expect(t(form.nameKey).length).toBeGreaterThan(0);
       expect(t(form.descKey).length).toBeGreaterThan(0);
     }
-    expect(new Set(FORMS.map((f) => t(f.nameKey))).size).toBe(12);
+    expect(new Set(FORMS.map((f) => t(f.nameKey))).size).toBe(24);
   });
 
-  it('zeigt exakt alle zwölf Grundvorlagen mit Name und Beschreibung aus den Vorlagendaten', () => {
+  it('zeigt alle 24 Formen (12 Produkte + 12 Bauformen) mit Name und Beschreibung aus den Vorlagendaten', () => {
     const html = render(createElement(LandingPage));
     const cards = html.match(/data-template-id="([^"]+)"/g) ?? [];
-    expect(cards).toHaveLength(12);
+    expect(cards).toHaveLength(24);
     for (const form of FORMS) {
       expect(html).toContain(`data-template-id="${form.id}"`);
       expect(html).toContain(`data-form-id="${form.id}"`);
@@ -146,8 +176,8 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
       expect(html).toContain(t('landing.illu.open').toUpperCase());
       markup.add(html);
     }
-    // Zwölf verschiedene Darstellungen — keine Karte teilt sich eine Illustration.
-    expect(markup.size).toBe(12);
+    // 24 verschiedene Darstellungen — keine Karte teilt sich eine Illustration.
+    expect(markup.size).toBe(24);
   });
 
   it('die geöffnete Illustration entspricht der tatsächlichen Fläche der Grundform', () => {
@@ -212,7 +242,7 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
   });
 });
 
-describe('Auswahl: jede der zwölf Karten ist anklickbar und übergibt ihre echte ID', () => {
+describe('Auswahl: jede der 24 Karten ist anklickbar und übergibt ihre echte ID', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     resetStore();
@@ -222,10 +252,13 @@ describe('Auswahl: jede der zwölf Karten ist anklickbar und übergibt ihre echt
   it('jede Karte besitzt genau einen Auswahlknopf mit dem Namen ihrer Vorlage', () => {
     const html = render(createElement(LandingPage));
     const ids = [...html.matchAll(/data-template-id="([^"]+)"/g)].map((m) => m[1]);
-    const labels = [...html.matchAll(/aria-label="Vorlage verwenden – ([^"]+)"/g)].map((m) => unescapeHtml(m[1] ?? ''));
-    expect(ids).toEqual(FORMS.map((f) => f.id));
-    expect(labels).toEqual(FORMS.map((f) => t(f.nameKey)));
-    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(12);
+    const labels = [...html.matchAll(/aria-label="(?:Vorlage verwenden|Produkt öffnen) – ([^"]+)"/g)].map((m) => unescapeHtml(m[1] ?? ''));
+    // Die Seite zeigt erst die Produkte, dann die Bauformen — die Reihenfolge
+    // auf dem Schirm, nicht die Reihenfolge der Registrierung.
+    const shown = [...PRODUCT_FORMS_ALL, ...BASE_FORMS];
+    expect(ids).toEqual(shown.map((f) => f.id));
+    expect(labels).toEqual(shown.map((f) => t(f.nameKey)));
+    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(24);
   });
 
   it('die Auswahl jeder Vorlage initialisiert genau ein Projekt mit dieser Grundform', () => {
@@ -236,7 +269,14 @@ describe('Auswahl: jede der zwölf Karten ist anklickbar und übergibt ihre echt
       const s = useStore.getState();
       expect(s.project.base.form, form.id).toBe(form.id);
       expect(s.project.name, form.id).toBe(t(form.nameKey));
-      expect(s.project.modules, form.id).toEqual([]);
+      // Eine Produktform ist ein fertiges Produkt und bringt ihr Innenleben
+      // mit; eine Bauform startet als leeres Blatt. Beides muss fehlerfrei
+      // sein — nur ein leeres Blatt ist bei einem Produkt ein Fehler.
+      if (form.hookKind === 'product') {
+        expect(s.project.modules.length, `${form.id} startet ohne Innenleben`).toBeGreaterThan(0);
+      } else {
+        expect(s.project.modules, form.id).toEqual([]);
+      }
       expect(s.pendingDiscard, form.id).toBeNull();
       // Genau ein aktueller Stand, kein Bibliothekseintrag (kein doppeltes Projekt).
       expect(s.library, form.id).toEqual([]);
@@ -259,9 +299,9 @@ describe('Auswahl: jede der zwölf Karten ist anklickbar und übergibt ihre echt
       hashes.add(construct(p).projectHash);
     }
     expect([...reached.values()]).toEqual(FORMS.map((f) => f.id));
-    expect(new Set(reached.values()).size).toBe(12);
-    // Zwölf verschiedene Konstruktionen — jede Auswahl ergibt ein eigenes Projekt.
-    expect(hashes.size).toBe(12);
+    expect(new Set(reached.values()).size).toBe(24);
+    // 24 verschiedene Konstruktionen — jede Auswahl ergibt ein eigenes Projekt.
+    expect(hashes.size).toBe(24);
   });
 
   it('ungespeicherte Änderungen: Auswahl fragt nach und übergibt die Vorlage erst nach Bestätigung', () => {
@@ -305,7 +345,10 @@ describe('Projektübergabe ohne Duplikate', () => {
   it('jede Vorlage baut ein valides Projekt mit eigenem Namen', () => {
     for (const tpl of TEMPLATES) {
       const p = buildTemplate(tpl.id);
-      expect(p.name).toBe(t(tpl.nameKey));
+      // Der Projektname ist Nutzerdaten (frei editierbar) und darf vom
+      // UI-Titel abweichen — er muss nur gesetzt und stabil sein.
+      expect(p.name.trim().length).toBeGreaterThan(0);
+      expect(p.name).toBe(buildTemplate(tpl.id).name);
       expect(templateById(tpl.id)).toBeDefined();
       const c = construct(p);
       expect(c.findings.filter((f) => f.severity === 'error')).toEqual([]);

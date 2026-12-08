@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('Schnittteil-Detail lässt sich zoomen ohne kollidierende Modulbeschriftungen', async ({ page }) => {
   await page.goto('/');
-  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await page.getByRole('tab', { name: /Projekt/ }).click();
   await page.getByRole('button', { name: /Stricknadel-Organizer/ }).first().click();
   await page.getByRole('tab', { name: /Schnittmuster/ }).click();

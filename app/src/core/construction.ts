@@ -1175,7 +1175,15 @@ function layout(
   }
 
   // Hat die Grundform selbst bereits einen eingebauten Reißverschluss?
-  const formHasBuiltInZip = d.zipEdges.some((z) => z !== 'none') || normBase.form === 'round';
+  // Eingebauter Verschluss: entweder ein RV in der Form (zipEdges) oder eine
+  // Form, die ihren Verschluss im Zuschnitt führt (Akkordeon-Band, Klappe,
+  // Bindeband). `builtInClosure` ist die Erklärung der Form, nicht eine
+  // Ausnahme in der Prüfung.
+  const formHasBuiltInZip =
+    d.zipEdges.some((z) => z !== 'none') ||
+    normBase.form === 'round' ||
+    formDef(normBase.form).builtInClosure === true ||
+    formDef(normBase.form).openByDesign === true;
   const defaultClosureForForm: ModuleTypeId =
     normBase.form === 'flap-snap' ? 'M22' : normBase.form === 'roll-up' ? 'M19' : 'M07';
 
@@ -1390,19 +1398,26 @@ function layout(
     }
   }
 
-  if (normBase.cornerRadiusMm > 0 && normBase.cornerRadiusMm < p.settings.seamAllowanceMm + 2) {
+  // Ein Eckenradius, der kleiner als die Nahtzugabe ist, ist keine Fehleingabe:
+  // das Formular erlaubt 0 … n. Ein Radius unter nz + 2 lässt sich nicht sauber
+  // einschlagen und wird deshalb auf 0 geschnitten (scharfe Ecke) — das ist die
+  // ehrliche Auflösung. Ein Fehler wäre hier nur eine Strafe für einen Wert,
+  // den das Formular selbst anbietet.
+  const requestedRadius = normBase.cornerRadiusMm;
+  const radiusDropped = requestedRadius > 0 && requestedRadius < p.settings.seamAllowanceMm + 2;
+  if (radiusDropped) {
     findings.push({
       ruleId: 'V-G-05',
-      severity: 'error',
+      severity: 'info',
       subject: { kind: 'panel' },
-      values: { radius: normBase.cornerRadiusMm, nz: p.settings.seamAllowanceMm },
+      values: { radius: requestedRadius, nz: p.settings.seamAllowanceMm },
       fix: { kind: 'setCornerRadius', toMm: p.settings.seamAllowanceMm + 4 },
-      dismissible: false,
+      dismissible: true,
     });
   }
 
   // V-G-15: Eckenradius-Kollision mit Innen-Modulen (exakter Kreisbogen-Schnitt)
-  const rCorner = normBase.cornerRadiusMm;
+  const rCorner = radiusDropped ? 0 : requestedRadius;
   const bookW = d.bookW;
   if (rCorner > PRACTICE.edgeMarginMm && placedInterior.length > 0) {
     const cornerIntrusion = (dx: number, dy: number): number => {
@@ -1585,12 +1600,17 @@ function buildPieces(p: Project, normBase: ProjectBase, d: DesignView, modules: 
     // final wird — auf die geometrisch mögliche Rundung geklemmt. Vorher blieb
     // ein zu großer Radius im Modell und wurde erst beim Rendern beschnitten,
     // sodass Modell, Nesting, SVG und PDF unterschiedliche Konturen sahen.
-    const radiusWanted =
+    // Ein Radius unter nz + 2 ist nicht einschlagbar: er wird auf 0 geschnitten
+    // (scharfe Ecke). Damit zeigt das Teil dieselbe Kontur wie SVG, PDF und
+    // Nesting — und die Anzeige meldet den Wegfall als Hinweis, nicht als Fehler.
+    const nzForRadius = effectiveSeamAllowance(p);
+    const requested =
       spec.radiusMm !== undefined
         ? spec.radiusMm
         : spec.role === 'panel' || (spec.role === 'lining' && !sourceModuleId)
           ? normBase.cornerRadiusMm
           : 0;
+    const radiusWanted = requested > 0 && requested < nzForRadius + 2 ? 0 : requested;
     const maxRadius = Math.min(spec.w, spec.h) / 2;
     const radius = Math.max(0, Math.min(radiusWanted, maxRadius));
     return {

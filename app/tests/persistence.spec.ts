@@ -17,7 +17,7 @@ const tab = (page: Page, label: string) => page.getByRole('tab', { name: new Reg
 async function openSandboxWithBook(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-template-id="book"] .tpl-card-action').click();
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await expect(page.locator('.topbar')).toBeVisible();
 }
 

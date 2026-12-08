@@ -7,9 +7,10 @@ import { construct, isFreePositioned, type Construction, type Project, type Side
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
-import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase } from '../core/forms';
+import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase, productFormDef } from '../core/forms';
 import { clamp, mm } from '../core/geometry';
 import { moduleDef } from '../core/modules';
+import { minDimsFor, relayoutInterior } from '../core/product-interior';
 import { resolveParametricChange } from '../core/parametric';
 import {
   alignModulesFree,
@@ -107,6 +108,7 @@ export function isFixBlockedByLock(p: Project, fix: FixKind): boolean {
 }
 
 /** Wendet einen einzelnen Fix an (inkl. `addModule` über optimale Platzierung). */
+
 function applyFixStep(
   p: Project,
   fix: FixKind,
@@ -697,8 +699,11 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     setBaseDim: (key, valueMm) => {
-      get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() }), {
-        mergeKey: `base:${key}`,
+      get().setPar((prev) => {
+        const next = { ...applyFix(prev, { kind: 'setBaseDim', key, toMm: valueMm }), updatedAt: nowIso() };
+        // Produktformen: Innenleben folgt den neuen Maßen (Fachbreiten,
+        // Schlaufenzahl, Kanalhöhe). Bauformen bleiben unverändert.
+        return relayoutInterior(next, makeInstance);
       });
     },
 
@@ -706,11 +711,28 @@ export const useStore = create<StoreState>((set, get) => {
       get().setPar((prev) => {
         const curOpts = prev.base.options ?? {};
         if (curOpts[key] === value) return prev;
-        return {
-          ...prev,
-          updatedAt: nowIso(),
-          base: normalizeBase({ ...prev.base, options: { ...curOpts, [key]: value } }),
-        };
+        let base = normalizeBase({ ...prev.base, options: { ...curOpts, [key]: value } });
+        // Optionen, die ein physisches Mindestmaß setzen (z. B. A3-Papier),
+        // lassen die Fläche mitwachsen. Sonst landet der Nutzer in einem
+        // Fehler, den er mit dieser Wahl unvermeidlich auslöst.
+        const grow = minDimsFor(base);
+        if (grow) {
+          const spec = (k: 'widthMm' | 'heightMm' | 'spineWidthMm') => {
+            const d = productFormDef(base.form)?.dims.find((x) => x.key === k);
+            return d ? Math.min(d.max, grow[k] ?? 0) : grow[k];
+          };
+          base = normalizeBase({
+            ...base,
+            ...(grow.widthMm ? { widthMm: spec('widthMm') } : {}),
+            ...(grow.heightMm ? { heightMm: spec('heightMm') } : {}),
+            ...(grow.spineWidthMm ? { spineWidthMm: spec('spineWidthMm') } : {}),
+          });
+        }
+        const next = { ...prev, updatedAt: nowIso(), base };
+        // Produktform-Optionen ändern das Innenleben mit (z. B. „ohne
+        // Polsterung“ → flacheres Tablet-Fach). Nur wenn die Vorlage noch
+        // unverändert ist; Handarbeit bleibt Handarbeit.
+        return relayoutInterior(next, makeInstance);
       });
     },
 
@@ -1566,6 +1588,10 @@ export const useStore = create<StoreState>((set, get) => {
             ...(preset.depthMm !== undefined ? { depthMm: mm(Math.round(preset.depthMm)) } : {}),
           }),
         };
+        // Eine Produktform ist ein PRODUKT, kein leeres Blatt: sie bringt ihr
+        // Innenleben mit. Ohne diesen Schritt startet jede aus der Bibliothek
+        // gewählte Tasche mit null Fächern — die Form stimmt, der Inhalt fehlt.
+        fresh = relayoutInterior(fresh, makeInstance, { force: true });
       }
       applyFreshProject(fresh);
     },

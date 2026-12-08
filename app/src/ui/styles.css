@@ -2599,6 +2599,102 @@ table.data tbody tr:hover { background: var(--surface-2); }
 }
 .proj-card-action { align-self: flex-start; margin-top: 4px; }
 
+/* ── Produktbibliothek ─────────────────────────────────────────────────────
+   Produktkarten sind größer als Bauform-Karten: die Illustration trägt die
+   Unterscheidung (aufgeklappt vs. geschlossen), die Merkmalsliste sagt, was
+   konstruktiv drin ist. Drei Spalten auf Desktop, damit die Illustration
+   lesbar bleibt; zwei auf Tablet, eine auf dem Smartphone. */
+.landing-tools {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  margin-bottom: var(--s3);
+}
+.landing-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.landing-filter {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.landing-filter:hover { border-color: var(--accent); color: var(--ink); }
+.landing-filter.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.landing-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.landing-filter-count {
+  font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums;
+}
+.landing-search {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink-3);
+  min-width: 240px;
+}
+.landing-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.landing-search-input {
+  flex: 1 1 auto; min-width: 0;
+  border: 0; background: transparent; outline: none;
+  font: inherit; font-size: var(--fs-sm); color: var(--ink);
+}
+.landing-search-clear {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: var(--surface-2, #efe7d8); color: var(--ink-2);
+  cursor: pointer;
+}
+.landing-result {
+  margin: 0 0 var(--s2); font-size: var(--fs-xs); color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.landing-empty {
+  margin: var(--s4) 0; padding: var(--s4);
+  border: 1px dashed var(--line); border-radius: var(--r-lg);
+  color: var(--ink-2); font-size: var(--fs-sm); text-align: center;
+}
+.landing-grid-products { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.prod-card {
+  position: relative;
+  display: flex; flex-direction: column; gap: 6px;
+  width: 100%;
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+.prod-card:hover { border-color: var(--accent); box-shadow: var(--shadow-2); transform: translateY(-2px); }
+.prod-card:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-2); }
+.prod-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.prod-card-cat {
+  margin: 0; font-size: var(--fs-xs); font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3);
+}
+.prod-card-feats {
+  list-style: none; margin: 4px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 4px;
+}
+.prod-card-feats li {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  background: #fbf6ea;
+}
+
 /* Galerie der Grundformen: kompakte, gleich große Karten. Desktop 4 Spalten,
    Tablet 3, Smartphone 2 — die Illustration trägt die Unterscheidung. */
 .landing-grid {
@@ -2666,6 +2762,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 
 @media (max-width: 1179px) {
   .landing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .landing-grid-products { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .landing-projects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (pointer: coarse), (max-width: 720px) {
@@ -2683,6 +2780,8 @@ table.data tbody tr:hover { background: var(--surface-2); }
   .landing-section-head { margin-bottom: var(--s2); }
   .landing-projects { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .landing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .landing-grid-products { grid-template-columns: minmax(0, 1fr); }
+  .landing-search { min-width: 0; width: 100%; }
   .tpl-card { padding: var(--s2); gap: 4px; }
   /* Genug Raum für die Illustration auch bei vollständig sichtbarer Beschreibung. */
   .tpl-card-illu { min-height: 90px; display: flex; align-items: center; }

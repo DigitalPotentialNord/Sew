@@ -26,117 +26,56 @@ import type {
   BaseDimKey,
   BaseFormId,
   ClosureRole,
-  ExtraMaterial,
   Finding,
   LocalizedKey,
-  OpSpec,
   PieceSpec,
   Pt,
   SnapAnchor,
 } from './types';
 import type { ProjectBase } from './construction';
+import {
+  accentMat as accentMatOf,
+  foreAnchor as partForeAnchor,
+  foreSet as partForeSet,
+  optNum,
+  optStr,
+  rangeFinding,
+  wrapAnchor as partWrapAnchor,
+  zipMaterial,
+} from './form-parts';
 
-// ─── Typen ───────────────────────────────────────────────────────────────────
+export { optBool, optNum, optStr } from './form-parts';
 
-/** Nutzer-steuerbares Maß einer Grundform. */
-export interface DimSpec {
-  readonly key: BaseDimKey;
-  readonly labelKey: LocalizedKey;
-  readonly min: number;
-  readonly max: number;
-  readonly step: number;
-  /** Abgeleitet aus anderen Maßen — wird angezeigt, aber nicht editierbar. */
-  readonly derived?: boolean;
-  readonly helpKey?: LocalizedKey;
-}
+// Produktformen: eigenes Modul (kein Zyklus, da es nur TYPEN aus
+// `form-types.ts` zieht). Hier registriert, damit `FORMS` die eine Wahrheit
+// für alle Vorlagen bleibt.
+import { PRODUCT_FORMS } from './product-forms-a';
+import { PRODUCT_FORMS_B } from './product-forms-b';
+import { PRODUCT_FORMS_C } from './product-forms-c';
 
-export type OptionValue = string | number | boolean;
-
-export interface OptionSpec {
-  readonly key: string;
-  readonly labelKey: LocalizedKey;
-  readonly kind: 'enum' | 'count' | 'bool';
-  readonly default: OptionValue;
-  readonly options?: readonly { readonly value: string; labelKey: LocalizedKey }[];
-  readonly min?: number;
-  readonly max?: number;
-  readonly step?: number;
-  readonly helpKey?: LocalizedKey;
-}
-
-export type Options = Readonly<Record<string, OptionValue>>;
-
-/** Wo der Reißverschluss der Grundform läuft (für Canvas/Preview). */
-export type ZipEdge = 'fore' | 'top' | 'spine-left' | 'perimeter' | 'none';
-
-export type Silhouette = 'book' | 'flat' | 'box' | 'cylinder' | 'prism' | 'roll' | 'envelope';
-
-export interface DesignCap {
-  readonly shape: 'circle' | 'triangle';
-  readonly w: number;
-  readonly h: number;
-  readonly count: number;
-  readonly labelKey: LocalizedKey;
-}
-
-export interface DesignView {
-  readonly form: BaseFormId;
-  readonly faceW: number;
-  readonly faceH: number;
-  readonly spineW: number;
-  readonly bookW: number;
-  readonly bookH: number;
-  readonly rightOrigin: number;
-  /** Fertigmaß geschlossen: Länge × Höhe × Tiefe (Tiefe 0 = flach). */
-  readonly closedW: number;
-  readonly closedH: number;
-  readonly closedD: number;
-  readonly faceLeftKey: LocalizedKey;
-  readonly faceRightKey: LocalizedKey;
-  readonly spineKey: LocalizedKey;
-  readonly zipEdges: readonly ZipEdge[];
-  /** Zusätzliche Deckel (Kreis/Dreieck) als Konstruktionselemente der Zeichnung. */
-  readonly caps: readonly DesignCap[];
-  readonly silhouette: Silhouette;
-  /** Gegen welches Maß das Innen-Volumen geprüft wird (V-G-16). */
-  readonly bulkAgainst: 'spine' | 'depth' | 'none';
-}
-
-/** Zuschnittteil einer Grundform inkl. Zuordnung zu den Design-Flächen. */
-export interface FormPiece {
-  readonly spec: PieceSpec;
-  readonly faces: 'left' | 'right' | 'both' | 'none';
-  /** Design-(x|y) → Zuschnitts-(x|y) inkl. Nahtzugaben-Versatz. */
-  readonly toPiece?: (x: number, y: number) => { x: number; y: number };
-}
-
-export interface FormContext {
-  readonly nz: number;
-  readonly hasLining: boolean;
-  readonly kontrast: boolean;
-  readonly options: Options;
-}
-
-export interface BaseFormDef {
-  readonly id: BaseFormId;
-  readonly nameKey: LocalizedKey;
-  readonly descKey: LocalizedKey;
-  readonly icon: string;
-  readonly dims: readonly DimSpec[];
-  readonly options: readonly OptionSpec[];
-  /** Abgeleitete Maße nachführen (z. B. Rundung: Breite = π·D/2). */
-  readonly derive: (base: ProjectBase) => ProjectBase;
-  readonly design: (base: ProjectBase) => DesignView;
-  readonly pieces: (base: ProjectBase, ctx: FormContext) => readonly FormPiece[];
-  readonly extraMaterials: (base: ProjectBase, ctx: FormContext) => readonly ExtraMaterial[];
-  readonly operations: (base: ProjectBase, ctx: FormContext) => readonly OpSpec[];
-  /** Titel der gemeinsamen Schließ-Naht (je Bauart unterschiedlich). */
-  readonly closeOp: { readonly titleKey: LocalizedKey; readonly values: Readonly<Record<string, number | string>> };
-  readonly validate: (base: ProjectBase, d: DesignView) => readonly Finding[];
-  readonly anchors: (d: DesignView) => readonly SnapAnchor[];
-  /** Verschlussrollen, die diese Form aufnimmt (Vereinigung der Anker-Rollen). */
-  readonly closureRoles: readonly ClosureRole[];
-}
+export type {
+  BaseFormDef,
+  DesignCap,
+  DesignView,
+  DimSpec,
+  FormContext,
+  FormPiece,
+  Options,
+  OptionSpec,
+  OptionValue,
+  Silhouette,
+  ZipEdge,
+} from './form-types';
+import type {
+  BaseFormDef,
+  DesignView,
+  DimSpec,
+  FormContext,
+  FormPiece,
+  Options,
+  OptionSpec,
+  OptionValue,
+} from './form-types';
 
 // ─── Hilfen ──────────────────────────────────────────────────────────────────
 
@@ -146,20 +85,9 @@ const FLAP_ROLES: readonly ClosureRole[] = ['snap', 'magnet', 'toggle', 'button'
 const HANDLE_ROLE: readonly ClosureRole[] = ['handle'];
 const ZIP_PULL_ROLE: readonly ClosureRole[] = ['zip-pull'];
 
-export const optStr = (o: Options | undefined, key: string, fallback: string): string => {
-  const v = o?.[key];
-  return typeof v === 'string' ? v : fallback;
-};
-export const optNum = (o: Options | undefined, key: string, fallback: number): number => {
-  const v = o?.[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-};
-export const optBool = (o: Options | undefined, key: string, fallback: boolean): boolean => {
-  const v = o?.[key];
-  return typeof v === 'boolean' ? v : fallback;
-};
 
-type Mat = PieceSpec['material'];
+
+import type { Mat } from './form-parts';
 
 /** Rechteckiges Zuschnittteil mit allseitiger Nahtzugabe. */
 const cutRect = (
@@ -300,48 +228,16 @@ const dedupe = (pts: readonly Pt[]): Pt[] => {
   return out;
 };
 
-const zipMaterial = (openingMm: number, spec = 'rv-spiral-5mm'): ExtraMaterial => ({
-  kind: 'zipper',
-  spec,
-  labelKey: 'mat.zipper',
-  amount: Math.round(openingMm + 2 * PRACTICE.zipEndTabMm),
-  unit: 'mm',
-  certainty: 'exact',
-  basisKey: 'basis.formZip',
-  basisValues: { oeffnung: Math.round(openingMm), blende: PRACTICE.zipEndTabMm },
-  purchaseHintKey: 'hint.formZip',
-});
 
-const rangeFinding = (key: BaseDimKey, value: number, min: number, max: number, labelKey: LocalizedKey): Finding => ({
-  ruleId: 'V-G-32',
-  severity: 'error',
-  subject: { kind: 'panel' },
-  values: { mass: labelKey, wert: Math.round(value), min, max },
-  fix: { kind: 'setBaseDim', key, toMm: Math.round(value < min ? min : max) },
-  dismissible: false,
-});
+
+
 
 /** Konstruktionsteil (Faltenstreifen, Deckel, Trenner) — Stoff oder Kontraststoff. */
-const accentMat = (ctx: FormContext): Mat => (ctx.kontrast ? 'contrast' : 'fabric');
+const accentMat = (ctx: FormContext): Mat => accentMatOf(ctx.kontrast);
 
 // ─── Anker-Helfer ────────────────────────────────────────────────────────────
 
-type AnchorKind = 'center' | 'upper' | 'lower';
-
-const foreAnchor = (d: DesignView, side: 'fore-left' | 'fore-right', kind: AnchorKind, roles: readonly ClosureRole[]): SnapAnchor => ({
-  id: `${side}:${kind}`,
-  edge: side,
-  x: side === 'fore-left' ? 0 : d.bookW,
-  y: kind === 'center' ? Math.round(d.bookH / 2) : kind === 'upper' ? Math.round(d.bookH * 0.3) : Math.round(d.bookH * 0.7),
-  nx: side === 'fore-left' ? -1 : 1,
-  ny: 0,
-  tx: 0,
-  ty: 1,
-  zoneLengthMm: Math.round(d.bookH / 3),
-  roles,
-  labelKey: `anchor.${side}.${kind}`,
-  position: kind,
-});
+const foreAnchor: typeof partForeAnchor = (...args) => partForeAnchor(...args);
 
 const topAnchor = (id: string, x: number, roles: readonly ClosureRole[], labelKey: LocalizedKey, zone: number): SnapAnchor => ({
   id,
@@ -358,20 +254,7 @@ const topAnchor = (id: string, x: number, roles: readonly ClosureRole[], labelKe
   position: 'center',
 });
 
-const wrapAnchor = (d: DesignView, kind: AnchorKind, roles: readonly ClosureRole[]): SnapAnchor => ({
-  id: `wrap:${kind}`,
-  edge: 'wrap',
-  x: d.bookW,
-  y: kind === 'center' ? Math.round(d.bookH / 2) : kind === 'upper' ? Math.round(d.bookH * 0.3) : Math.round(d.bookH * 0.7),
-  nx: 1,
-  ny: 0,
-  tx: 0,
-  ty: 1,
-  zoneLengthMm: Math.round(d.bookH / 3),
-  roles,
-  labelKey: `anchor.wrap.${kind}`,
-  position: kind,
-});
+const wrapAnchor: typeof partWrapAnchor = (...args) => partWrapAnchor(...args);
 
 const surfaceAnchor = (id: string, x: number, y: number, roles: readonly ClosureRole[], labelKey: LocalizedKey, zone: number): SnapAnchor => ({
   id,
@@ -388,14 +271,7 @@ const surfaceAnchor = (id: string, x: number, y: number, roles: readonly Closure
   position: 'center',
 });
 
-const foreSet = (d: DesignView, roles: readonly ClosureRole[]): SnapAnchor[] => [
-  foreAnchor(d, 'fore-right', 'center', roles),
-  foreAnchor(d, 'fore-left', 'center', roles),
-  foreAnchor(d, 'fore-right', 'upper', roles),
-  foreAnchor(d, 'fore-left', 'upper', roles),
-  foreAnchor(d, 'fore-right', 'lower', roles),
-  foreAnchor(d, 'fore-left', 'lower', roles),
-];
+const foreSet: typeof partForeSet = (...args) => partForeSet(...args);
 
 /** Reißverschluss-Enden oben (bei Formen mit RV in der Oberkante). */
 const zipPullTop = (d: DesignView): SnapAnchor[] => [
@@ -509,7 +385,8 @@ const BOOK: BaseFormDef = {
   dims: [
     dim('widthMm', 'form.book.dim.widthMm', LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max, 5),
     dim('heightMm', 'form.book.dim.heightMm', LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max, 5),
-    dim('spineWidthMm', 'form.book.dim.spineWidthMm', LIMITS.spineWidthMm.min, LIMITS.spineWidthMm.max, 2),
+    // Buchform bleibt bei 90 mm Bund — darüber ist es kein Buch mehr.
+    dim('spineWidthMm', 'form.book.dim.spineWidthMm', LIMITS.spineWidthMm.min, 90, 2),
     dim('cornerRadiusMm', 'form.dim.cornerRadiusMm', LIMITS.cornerRadiusMm.min, LIMITS.cornerRadiusMm.max, 2),
   ],
   options: [KONTRAST_OPTION],
@@ -546,7 +423,7 @@ const BOOK: BaseFormDef = {
     const out: Finding[] = [];
     if (b.widthMm < LIMITS.baseWidthMm.min || b.widthMm > LIMITS.baseWidthMm.max) out.push(rangeFinding('widthMm', b.widthMm, LIMITS.baseWidthMm.min, LIMITS.baseWidthMm.max, 'form.book.dim.widthMm'));
     if (b.heightMm < LIMITS.baseHeightMm.min || b.heightMm > LIMITS.baseHeightMm.max) out.push(rangeFinding('heightMm', b.heightMm, LIMITS.baseHeightMm.min, LIMITS.baseHeightMm.max, 'form.book.dim.heightMm'));
-    if (b.spineWidthMm > LIMITS.spineWidthMm.max) out.push(rangeFinding('spineWidthMm', b.spineWidthMm, LIMITS.spineWidthMm.min, LIMITS.spineWidthMm.max, 'form.book.dim.spineWidthMm'));
+    if (b.spineWidthMm > 90) out.push(rangeFinding('spineWidthMm', b.spineWidthMm, LIMITS.spineWidthMm.min, 90, 'form.book.dim.spineWidthMm'));
     return out;
   },
   anchors: (d) => [...foreSet(d, FORE_ROLES), handleTop(d)],
@@ -1504,7 +1381,15 @@ const COMPARTMENT: BaseFormDef = {
 
 // ─── Registry ────────────────────────────────────────────────────────────────
 
-export const FORMS: readonly BaseFormDef[] = [
+/**
+ * Die zwölf allgemeinen Bauformen — unverändert seit Phase 3.
+ *
+ * Sie sind keine Produkte, sondern Konstruktions-Grundformen („Buch“,
+ * „Zylinder“ …). `BASE_FORMS` ist die kanonische Liste; `FORMS` hängt die
+ * Produktformen an und wird überall dort gelesen, wo der Nutzer eine Form
+ * wählen kann.
+ */
+export const BASE_FORMS: readonly BaseFormDef[] = [
   BOOK,
   RECT_ZIP,
   FLAT_POUCH,
@@ -1519,6 +1404,12 @@ export const FORMS: readonly BaseFormDef[] = [
   COMPARTMENT,
 ];
 
+/** Produktformen (12 konkrete Produkte) — eigene Vorlagen mit eigener Geometrie. */
+export const PRODUCT_FORMS_ALL: readonly BaseFormDef[] = [...PRODUCT_FORMS, ...PRODUCT_FORMS_B, ...PRODUCT_FORMS_C];
+
+/** Alle Formen: erst Bauformen, dann Produkte (Reihenfolge = Registrierung). */
+export const FORMS: readonly BaseFormDef[] = [...BASE_FORMS, ...PRODUCT_FORMS_ALL];
+
 const BY_ID = new Map<string, BaseFormDef>(FORMS.map((f) => [f.id, f]));
 
 export const FORM_IDS: readonly BaseFormId[] = FORMS.map((f) => f.id);
@@ -1531,6 +1422,26 @@ export function formDef(id: BaseFormId): BaseFormDef {
 
 export function isBaseFormId(id: unknown): id is BaseFormId {
   return typeof id === 'string' && BY_ID.has(id);
+}
+
+/** Ist die Form ein konkretes Produkt (im Gegensatz zu einer Bauform)? */
+const PRODUCT_BY_ID = new Map<string, BaseFormDef>(PRODUCT_FORMS_ALL.map((f) => [f.id, f]));
+
+/**
+ * Ist das eine Produktform (eine der zwölf konkreten Produkte)?
+ *
+ * ACHTUNG: gefragt wird gegen `PRODUCT_FORMS_ALL` — also gegen ALLE drei
+ * Gruppen (A/B/C). `PRODUCT_FORM_IDS` aus `product-forms-a.ts` enthält nur
+ * Gruppe A; wer dagegen prüft, hält acht der zwölf Produkte für Bauformen und
+ * überspringt ihr Innenlayout.
+ */
+export function isProductFormId(id: unknown): id is BaseFormId {
+  return typeof id === 'string' && PRODUCT_BY_ID.has(id);
+}
+
+/** Produktform-Definition oder `undefined` (Bauformen haben keine Kategorie). */
+export function productFormDef(id: BaseFormId): BaseFormDef | undefined {
+  return PRODUCT_BY_ID.get(id);
 }
 
 /** Optionen auf bekannte Schlüssel/Standardwerte normalisieren. */
@@ -1619,6 +1530,20 @@ export function defaultDimsFor(form: BaseFormId): ProjectBase {
     'flap-snap': { widthMm: 200, heightMm: 140, spineWidthMm: 0, cornerRadiusMm: 16 },
     cosmetic: { widthMm: 180, heightMm: 110, spineWidthMm: 50, cornerRadiusMm: 0 },
     compartment: { widthMm: 260, heightMm: 150, spineWidthMm: 60, cornerRadiusMm: 0 },
+    // Produktformen — Startmaße entsprechen der beworbenen Produktgröße
+    // (docs/product/template-library-redesign.md §4).
+    'toiletry-hang': { widthMm: 240, heightMm: 220, spineWidthMm: 60, cornerRadiusMm: 20 },
+    'jewelry-roll': { widthMm: 260, heightMm: 420, spineWidthMm: 0, cornerRadiusMm: 16 },
+    'makeup-case': { widthMm: 240, heightMm: 170, spineWidthMm: 70, cornerRadiusMm: 12 },
+    'tech-organizer': { widthMm: 220, heightMm: 300, spineWidthMm: 30, cornerRadiusMm: 16 },
+    'boxy-pouch': { widthMm: 200, heightMm: 120, spineWidthMm: 80, cornerRadiusMm: 0 },
+    'bag-insert': { widthMm: 280, heightMm: 160, spineWidthMm: 120, cornerRadiusMm: 0 },
+    accordion: { widthMm: 260, heightMm: 160, spineWidthMm: 30, cornerRadiusMm: 12 },
+    'roll-organizer': { widthMm: 280, heightMm: 480, spineWidthMm: 0, cornerRadiusMm: 16 },
+    'art-portfolio': { widthMm: 300, heightMm: 400, spineWidthMm: 30, cornerRadiusMm: 16 },
+    'craft-case': { widthMm: 260, heightMm: 350, spineWidthMm: 40, cornerRadiusMm: 16 },
+    'travel-wallet': { widthMm: 230, heightMm: 190, spineWidthMm: 20, cornerRadiusMm: 12 },
+    'lunch-bag': { widthMm: 240, heightMm: 200, spineWidthMm: 140, cornerRadiusMm: 16 },
   };
   return normalizeBase({
     form,

@@ -4,7 +4,7 @@
  */
 
 export const PRACTICE = {
-  version: '1.4.0',
+  version: '1.5.0',
   /** Standard-Nahtzugabe beim Anlegen eines Projekts (danach: ProjectSettings). */
   seamAllowanceMm: 10,
   /**
@@ -125,12 +125,70 @@ export const PRACTICE = {
   foldLeafPleatMm: 12,
   /** Mindest-Einnähzugabe einer Außen-Verschlusslasche in der Kantennaht (mm). */
   closureAnchorSeamMm: 10,
+
+  // ── Produktformen (Aufhängung, Rollen, Isolierung) ────────────────────────
+  // Alle Werte sind Modellannahmen [H] und an einer Testnaht zu prüfen. Sie
+  // stehen hier zentral, weil Vorschau, Material und Zuschnitt dieselbe Zahl
+  // brauchen — eine Formel an zwei Stellen ist schon einmal auseinandergelaufen.
+  /** Nutzbare Innenlichte einer Aufhängeschlaufe am Kulturbeutel (mm). */
+  toiletryHangLoopMm: 90,
+  /** Dasselbe für die Karabinerhaken-Variante (mm). */
+  toiletryHookLoopMm: 55,
+  /** Breite des Aufhänge-/Tragegurtbands (mm) — entspricht 25 mm Gurtband. */
+  hangWebbingWidthMm: 25,
+  /** Dicke einer gerollten Lage (Stoff + Vlies), für den Rollendurchmesser (mm). */
+  rollLayerMm: 3,
+  /** Breite des Bindebands einer Rolle (mm). */
+  rollTieWidthMm: 20,
+  /** Überstand des Bindebands über dem Rollumfang je Seite (mm, zwei Enden). */
+  rollTieTailMm: 260,
+  /**
+   * Standardlängen handelsüblicher Reißverschlüsse (mm). Ein RV wird auf
+   * Länge gekauft, nicht auf Länge genäht — die Form rundet die benötigte
+   * Öffnung deshalb auf die nächste lieferbare Länge AUF. Quelle: übliche
+   * Endlos- und Konfektionsware im Nähhandel; die Liste ist bewusst kurz.
+   */
+  zipStandardLängenMm: [100, 120, 150, 180, 200, 220, 250, 300, 350, 400, 450, 500, 550, 600] as const,
+  /** Zugabe je RV-Ende zum Fassen der Enden (mm). */
+  zipEndOverlapMm: 8,
+  /** Wandhöhe, ab der ein Tascheneinsatz frei steht (mm, 2 Lagen Filz). */
+  insertMinStandHeightMm: 80,
+  /** Durchmesser einer Getränkeflasche für den Flaschenhalter (mm). */
+  bottleDiameterMm: 70,
+  /** Höhe eines Flaschenhalters in der Einsatzwand (mm). */
+  bottleHolderHeightMm: 90,
+  /** Isolierlage eines Lunch-Organizers (mm) — Vlies + Folie, keine Norm. */
+  insulationMm: 6,
+  /** Innenhöhe, unter der eine Brotdose (60 mm) nicht mehr passt (mm). */
+  lunchBoxHeightMm: 60,
+  /** Standardmaß Reisepass nach ICAO 9303 (mm). */
+  passportMm: { w: 125, h: 88 } as const,
+  /** Innenzugabe um ein Passfach herum (mm je Seite). */
+  passportClearanceMm: 6,
+  /**
+   * Sicherheitsrand der Innen-Layout-Rechnung (mm). Die Layout-Engine gibt
+   * jeder Zeile die Resthöhe der Fläche; ohne diesen Rand sitzen Module bei
+   * „passt genau“ auf der Rundungsgrenze und lösen V-G-14 aus.
+   */
+  layoutSafetyMm: 6,
 } as const;
 
 export const LIMITS = {
   baseWidthMm: { min: 80, max: 600 },
   baseHeightMm: { min: 80, max: 600 },
+  /**
+   * Bundweite der allgemeinen Bauformen. 90 mm ist der Deckel für Buchformen
+   * mit Innenleben; darüber ist es kein Buch mehr.
+   *
+   * Produktformen mit echtem 3D-Körper (Lunch-Organizer, Taschen-Einsatz)
+   * brauchen mehr — sie begrenzen sich selbst über ihre `dims` und nutzen
+   * `schemaSpineWidthMm` als Speicher-Obergrenze. Die beiden Werte sind
+   * absichtlich getrennt: die Bauform-Grenze ist eine Konstruktionsaussage,
+   * die Schema-Grenze nur „was passt in eine Zahl“.
+   */
   spineWidthMm: { min: 0, max: 90 },
+  /** Speicher-Obergrenze für `base.spineWidthMm` (Produktformen nutzen sie aus). */
+  schemaSpineWidthMm: { min: 0, max: 200 },
   cornerRadiusMm: { min: 0, max: 60 },
   fabricWidthMm: { min: 400, max: 2000 },
   seamAllowanceMm: { min: 4, max: 20 },

@@ -4,7 +4,8 @@ import { version as appVersion } from '../../package.json';
  * Gespeichert wird nur ABSICHT — nie ein Berechnungsergebnis.
  */
 import { z } from 'zod';
-import { FORM_IDS, anchorsFor, designView, formDef, normalizeBase } from './forms';
+import { FORM_IDS, anchorsFor, defaultDimsFor, designView, formDef, normalizeBase } from './forms';
+import { buildInterior, interiorLayout } from './product-interior';
 import { hashString } from './geometry';
 import { checkConstructionInvariants } from './invariants';
 import { moduleDef } from './modules';
@@ -21,7 +22,7 @@ import {
   type ProjectBase,
   type RowSpec,
 } from './construction';
-import type { ModuleTypeId, Params, Side } from './types';
+import type { BaseFormId, ModuleTypeId, Params, Side } from './types';
 
 // ─── Zod ─────────────────────────────────────────────────────────────────────
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -58,7 +59,7 @@ export const projectSchema = z.object({
     form: z.enum(FORM_IDS as unknown as [string, ...string[]]),
     widthMm: z.number().int().min(0).max(LIMITS.baseWidthMm.max),
     heightMm: z.number().int().min(40).max(LIMITS.baseHeightMm.max),
-    spineWidthMm: z.number().int().min(0).max(LIMITS.spineWidthMm.max),
+    spineWidthMm: z.number().int().min(0).max(LIMITS.schemaSpineWidthMm.max),
     cornerRadiusMm: z.number().int().min(0).max(LIMITS.cornerRadiusMm.max),
     hasLining: z.boolean(),
     depthMm: z.number().int().min(20).max(260).optional(),
@@ -967,7 +968,31 @@ export function clearQuarantine(): StorageWriteResult {
 }
 
 // ─── Vorlagen ────────────────────────────────────────────────────────────────
-export type TemplateId = 'schmuck' | 'makeup' | 'strick';
+/**
+ * Projektvorlagen: **je eine pro Produktform**.
+ *
+ * Die drei historischen Vorlagen (`schmuck`, `makeup`, `strick`) bleiben
+ * unverändert bestehen — bestehende Projekte, Golden-Hashes und gespeicherte
+ * Dateien hängen an ihnen. Die zwölf neuen IDs sind die Produkte aus
+ * `PRODUCT_FORMS_ALL`; ihre Bausteine kommen aus `product-interior.ts` und
+ * werden aus den Maßen abgeleitet, nicht fest eingetragen.
+ */
+export type TemplateId =
+  | 'schmuck'
+  | 'makeup'
+  | 'strick'
+  | 'toiletry-hang'
+  | 'jewelry-roll'
+  | 'makeup-case'
+  | 'tech-organizer'
+  | 'boxy-pouch'
+  | 'bag-insert'
+  | 'accordion'
+  | 'roll-organizer'
+  | 'art-portfolio'
+  | 'craft-case'
+  | 'travel-wallet'
+  | 'lunch-bag';
 
 interface TemplateDef {
   readonly id: TemplateId;
@@ -996,6 +1021,54 @@ const base = (w: number, h: number, spine: number, radius: number): ProjectBase 
 });
 
 const rows = (...names: string[]): RowSpec[] => names.map((name, i) => ({ id: `r${i + 1}`, name }));
+
+/**
+ * Vorlage aus einer Produktform: Basis aus `defaultDimsFor`, Zeilen und Module
+ * aus `interiorLayout`. Die Maße stehen **einmal** in `forms.ts`
+ * (`defaultDimsFor`) — die Vorlage erfindet keine zweite Zahlenreihe.
+ */
+function productTemplate(id: TemplateId, form: BaseFormId, key: string, name: string): TemplateDef {
+  return {
+    id,
+    nameKey: `product.${key}.name`,
+    descKey: `product.${key}.desc`,
+    build: () => {
+      const b = defaultDimsFor(form);
+      const layout = interiorLayout(b);
+      const rowSpecs = rows(...(layout?.rowNames ?? ['Reihe 1']));
+      const modules = buildInterior(b, rowSpecs, (typeId, rowId) => mk(typeId, rowId, {}));
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        id: newId('p'),
+        // Projektname ist Nutzerdaten (frei editierbar), kein UI-Text — er
+        // steht deshalb als Literal hier, genau wie bei den drei Altvorlagen.
+        name,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        base: b,
+        rows: rowSpecs,
+        modules,
+        settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+      };
+    },
+  };
+}
+
+/** Die zwölf Produktvorlagen — eine je Produktform, in Registrierungsreihenfolge. */
+const PRODUCT_TEMPLATES: readonly TemplateDef[] = [
+  productTemplate('toiletry-hang', 'toiletry-hang', 'toiletry', 'Reise-Kulturbeutel'),
+  productTemplate('jewelry-roll', 'jewelry-roll', 'jewelry', 'Schmuckrolle'),
+  productTemplate('makeup-case', 'makeup-case', 'makeup', 'Make-up-Organizer'),
+  productTemplate('tech-organizer', 'tech-organizer', 'tech', 'Tech-Organizer'),
+  productTemplate('boxy-pouch', 'boxy-pouch', 'boxy', 'Boxy Pouch'),
+  productTemplate('bag-insert', 'bag-insert', 'insert', 'Taschen-Einsatz'),
+  productTemplate('accordion', 'accordion', 'accordion', 'Akkordeon-Organizer'),
+  productTemplate('roll-organizer', 'roll-organizer', 'roll', 'Roll-Organizer'),
+  productTemplate('art-portfolio', 'art-portfolio', 'portfolio', 'Art Portfolio'),
+  productTemplate('craft-case', 'craft-case', 'craft', 'Craft-Organizer'),
+  productTemplate('travel-wallet', 'travel-wallet', 'wallet', 'Reise-Wallet'),
+  productTemplate('lunch-bag', 'lunch-bag', 'lunch', 'Lunch-Organizer'),
+];
 
 export const TEMPLATES: readonly TemplateDef[] = [
   {
@@ -1076,6 +1149,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
       settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
     }),
   },
+  ...PRODUCT_TEMPLATES,
 ];
 
 export function templateById(id: TemplateId): TemplateDef | undefined {
