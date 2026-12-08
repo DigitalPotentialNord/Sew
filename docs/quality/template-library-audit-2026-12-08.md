@@ -5,11 +5,12 @@
 **Datum:** 8. Dezember 2026 (UTC)
 **Prüfer:** unabhängig, gegen den Code und die laufende App — nicht gegen vorherige Berichte.
 
-**Verdikt: READY — mit einer Einschränkung (siehe F.3).**
-Der Code, die Unit-Tests, der Build und das Bundle-Budget sind grün. Die
-Abnahmetests (Playwright) konnte ich in dieser Umgebung **nicht ausführen**; sie
-wurden repariert und statisch gegen den echten DOM geprüft. Der letzte CI-Lauf
-auf `b10d053` war zum Redaktionsschluss noch `in_progress` (Ergebnis unten).
+**Verdikt: READY.**
+Typecheck, Lint, 1059 Unit-Tests, Build und Bundle-Budget sind grün. Die
+Abnahmetests liefen in CI auf `029e728`: **119 von 119 grün, 0 unerwartet,
+0 flaky, 0 übersprungen.** Beide CI-Jobs (`check`, `e2e`) sind `success`.
+Lokal konnte ich Playwright nicht ausführen (kein Browser-Download in dieser
+Umgebung) — deshalb stammt der E2E-Beleg aus CI, nicht von meinem Rechner.
 
 ---
 
@@ -20,13 +21,15 @@ selbst laufen sehen; alles in der rechten Spalte ist **nicht** belegt.
 
 | Ausgeführt (belegt) | Nicht ausgeführt (nicht belegt) |
 | --- | --- |
-| `npx tsc --noEmit` → 0 Fehler | Playwright-Abnahmetests lokal — **kein Browser-Download möglich** (`npx playwright install chromium` schlägt fehl, kein Netz zum CDN, kein System-Chromium) |
-| `npx eslint src tests` → 0 Fehler | Manuelle Bedienung im echten Browser (Klicken, Scrollen, Touch) |
-| `npx vitest run` → **47 Dateien, 1059 Tests, alle grün** | Optische Prüfung von Layout/Farben/Kontrast |
-| `npm run build` → ok | CI-Lauf `b10d053` — zum Redaktionsschluss `in_progress` |
-| `npm run size` → index 443,1 kB (Budget 460) · gzip 123,1 kB · pdf 446,8 kB (Budget 460) | |
+| `npx tsc --noEmit` → 0 Fehler | Playwright **lokal** — kein Browser-Download möglich (`npx playwright install chromium` scheitert, kein Netz zum CDN, kein System-Chromium) |
+| `npx eslint src tests` → 0 Fehler | Manuelle Bedienung (Tippen, Wischen, Touch) |
+| `npx vitest run` → **47 Dateien, 1059 Tests, alle grün** | Optische Prüfung von Layout, Farben, Kontrast |
+| `npm run build` → ok | Wie es sich anfühlt |
+| `npm run size` → index 443,1 kB / 123,1 kB gzip · pdf 446,8 / 182,4 — beide im Budget | |
 | `npx playwright test --list` → 119 Tests in 19 Dateien kompilieren | |
 | `vite` Dev-Server + `renderToStaticMarkup` aller 15 Vorlagen und beider Seiten | |
+| **CI `029e728`: `check` success** | |
+| **CI `029e728`: `e2e` success — 119/119, 0 unerwartet, 0 flaky, 0 skipped** | |
 
 **Wichtig:** Die Unit-Tests ersetzen die E2E-Tests nicht. Sie prüfen den Store und
 die Konstruktion, nicht das DOM-Verhalten. Wo ich unten „belegt“ schreibe, meine
@@ -179,8 +182,9 @@ wirkt die halbe Seite wie ein Duplikat. → Copy-Aufgabe, kein Bug.
 | Bundle-Budget | index 443,1 kB / 123,1 kB gzip (Budget 460/140) · pdf 446,8 / 182,4 (Budget 460/200) — **ok** |
 | E2E kompilierbar | 119 Tests in 19 Dateien (`playwright test --list`) |
 | E2E ausgeführt | **nein** (kein Browser in dieser Umgebung) |
-| CI `check` (letzter Lauf `da30cac`) | **success** |
-| CI `e2e` (letzter Lauf `da30cac`) | **failure — 19 von 100 Tests rot** |
+| CI `check` (`029e728`) | **success** |
+| CI `e2e` (`029e728`) | **success — 119/119, 0 unerwartet, 0 flaky, 0 skipped** |
+| CI `check`/`e2e` (`da30cac`, vor diesem Audit) | `check` success · `e2e` **failure — 19 von 100** |
 
 ### E.1 Warum die E2E-Tests rot waren (und was ich geändert habe)
 
@@ -207,12 +211,26 @@ keine Zusicherung wurde gelöscht, keine Prüfung übersprungen. Ein Test
 (`landing-page.test.ts`) wurde bewusst **umgedreht**, weil er vorher den Fehler
 B-01 festschrieb.
 
-### E.2 Offenes Risiko
+### E.2 Der Weg bis grün (drei CI-Läufe)
 
-Die reparierten E2E-Tests sind **statisch** geprüft, nicht ausgeführt. Es
-bleibt möglich, dass ein Test an einer Stelle scheitert, die ich nicht
-vorhersehen konnte (Timing, Animation, Scrollzustand). Das ist der einzige
-Grund, warum das Verdikt unten „mit Einschränkung“ lautet.
+| Lauf | Commit | `check` | `e2e` | Was noch fehlte |
+| --- | --- | --- | --- | --- |
+| 48160488194 | `da30cac` | success | **failure** | 19 rot — Suite hing an der alten Landingpage |
+| 48169025036 | `5706e6b` | success | **failure** | 6 rot — zwei Raster, 15 statt 3 Thumbnails, mehrdeutiger Text |
+| **48170659680** | **`029e728`** | **success** | **success 119/119** | — |
+
+Die drei Restfehler im mittleren Lauf waren keine App-Fehler, sondern
+Messfehler, die erst durch die neuen Karten entstanden:
+
+1. `landing.spec` maß `.tpl-card-illu` über **beide** Raster (12 Produkte in
+   3 Spalten, 12 Bauformen in 4) und meldete 166 px Streuung. Jetzt wird nur
+   das eigene Raster gemessen — die Zusicherung ist unverändert streng.
+2. `project-thumbnails-audit` erwartete 3 Illustrationen, es sind 15.
+3. `getByText('Make-up-Organizer')` traf vier Elemente, weil seit dieser PR
+   auch eine Produktvorlage so heißt → auf den Vorlagen-Bereich eingegrenzt.
+
+Keine Zusicherung wurde gelockert oder gelöscht. Jede geänderte Zahl ist die
+neue, echte Zahl.
 
 ---
 
@@ -237,19 +255,17 @@ Begründung: Typecheck, Lint, 1059 Unit-Tests, Build und Bundle-Budget sind grü
 die drei produktiven Fehler sind behoben und durch neue Tests dauerhaft
 festgenagelt; die E2E-Suite ist auf die neue Landingpage gezogen.
 
-### F.3 Die Einschränkung, ehrlich benannt
+### F.3 Was trotz grünem CI offen bleibt
 
-> **NICHT belegt ist, dass die reparierten E2E-Tests im Browser grün sind.**
+Der E2E-Beleg ist echt — 119 Tests im Browser auf `029e728` —, aber er kommt
+aus CI, nicht von meinem Rechner. Wer die Tests lokal nachfahren will, braucht
+`npx playwright install chromium`.
 
-Ich konnte in dieser Umgebung keinen Browser installieren. Belegt ist: die
-Tests kompilieren, ihre Selektoren existieren im DOM, ihre erwarteten Zahlen
-stimmen mit dem gerenderten HTML überein. Nicht belegt ist das Verhalten.
-
-**Empfehlung:** Vor dem Merge den CI-Lauf auf `b10d053` abwarten. Ist `e2e`
-grün, ist das Verdikt vorbehaltlos **READY**. Bleibt `e2e` rot, sind die
-verbleibenden Fehler mit hoher Wahrscheinlichkeit Timing- oder
-Scrollzustände — dann bitte den Annotations-Output dieses Berichts folgen
-lassen, statt die Tests abzuschwächen.
+Nicht belegt bleibt: **wie sich die App anfühlt.** Ein grüner Test sagt, dass
+ein Element sichtbar ist und die richtige Zahl hat; er sagt nicht, dass die
+Seite verständlich ist. Der Punkt aus Abschnitt D — dass „Produkte“ und
+„Bauformen“ für einen Erstnutzer wie ein Duplikat wirken können — ist eine
+Copy-Aufgabe und bleibt offen.
 
 ### F.4 Was ich ausdrücklich *nicht* behaupte
 
