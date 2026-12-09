@@ -2,8 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('Projektvorlagen sind vollständig sichtbar und die Ansicht scrollt nur einmal', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await page.goto('/#/sandbox');
   await page.getByRole('tab', { name: /Projekt/ }).click();
   // Seit der Produktbibliothek hat jede der 15 Vorlagen (3 Altprojekte +
   // 12 Produkte) eine echte Illustration — nicht mehr nur drei.
