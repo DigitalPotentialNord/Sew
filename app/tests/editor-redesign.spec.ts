@@ -65,7 +65,7 @@ test.describe('Starter-Erfahrung', () => {
     await expect(page.locator('.canvas-svg')).toBeVisible();
     await expect(page.locator('[data-testid="landing-page"]')).toHaveCount(0);
 
-    await page.getByRole('button', { name: /Vorlagen/ }).first().click();
+    await page.getByRole('tab', { name: /Vorlagen/ }).first().click();
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
     await expect(page).toHaveURL(/#\/vorlagen$/);
   });

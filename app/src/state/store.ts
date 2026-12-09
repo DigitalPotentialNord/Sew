@@ -3,7 +3,7 @@
  * `construct()` ist memoisiert über den Projekt-Hash.
  */
 import { create } from 'zustand';
-import { construct, isFreePositioned, type Construction, type Project, type Side } from '../core/construction';
+import { construct, isFreePositioned, type Construction, type Project, type ProjectBase, type Side } from '../core/construction';
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
@@ -90,6 +90,12 @@ export interface NewProjectPreset {
   readonly heightMm?: number;
   readonly spineWidthMm?: number;
   readonly depthMm?: number;
+  readonly cornerRadiusMm?: number;
+  readonly hasLining?: boolean;
+  readonly options?: ProjectBase['options'];
+  readonly seamAllowanceMm?: number;
+  readonly fabricWidthMm?: number;
+  readonly pieceGapMm?: number;
 }
 
 export type PendingDiscard =
@@ -144,6 +150,9 @@ function pruneSessionIds(session: EditorSession, p: Project): EditorSession {
 
 export type FabricThemeId = 'linen' | 'sage' | 'terracotta' | 'navy' | 'rose' | 'charcoal';
 
+/** Die Arbeitsbereiche der Anwendung; die Landingpage ist davon bewusst getrennt. */
+export type WorkspaceView = 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
+
 interface EditorSession {
   readonly selection: readonly string[];
   readonly hovered: string | null;
@@ -153,7 +162,7 @@ interface EditorSession {
   readonly grid: boolean;
   readonly snap: boolean;
   readonly gridMm: number;
-  readonly view: 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
+  readonly view: WorkspaceView;
   readonly propsOpen: boolean;
   readonly libOpen: boolean;
   readonly warnOpen: boolean;
@@ -278,7 +287,7 @@ interface StoreState {
   toggleFolded: () => void;
   setFabricTheme: (theme: FabricThemeId) => void;
   setHelpOpen: (v: boolean) => void;
-  setView: (v: EditorSession['view']) => void;
+  setView: (v: WorkspaceView) => void;
   setMode: (m: EditorSession['mode']) => void;
   setStartOpen: (v: boolean) => void;
   setPropsOpen: (v: boolean) => void;
@@ -1577,7 +1586,20 @@ export const useStore = create<StoreState>((set, get) => {
       const preset = opts?.preset;
       let fresh = baseBlank;
       if (preset) {
-        const fBase = preset.form ? defaultDimsFor(preset.form) : baseBlank.base;
+        // Die Dialogmaße werden vor der Normalisierung übernommen; danach
+        // normalisiert relayoutInterior() auch abgeleitete Produktmaße.
+        const fBase = preset.form ? { ...defaultDimsFor(preset.form), form: preset.form } : baseBlank.base;
+        const presetSettings = {
+          ...(preset.seamAllowanceMm !== undefined
+            ? { seamAllowanceMm: clamp(Math.round(preset.seamAllowanceMm), LIMITS.seamAllowanceMm.min, LIMITS.seamAllowanceMm.max) }
+            : {}),
+          ...(preset.fabricWidthMm !== undefined
+            ? { fabricWidthMm: clamp(Math.round(preset.fabricWidthMm), LIMITS.fabricWidthMm.min, LIMITS.fabricWidthMm.max) }
+            : {}),
+          ...(preset.pieceGapMm !== undefined
+            ? { pieceGapMm: clamp(Math.round(preset.pieceGapMm), LIMITS.pieceGapMm.min, LIMITS.pieceGapMm.max) }
+            : {}),
+        };
         fresh = {
           ...baseBlank,
           base: normalizeBase({
@@ -1586,7 +1608,11 @@ export const useStore = create<StoreState>((set, get) => {
             ...(preset.heightMm !== undefined ? { heightMm: mm(Math.round(preset.heightMm)) } : {}),
             ...(preset.spineWidthMm !== undefined ? { spineWidthMm: mm(Math.round(preset.spineWidthMm)) } : {}),
             ...(preset.depthMm !== undefined ? { depthMm: mm(Math.round(preset.depthMm)) } : {}),
+            ...(preset.cornerRadiusMm !== undefined ? { cornerRadiusMm: mm(Math.round(preset.cornerRadiusMm)) } : {}),
+            ...(preset.hasLining !== undefined ? { hasLining: preset.hasLining } : {}),
+            ...(preset.options !== undefined ? { options: preset.options } : {}),
           }),
+          settings: { ...baseBlank.settings, ...presetSettings },
         };
         // Eine Produktform ist ein PRODUKT, kein leeres Blatt: sie bringt ihr
         // Innenleben mit. Ohne diesen Schritt startet jede aus der Bibliothek
