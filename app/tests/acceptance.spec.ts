@@ -10,17 +10,17 @@ import { readFile } from 'node:fs/promises';
 
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
 
-/** Einstieg: Seit der Landingpage ist die Vorlagengalerie die erste Seite.
- *  Der Helfer wählt dort deterministisch eine Grundform (Klappmäppchen) und
- *  lädt anschließend im Projekt-Tab den Schmuck-Organizer, damit die Tests
- *  unverändert auf dem ausgebauten Schmuck-Organizer arbeiten. */
+/**
+ * Einstieg für die bestehenden Editor-Abnahmetests: Die Buch-Grundform ist
+ * nicht mehr Landingpage-Empfehlung, bleibt aber unverändert im Projekt-Tab.
+ * Danach wird wie bisher der Schmuck-Organizer geladen.
+ */
 async function loadSchmuck(page: Page): Promise<void> {
-  await page.goto('/');
-  await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await page.goto('/#/sandbox');
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.canvas-svg')).toBeVisible();
   await tab(page, 'Projekt').click();
+  await expect(page.locator('.form-picker-card[data-form-id="book"]')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
   await tab(page, 'Designen').click();
   await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
@@ -31,7 +31,7 @@ async function moduleCount(page: Page): Promise<number> {
 }
 
 test.describe('1 — Start und Vorlage', () => {
-  test('die App lädt, zeigt zwölf Grundvorlagen und öffnet den Schmuck-Organizer', async ({ page }) => {
+  test('die App lädt, zeigt die kuratierte Schmuckrolle und öffnet den Schmuck-Organizer', async ({ page }) => {
     const errors: string[] = [];
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text());
@@ -40,13 +40,14 @@ test.describe('1 — Start und Vorlage', () => {
 
     await page.goto('/');
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    // Die Landingpage zeigt zwölf Produkte und zwölf Bauformen; die
-    // Bauform-Karten tragen die Klasse .tpl-card.
-    await expect(page.locator('.tpl-card')).toHaveCount(12);
-    await expect(page.locator('.prod-card')).toHaveCount(12);
-    await expect(page.locator('[data-template-id]')).toHaveCount(24);
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+    // Die Landingpage empfiehlt nach der Einzelprüfung nur die Schmuckrolle.
+    // Alle Definitionen bleiben im Projekt-Tab erhalten.
+    await expect(page.locator('.prod-card')).toHaveCount(1);
+    await expect(page.locator('.tpl-card')).toHaveCount(0);
+    await expect(page.locator('[data-template-id]')).toHaveCount(1);
+    await page.locator('.prod-card[data-form-id="jewelry-roll"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
+    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
     await tab(page, 'Projekt').click();
 
     const cards = page.locator('.template-card');
@@ -67,9 +68,7 @@ test.describe('1 — Start und Vorlage', () => {
 
   test('jede Vorlage rendert ohne Fehler-Findings', async ({ page }) => {
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
-      await page.goto('/');
-      await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-      await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+      await page.goto('/#/sandbox');
       await expect(page.locator('.topbar')).toBeVisible();
       await tab(page, 'Projekt').click();
       await page.getByRole('button', { name: new RegExp(name) }).first().click();

@@ -2,8 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('Desktop-Auswahl und Verschieben lassen die Modulwerkzeuge zugänglich', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await page.goto('/#/sandbox');
   await page.getByRole('tab', { name: /Projekt/ }).click();
   await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
   await page.getByRole('tab', { name: /Designen/ }).click();
@@ -25,8 +24,7 @@ test('Desktop-Auswahl und Verschieben lassen die Modulwerkzeuge zugänglich', as
 
 test('mobiles Eigenschaften-Sheet schließen erhält die Auswahl', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await page.goto('/#/sandbox');
   await page.getByRole('tab', { name: /Projekt/ }).click();
   await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
   await page.getByRole('tab', { name: /Designen/ }).click();

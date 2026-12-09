@@ -6,8 +6,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.goto('/');
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+    await page.goto('/#/sandbox');
     await page.getByRole('tab', { name: /Projekt/ }).click();
     await page.getByRole('button', { name: /Stricknadel-Organizer/ }).first().click();
     for (const name of ['Designen', 'Schnittmuster', 'Materialien', 'Anleitung', 'Projekt']) {

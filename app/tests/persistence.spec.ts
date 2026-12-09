@@ -15,9 +15,7 @@ const LIBRARY_KEY = 'os.projects.v2';
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
 
 async function openSandboxWithBook(page: Page): Promise<void> {
-  await page.goto('/');
-  await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await page.goto('/#/sandbox');
   await expect(page.locator('.topbar')).toBeVisible();
 }
 
