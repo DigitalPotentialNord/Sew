@@ -17,8 +17,10 @@
  * für geteilte Projektzustände (`docs/engineering/system-architecture.md` §L5).
  */
 import { useEffect, useState } from 'react';
+import type { WorkspaceView } from '../state/store';
 
 export type AppRoute = 'landing' | 'sandbox';
+export type PrimaryNavigationTarget = 'landing' | WorkspaceView;
 
 export const LANDING_HASH = '#/vorlagen';
 export const SANDBOX_HASH = '#/sandbox';

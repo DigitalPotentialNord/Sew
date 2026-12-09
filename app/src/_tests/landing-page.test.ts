@@ -34,6 +34,7 @@ import { useStore } from '../state/store';
 import { LandingPage, confirmFormTemplate, selectFormTemplate } from '../ui/LandingPage';
 import { FormIllustration } from '../ui/FormIllustration';
 import { TemplateIllustration } from '../ui/TemplateIllustration';
+import { TEMPLATE_CARDS, filterTemplateCards } from '../ui/templateCatalog';
 import { isSandboxRoute, parseRoute } from '../ui/navigation';
 
 const read = (p: string): string => readFileSync(join(__dirname, '..', p), 'utf8');
@@ -210,9 +211,11 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
     expect(html).toContain(`data-closed-size="${d.closedW}x${d.closedH}x${d.closedD}"`);
   });
 
-  it('keine doppelten Namen/Beschreibungen: LandingPage liest FORMS statt eigener Liste', () => {
-    const src = read('ui/LandingPage.tsx');
-    expect(src).toContain('FORMS.map');
+  it('keine doppelten Namen/Beschreibungen: der Katalog liest die vorhandenen Register', () => {
+    const src = read('ui/templateCatalog.ts');
+    expect(src).toContain('TEMPLATES.map');
+    expect(src).toContain('PRODUCT_FORMS_ALL.map');
+    expect(src).toContain('BASE_FORMS.map');
     expect(src).toContain('form.nameKey');
     expect(src).toContain('form.descKey');
     for (const form of FORMS) {
@@ -230,12 +233,22 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
       'landing.use',
       'landing.illu.captionFlat',
       'landing.openEditor',
+      'landing.resume',
       'landing.back',
       'landing.backHint',
       'landing.illu.closed',
       'landing.illu.open',
       'landing.illu.caption',
       'landing.illu.label',
+      'nav.templates',
+      'landing.catalogTitle',
+      'landing.filter.all',
+      'landing.results',
+      'custom.cardTitle',
+      'custom.title',
+      'custom.foldWidth',
+      'custom.withoutFold',
+      'custom.create',
     ]) {
       expect(dict[key], key).toBeTruthy();
     }
@@ -258,7 +271,31 @@ describe('Auswahl: jede der 24 Karten ist anklickbar und übergibt ihre echte ID
     const shown = [...PRODUCT_FORMS_ALL, ...BASE_FORMS];
     expect(ids).toEqual(shown.map((f) => f.id));
     expect(labels).toEqual(shown.map((f) => t(f.nameKey)));
-    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(24);
+    // 15 Projektvorlagen + 12 Produkte + 12 Bauformen + eigene Mappe.
+    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(TEMPLATE_CARDS.length + 1);
+  });
+
+  it('die eigene Mappe ist dauerhaft die erste Kachel, auch wenn Filter nichts finden', () => {
+    const html = render(createElement(LandingPage));
+    expect(html.indexOf('data-custom-template="folder"')).toBeGreaterThanOrEqual(0);
+    expect(html.indexOf('data-custom-template="folder"')).toBeLessThan(html.indexOf('data-project-template-id='));
+    expect(TEMPLATE_CARDS).toHaveLength(TEMPLATES.length + FORMS.length);
+    expect(filterTemplateCards('base', 'all', 'nicht-vorhanden')).toEqual([]);
+    expect(filterTemplateCards('base', 'all', 'Rundes').map((card) => card.id)).toEqual(['round']);
+  });
+
+  it('die Primärnavigation beginnt in beiden Ansichten mit Vorlagen und erhält das Projekt', () => {
+    const store = useStore.getState();
+    store.setPar((p) => ({ ...p, name: 'Meine Arbeit' }));
+    const id = useStore.getState().project.id;
+    for (const target of ['editor', 'pattern', 'materials', 'instructions', 'project'] as const) {
+      store.setView(target);
+      const s = useStore.getState();
+      expect(s.session.view).toBe(target);
+      expect(s.project.id).toBe(id);
+      expect(s.project.name).toBe('Meine Arbeit');
+      expect(s.pendingDiscard).toBeNull();
+    }
   });
 
   it('die Auswahl jeder Vorlage initialisiert genau ein Projekt mit dieser Grundform', () => {

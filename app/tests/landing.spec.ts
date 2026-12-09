@@ -1,13 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * Landingpage als Einstieg: Galerie der zwölf Grundvorlagen, visuelle Zustände
- * (geschlossen/geöffnet), Übergabe der echten Vorlagen-ID an die bestehende
- * Sandbox, Routing und kompaktes Responsive-Verhalten.
- *
- * Die erwarteten Werte sind bewusst fest verdrahtet (nicht aus der App
- * gelesen): Der Test prüft, dass genau diese zwölf Vorlagen mit genau diesen
- * IDs, Namen, Maßen und Illustrationen erscheinen.
+ * Zentraler Vorlagenkatalog: eigene Mappe zuerst, danach Projektvorlagen,
+ * Produkte und Bauformen. Die zwölf Bauformen bleiben mit ID, Namen, Maßen und
+ * Illustrationen fest verdrahtet; Raster, Navigation und Zustandserhalt werden
+ * über alle Karten geprüft.
  */
 
 interface FormExpectation {
@@ -19,34 +16,35 @@ interface FormExpectation {
   readonly face: string;
   /** Aufgeschlagene Fläche (2 × Innenfläche + Mittelzone). */
   readonly book: string;
+  readonly desc: string;
   readonly silhouette: string;
   readonly zip: string;
   readonly caps: number;
 }
 
 const FORMS: readonly FormExpectation[] = [
-  { id: 'book', name: 'Klappmäppchen (Buch)', size: '240 × 200 × 40 mm', face: '240 × 200', book: '520x200', silhouette: 'book', zip: 'none', caps: 0 },
-  { id: 'rect-zip', name: 'Klassisches RV-Federmäppchen', size: '220 × 110 × 6 mm', face: '110 × 220', book: '226x220', silhouette: 'flat', zip: 'fore', caps: 0 },
-  { id: 'flat-pouch', name: 'Flaches Längs-Etui', size: '220 × 130 mm (flach)', face: '220 × 130', book: '440x130', silhouette: 'flat', zip: 'top', caps: 0 },
-  { id: 'box-pouch', name: 'Volumen-Etui (Boden & Seitenfalten)', size: '220 × 180 × 50 mm', face: '220 × 130', book: '490x130', silhouette: 'box', zip: 'top', caps: 0 },
-  { id: 'round', name: 'Rundes / Zylindrisches Mäppchen', size: '200 × 70 × 70 mm', face: '110 × 200', book: '220x200', silhouette: 'cylinder', zip: 'top', caps: 1 },
-  { id: 'triangle', name: 'Dreiecks-Mäppchen (Prisma)', size: '200 × 60 × 80 mm', face: '72 × 200', book: '224x200', silhouette: 'prism', zip: 'spine-left', caps: 1 },
-  { id: 'fold-multi', name: 'Klappbares Mehrfach-Mäppchen', size: '200 × 160 × 54 mm', face: '200 × 160', book: '430x160', silhouette: 'book', zip: 'none', caps: 0 },
-  { id: 'roll-up', name: 'Rollmäppchen (Wickelrolle)', size: '300 × 45 × 45 mm', face: '150 × 300', book: '300x300', silhouette: 'roll', zip: 'none', caps: 0 },
-  { id: 'zip-around', name: 'Rundum-RV-Etui', size: '220 × 140 mm (flach)', face: '220 × 140', book: '440x140', silhouette: 'flat', zip: 'fore,top', caps: 0 },
-  { id: 'flap-snap', name: 'Überschlag-Etui (Klappe)', size: '200 × 162 mm (flach)', face: '200 × 140', book: '400x140', silhouette: 'envelope', zip: 'none', caps: 0 },
-  { id: 'cosmetic', name: 'Kompaktes Kosmetik-/Universaletui', size: '180 × 160 × 50 mm', face: '180 × 110', book: '410x110', silhouette: 'box', zip: 'top', caps: 0 },
-  { id: 'compartment', name: 'Mehrkammer-Etui mit Trennern', size: '260 × 210 × 60 mm', face: '260 × 150', book: '580x150', silhouette: 'box', zip: 'top', caps: 0 },
+  { id: 'book', desc: 'Einteiliger Umschlag mit Buchrücken — klappt flach auf zwei Innenflächen auf.', name: 'Klappmäppchen (Buch)', size: '240 × 200 × 40 mm', face: '240 × 200', book: '520x200', silhouette: 'book', zip: 'none', caps: 0 },
+  { id: 'rect-zip', desc: 'Durchgehender Körper mit Bodenfalz und Längs-Reißverschluss an der Öffnung.', name: 'Klassisches RV-Federmäppchen', size: '220 × 110 × 6 mm', face: '110 × 220', book: '226x220', silhouette: 'flat', zip: 'fore', caps: 0 },
+  { id: 'flat-pouch', desc: 'Zweiteiliges schlankes Etui ohne Seitenfalte mit eingelassenem Oberkanten-RV.', name: 'Flaches Längs-Etui', size: '220 × 130 mm (flach)', face: '220 × 130', book: '440x130', silhouette: 'flat', zip: 'top', caps: 0 },
+  { id: 'box-pouch', desc: 'Standfestes Kasten-Etui mit umlaufendem Faltenstreifen oder abgenähten Bodenecken.', name: 'Volumen-Etui (Boden & Seitenfalten)', size: '220 × 180 × 50 mm', face: '220 × 130', book: '490x130', silhouette: 'box', zip: 'top', caps: 0 },
+  { id: 'round', desc: 'Schlanke Rolle aus abgewickeltem Mantelstreifen und zwei kreisrunden Seitendeckeln.', name: 'Rundes / Zylindrisches Mäppchen', size: '200 × 70 × 70 mm', face: '110 × 200', book: '220x200', silhouette: 'cylinder', zip: 'top', caps: 1 },
+  { id: 'triangle', desc: 'Standfestes Prisma mit breiter Grundfläche, zwei dreieckigen Stirnseiten und Kanten-RV.', name: 'Dreiecks-Mäppchen (Prisma)', size: '200 × 60 × 80 mm', face: '72 × 200', book: '224x200', silhouette: 'prism', zip: 'spine-left', caps: 1 },
+  { id: 'fold-multi', desc: 'Buch-Umschlag mit eingehefteten Innen-Fachblättern und gefaltetem Bundband.', name: 'Klappbares Mehrfach-Mäppchen', size: '200 × 160 × 54 mm', face: '200 × 160', book: '430x160', silhouette: 'book', zip: 'none', caps: 0 },
+  { id: 'roll-up', desc: 'Weiche Wickelmatte, die mit Stiften/Werkzeugen aufgerollt und außen gebunden wird.', name: 'Rollmäppchen (Wickelrolle)', size: '300 × 45 × 45 mm', face: '150 × 300', book: '300x300', silhouette: 'roll', zip: 'none', caps: 0 },
+  { id: 'zip-around', desc: 'Flach aufklappbares Etui mit abgerundeten Ecken und dreiseitigem oder vollem Umlauf-RV.', name: 'Rundum-RV-Etui', size: '220 × 140 mm (flach)', face: '220 × 140', book: '440x140', silhouette: 'flat', zip: 'fore,top', caps: 0 },
+  { id: 'flap-snap', desc: 'Kuvert-/Überschlag-Etui mit angeschnittener Deckelklappe für Druckknopf, Magnet oder Steckschloss.', name: 'Überschlag-Etui (Klappe)', size: '200 × 162 mm (flach)', face: '200 × 140', book: '400x140', silhouette: 'envelope', zip: 'none', caps: 0 },
+  { id: 'cosmetic', desc: 'Handliches D-Form-Etui mit gerader RV-Oberkante, gerundetem Boden und Seitenstreifen.', name: 'Kompaktes Kosmetik-/Universaletui', size: '180 × 160 × 50 mm', face: '180 × 110', book: '410x110', silhouette: 'box', zip: 'top', caps: 0 },
+  { id: 'compartment', desc: 'Geräumiges Kasten-Etui mit verstärkten Innen-Trennwänden für getrennte Kammern.', name: 'Mehrkammer-Etui mit Trennern', size: '260 × 210 × 60 mm', face: '260 × 150', book: '580x150', silhouette: 'box', zip: 'top', caps: 0 },
 ];
 
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
 
 const VIEWPORTS = [
-  { label: '390x844', size: { width: 390, height: 844 }, perRow: [2, 2], maxCardH: 300 },
-  { label: '430x844', size: { width: 430, height: 844 }, perRow: [2, 2], maxCardH: 300 },
-  { label: '768x1024', size: { width: 768, height: 1024 }, perRow: [2, 3], maxCardH: 340 },
-  { label: '1024x1024', size: { width: 1024, height: 1024 }, perRow: [2, 3], maxCardH: 340 },
-  { label: '1440x900', size: { width: 1440, height: 900 }, perRow: [3, 4], maxCardH: 340 },
+  { label: '390x844', size: { width: 390, height: 844 }, columns: 1, maxCardH: 470 },
+  { label: '430x844', size: { width: 430, height: 844 }, columns: 1, maxCardH: 470 },
+  { label: '768x1024', size: { width: 768, height: 1024 }, columns: 2, maxCardH: 450 },
+  { label: '1024x1024', size: { width: 1024, height: 1024 }, columns: 3, maxCardH: 470 },
+  { label: '1440x900', size: { width: 1440, height: 900 }, columns: 3, maxCardH: 450 },
 ] as const;
 
 async function openLanding(page: Page): Promise<void> {
@@ -78,28 +76,78 @@ test.describe('Landingpage', () => {
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
     await expect(page.locator('.topbar')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
-    // Der Untertitel beschreibt jetzt zwölf durchkonstruierte Produkte.
-    await expect(page.locator('.landing-sub')).toContainText(/Produkte/);
+    // Der Untertitel erklärt den zentralen Katalog und den Erhalt des Projekts.
+    await expect(page.locator('.landing-sub')).toContainText(/aktuelles Projekt bleibt erhalten/);
   });
 
-  test('zeigt genau die zwölf Bauformen mit ID, Name, Beschreibung und Maßen', async ({ page }) => {
+  test('zeigt dauerhaft die eigene Mappe zuerst und danach alle vorhandenen Vorlagen', async ({ page }) => {
     await openLanding(page);
+    await expect(page.locator('.landing-tile')).toHaveCount(40);
+    await expect(page.locator('.landing-grid > li').first().locator('.custom-card')).toHaveCount(1);
+    await expect(page.locator('.custom-card .tpl-card-name')).toHaveText('Eigene Mappe erstellen');
+    await expect(page.locator('.proj-card')).toHaveCount(15);
+    await expect(page.locator('.prod-card')).toHaveCount(12);
     await expect(page.locator('.tpl-card')).toHaveCount(12);
 
     const ids = await page.locator('.tpl-card').evaluateAll((els) => els.map((el) => el.getAttribute('data-template-id')));
     expect(ids).toEqual(FORMS.map((f) => f.id));
-    // Keine zwei Karten tragen dieselbe Vorlagen-ID.
     expect(new Set(ids).size).toBe(12);
 
     for (const form of FORMS) {
       const card = page.locator(`.tpl-card[data-template-id="${form.id}"]`);
       await expect(card, form.id).toBeVisible();
       await expect(card.locator('.tpl-card-name'), form.id).toHaveText(form.name);
-      await expect(card.locator('.tpl-card-desc'), form.id).not.toBeEmpty();
+      await expect(card.locator('.tpl-card-desc'), form.id).toHaveText(form.desc);
       await expect(card.locator('.tpl-card-meta'), form.id).toHaveText(form.size);
       await expect(card.locator('.tpl-card-action'), form.id).toBeVisible();
       await expect(card.locator('.tpl-card-action'), form.id).toContainText('Vorlage verwenden');
     }
+  });
+
+  test('Filter und Suche lassen die eigene Mappe an erster Stelle', async ({ page }) => {
+    await openLanding(page);
+    await page.locator('[data-kind-filter="base"]').click();
+    await expect(page.locator('.landing-tile')).toHaveCount(13);
+    await expect(page.locator('.landing-grid > li').first().locator('.custom-card')).toHaveCount(1);
+    await page.getByTestId('landing-search').fill('Rundes');
+    await expect(page.locator('.landing-tile')).toHaveCount(2);
+    await expect(page.getByTestId('landing-result')).toHaveText('1 Vorlage');
+    await page.getByTestId('landing-search').fill('Keine-solche-Vorlage');
+    await expect(page.locator('.landing-tile')).toHaveCount(1);
+    await expect(page.getByTestId('landing-empty')).toBeVisible();
+    await expect(page.locator('.landing-grid > li').first().locator('.custom-card')).toHaveCount(1);
+  });
+
+  test('eigene Mappe übernimmt Maße und Falz in das echte Schnittmuster', async ({ page }) => {
+    await openLanding(page);
+    await page.locator('.custom-card .tpl-card-action').click();
+    const dialog = page.getByRole('dialog', { name: 'Eigene Mappe konfigurieren' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Eigene Testmappe');
+    await dialog.getByRole('spinbutton', { name: 'Breite je Innenfläche' }).fill('260');
+    await dialog.getByRole('spinbutton', { name: 'Höhe je Innenfläche' }).fill('210');
+    await dialog.getByRole('spinbutton', { name: 'Falzbreite' }).fill('35');
+    await dialog.getByRole('button', { name: 'Mappe erstellen' }).click();
+    await expect(page).toHaveURL(/#\/sandbox$/);
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Eigene Testmappe');
+    await expect(page.locator('.design-title-pill .pill-dim')).toContainText('260 × 210 mm');
+    await page.getByRole('tab', { name: 'Schnittmuster' }).click();
+    await expect(page.locator('main')).toContainText('575 mm × 230 mm');
+    // Ohne Futter entfällt das zweite Hauptteil.
+    await page.getByRole('tab', { name: 'Designen' }).click();
+    await page.getByRole('tab', { name: 'Projekt' }).click();
+    await expect(page.locator('.form-picker-card[data-form-id="book"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('eigene Mappe ohne Falz hat null Bundbreite', async ({ page }) => {
+    await openLanding(page);
+    await page.locator('.custom-card .tpl-card-action').click();
+    const dialog = page.getByRole('dialog', { name: 'Eigene Mappe konfigurieren' });
+    await dialog.getByRole('button', { name: 'Ohne Falz' }).click();
+    await expect(dialog.getByRole('spinbutton', { name: 'Falzbreite' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Mappe erstellen' }).click();
+    await expect(page).toHaveURL(/#\/sandbox$/);
+    await expect(page.locator('.design-title-pill .pill-dim')).toContainText('240 × 200 mm');
   });
 
   test('jede Vorlage besitzt eine eigene Illustration im geschlossenen und geöffneten Zustand', async ({ page }) => {
@@ -161,7 +209,7 @@ test.describe('Landingpage', () => {
       await expect(page.locator(`.form-picker-card[data-form-id="${form.id}"]`), form.id).toHaveAttribute('aria-pressed', 'true');
       // Kein gespeichertes Projekt entsteht allein durch die Auswahl.
       await expect(page.locator('.lib-row'), form.id).toHaveCount(0);
-      await page.getByRole('button', { name: /Vorlagen/ }).first().click();
+      await page.getByRole('tab', { name: /Vorlagen/ }).first().click();
       await expect(page.locator('[data-testid="landing-page"]'), form.id).toBeVisible();
     }
   });
@@ -191,7 +239,7 @@ test.describe('Landingpage', () => {
     // Ein gespeichertes Projekt bleibt nach dem Zurückkehren erhalten.
     await page.locator('.lib-item[data-module-id="M01"]').first().click();
     await page.getByRole('button', { name: /Speichern/ }).first().click();
-    await page.getByRole('button', { name: /Vorlagen/ }).first().click();
+    await page.getByRole('tab', { name: /Vorlagen/ }).first().click();
     await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
     await page.goto('/#/sandbox');
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(6);
@@ -233,7 +281,7 @@ test.describe('Landingpage', () => {
       await page.setViewportSize(vp.size);
       await openLanding(page);
       const metrics = await page.evaluate(() => {
-        const cards = Array.from(document.querySelectorAll('.tpl-card'));
+        const cards = Array.from(document.querySelectorAll('.landing-tile'));
         const rects = cards.map((el) => el.getBoundingClientRect());
         const rows = new Map<number, number>();
         for (const r of rects) {
@@ -241,11 +289,7 @@ test.describe('Landingpage', () => {
           rows.set(key, (rows.get(key) ?? 0) + 1);
         }
         const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
-        // Nur die Illustrationen DIESES Rasters. Seit der Produktbibliothek
-        // gibt es zwei Raster auf der Seite (12 Produkte in 3 Spalten, 12
-        // Bauformen in 4); ein measure über beide mischt zwei Layouts.
-        const ownGrid = cards[0]?.closest('.landing-grid');
-        const illus = Array.from(ownGrid?.querySelectorAll('.tpl-card-illu') ?? []);
+        const illus = Array.from(document.querySelectorAll('.tpl-card-illu'));
         const illuRects = illus.map((el) => el.getBoundingClientRect());
         return {
           docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -286,22 +330,16 @@ test.describe('Landingpage', () => {
       expect(metrics.truncatedDescriptions, `${vp.label} truncatedDescriptions`).toBe(0);
       expect(metrics.actionTooSmall, `${vp.label} actionTooSmall`).toBe(0);
       expect(metrics.actionClipped, `${vp.label} actionClipped`).toBe(0);
-      await expect(page.locator('.tpl-card')).toHaveCount(12);
+      await expect(page.locator('.landing-tile')).toHaveCount(40);
 
-      // Karten pro Reihe: Desktop 3–4, Tablet 2–3, Smartphone 2.
-      const [min, max] = vp.perRow;
+      // Ein einziges Raster: exakt 3 Spalten am Desktop, 2 am Tablet, 1 am Telefon.
       expect(metrics.perRow.length, `${vp.label} rows`).toBeGreaterThanOrEqual(3);
       const firstRow = metrics.perRow[0] ?? 0;
-      for (const n of metrics.perRow) {
-        expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBeGreaterThanOrEqual(Math.min(min, firstRow));
-        expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBeLessThanOrEqual(max);
-      }
-      expect(firstRow, `${vp.label} first row`).toBeGreaterThanOrEqual(min);
-      expect(firstRow, `${vp.label} first row`).toBeLessThanOrEqual(max);
-      // Volle Reihen sind gleich breit besetzt (nur die letzte darf kürzer sein).
+      // Die letzte Reihe darf bei 40 Kacheln unvollständig sein.
       for (const n of metrics.perRow.slice(0, -1)) {
-        expect(n, `${vp.label} full rows`).toBe(firstRow);
+        expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBe(vp.columns);
       }
+      expect(firstRow, `${vp.label} first row`).toBe(vp.columns);
 
       // Gleichmäßige Karten und Illustrationsflächen.
       expect(metrics.cardWSpread, `${vp.label} cardWSpread`).toBeLessThanOrEqual(1);

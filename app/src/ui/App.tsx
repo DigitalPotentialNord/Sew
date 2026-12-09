@@ -12,7 +12,7 @@ function useIsMobile(): boolean {
   return mobile;
 }
 import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, manufacturingFileName, tilePiece, toSvg, type PrintStrings } from '../core/export';
-import { flushDraft, useStore } from '../state/store';
+import { flushDraft, useStore, type WorkspaceView } from '../state/store';
 import { formatAmount, type Construction } from '../core/construction';
 import type { Finding } from '../core/types';
 import { industrialSpec } from '../core/industrial';
@@ -26,13 +26,14 @@ import { dismissKey, visibleFindings } from '../core/fixes';
 import { StartScreen } from './StartScreen';
 import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
-import { navigate, useRoute } from './navigation';
+import { navigate, useRoute, type PrimaryNavigationTarget } from './navigation';
 import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
 import { operationLabel } from './operationLabel';
 import { StorageBanner } from './StorageBanner';
 import { MobileHistory } from './MobileHistory';
+import { PrimaryNavigation } from './PrimaryNavigation';
 
 /** Code-gesplitteter Tab mit sofortigem Hintergrund-Preload: hält das Haupt-Bundle schlank, rendert aber ohne Suspense-Flackern synchron. */
 function preloaded<P extends object>(loader: () => Promise<{ default: (props: P) => JSX.Element }>): (props: P) => JSX.Element {
@@ -58,7 +59,7 @@ const InstructionsView = preloaded<{ onPrint: () => void }>(() =>
 );
 const ProjectView = preloaded<Record<string, never>>(() => import('./ProjectView').then((m) => ({ default: m.ProjectView })));
 
-type View = 'editor' | 'pattern' | 'materials' | 'instructions' | 'project';
+type View = WorkspaceView;
 
 /**
  * Schutz gegen Datenverlust beim Verlassen der Seite (#77).
@@ -300,16 +301,12 @@ function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: 
       </div>
       <div className="topbar-spacer" />
       <div className="topbar-group mobile-only">
-        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')} ariaLabel={t('landing.backHint')} />
         <Button icon="menu" onClick={() => { setPropsOpen(false); setWarnOpen(false); setLibOpen(!libOpen); }} title={t('mobile.lib')} active={libOpen} />
         <Button icon="sliders" onClick={() => { setLibOpen(false); setWarnOpen(false); setPropsOpen(!propsOpen); }} title={t('mobile.panel')} active={propsOpen} />
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => { setLibOpen(false); setPropsOpen(false); setWarnOpen(!warnOpen); }} active={warnOpen} title={t('warn.title')} />
       </div>
       <div className="topbar-group desktop-only">
         <Button icon={errors > 0 ? 'error' : warns > 0 ? 'alert' : 'check'} onClick={() => setWarnOpen(!warnOpen)} active={warnOpen} title={t('warn.title')} />
-        <Button icon="arrowLeft" onClick={() => navigate('landing')} title={t('landing.backHint')} ariaLabel={`${t('landing.back')} – ${t('landing.backHint')}`}>
-          {t('landing.back')}
-        </Button>
         <Button icon="sparkle" onClick={() => setStartOpen(true)} title={t('top.wizardHint')}>
           {t('top.wizard')}
         </Button>
@@ -489,53 +486,34 @@ function Tabbar({
   modules: number;
   pieces: number;
 }): JSX.Element {
-  const items: { id: View; label: string; icon: 'sliders' | 'scissors' | 'spool' | 'list' | 'folder'; count?: string | number }[] = [
-    { id: 'editor', label: t('nav.design'), icon: 'sliders' },
-    { id: 'pattern', label: t('nav.pattern'), icon: 'scissors', count: pieces },
-    { id: 'materials', label: t('nav.material'), icon: 'spool' },
-    { id: 'instructions', label: t('nav.instructions'), icon: 'list' },
-    { id: 'project', label: t('nav.project'), icon: 'folder' },
-  ];
-  /* #84: Ein `tablist` darf AUSSCHLIESSLICH `tab`-Kinder besitzen — der
-     Spacer und die beiden Warnungszähler verletzten das (aria-required-
-     children, critical). Die Tabs stehen deshalb in einer eigenen, exakt
-     benannten Tabliste; die Zähler sind normale Knöpfe daneben. Die Leiste
-     selbst ist eine `<nav>`-Landmarke (behebt zugleich „region“). */
+  const onSelect = (target: PrimaryNavigationTarget): void => {
+    if (target === 'landing') navigate('landing');
+    else setView(target);
+  };
   return (
-    <nav className="tabbar" aria-label={t('mobile.tabs')}>
-      <div className="tabbar-tabs" role="tablist" aria-label={t('mobile.tabs')}>
-        {items.map((it) => (
-          <button
-            key={it.id}
-            className="tab"
-            role="tab"
-            aria-selected={view === it.id}
-            /* Ohne `tabIndex`-Management wäre jede nicht aktive Ansicht ein
-               Tab-Stopp; die Leiste folgt dem ARIA-Muster „roving tabindex“. */
-            tabIndex={view === it.id ? 0 : -1}
-            onClick={() => setView(it.id)}
-          >
-            <Icon name={it.icon} size={13} />
-            <span>{it.label}</span>
-            {it.count !== undefined ? <span className="count">{it.count}</span> : null}
-            {it.id === 'editor' && modules > 0 ? <span className="count">{modules}</span> : null}
-          </button>
-        ))}
-      </div>
-      <span style={{ flex: 1 }} />
-      {errors > 0 ? (
-        <button className="tab" type="button" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
-          <Icon name="error" size={13} />
-          {errors}
-        </button>
-      ) : null}
-      {warns > 0 ? (
-        <button className="tab" type="button" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
-          <Icon name="alert" size={13} />
-          {warns}
-        </button>
-      ) : null}
-    </nav>
+    <PrimaryNavigation
+      active={view}
+      onSelect={onSelect}
+      asTabs
+      counts={{ editor: modules, pattern: pieces }}
+      footer={
+        <>
+          <span style={{ flex: 1 }} />
+          {errors > 0 ? (
+            <button className="tab" type="button" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+              <Icon name="error" size={13} />
+              {errors}
+            </button>
+          ) : null}
+          {warns > 0 ? (
+            <button className="tab" type="button" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+              <Icon name="alert" size={13} />
+              {warns}
+            </button>
+          ) : null}
+        </>
+      }
+    />
   );
 }
 
