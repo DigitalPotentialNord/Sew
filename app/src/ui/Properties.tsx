@@ -902,7 +902,10 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
   const project = useStore((s) => s.project);
   const setPar = useStore((s) => s.setPar);
   const setBaseForm = useStore((s) => s.setBaseForm);
+  const c = useStore((s) => s.construction);
   const setBaseDim = useStore((s) => s.setBaseDim);
+  const addPanel = useStore((s) => s.addPanel);
+  const removePanel = useStore((s) => s.removePanel);
   const setBaseOption = useStore((s) => s.setBaseOption);
   const autoFitSpine = useStore((s) => s.autoFitSpine);
   const unit = project.settings.unit;
@@ -997,6 +1000,47 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
           </Fragment>
         );
       })}
+
+      <div className="panel-snap-section" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+          {c.panelLayout.mode === 'roll'
+            ? t('panels.mode.roll')
+            : t('panels.mode.fold', { count: c.panelLayout.panels.length })}
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <Button
+            size="sm"
+            variant="outline"
+            icon="plus"
+            disabled={c.panelLayout.panels.length >= 5}
+            onClick={() => addPanel('left')}
+          >
+            {t('panels.addLeft')}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            icon="plus"
+            disabled={c.panelLayout.panels.length >= 5}
+            onClick={() => addPanel('right')}
+          >
+            {t('panels.addRight')}
+          </Button>
+          {c.panelLayout.panels.length > 1 ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="trash"
+              onClick={() => {
+                const last = c.panelLayout.panels[c.panelLayout.panels.length - 1];
+                if (last) removePanel(last.id);
+              }}
+            >
+              {t('panels.remove')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
 
       {fDef.options.map((opt) => {
         const curVal = norm.options?.[opt.key] ?? opt.default;

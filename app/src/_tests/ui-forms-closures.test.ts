@@ -54,8 +54,8 @@ describe('UI-Render-Verträge: 24 Formen, Maßsteuerung, Snap-on & Zuschnitt', (
     const html = renderLive(createElement(ProjectView));
     const templateCards = html.match(/class="[^"]*\btemplate-card\b[^"]*"/g) ?? [];
     const formCards = html.match(/class="[^"]*\bform-picker-card\b[^"]*"/g) ?? [];
-    // 3 klassische + 12 Produktvorlagen + 1 leere Karte.
-    expect(templateCards).toHaveLength(16);
+    // 3 klassische + 8 Reiseetui- + 12 Produktvorlagen + 1 leere Karte.
+    expect(templateCards).toHaveLength(24);
     // 12 Bauformen + 12 Produktformen im Formwähler.
     expect(formCards).toHaveLength(24);
   });

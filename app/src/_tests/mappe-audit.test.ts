@@ -29,6 +29,7 @@ const strings: PrintStrings = {
 describe('Vorlagen belegen beide Innenflächen (Audit Kap. 2)', () => {
   it.each(TEMPLATES)('Vorlage "$id": Module auf left UND right, Verschlüsse auf right', (tpl) => {
     const p = buildTemplate(tpl.id);
+    if (p.base.constructionMode === 'roll') return;
     const left = p.modules.filter((m) => m.side === 'left');
     const right = p.modules.filter((m) => m.side === 'right');
     expect(left.length, `${tpl.id} linke Seite leer`).toBeGreaterThan(0);

@@ -44,9 +44,17 @@ export const instanceSchema = z.object({
   side: z.union([z.literal('left'), z.literal('right')]).default('left'),
   // Optionale freie 2D-Position (mm, lokal zur eigenen Innenfläche). Fehlt sie,
   // greift die automatische Zeilenplatzierung (100 % abwärtskompatibel zu v3).
+  panelId: z.string().min(1).max(80).optional(),
   xMm: z.number().finite().min(-500).max(2000).optional(),
   yMm: z.number().finite().min(-500).max(2000).optional(),
   anchorId: z.string().min(1).max(80).optional(),
+});
+
+export const panelSpecSchema = z.object({
+  id: z.string().min(1).max(80),
+  name: z.string().min(1).max(80),
+  widthMm: z.number().int().min(80).max(450),
+  heightMm: z.number().int().min(100).max(450),
 });
 
 export const projectSchema = z.object({
@@ -64,6 +72,8 @@ export const projectSchema = z.object({
     hasLining: z.boolean(),
     depthMm: z.number().int().min(20).max(260).optional(),
     options: paramsSchema.optional(),
+    constructionMode: z.union([z.literal('roll'), z.literal('fold')]).optional(),
+    panels: z.array(panelSpecSchema).min(1).max(5).optional(),
   }),
   rows: z.array(z.object({ id: z.string(), name: z.string() })).min(1).max(8),
   modules: z.array(instanceSchema),
@@ -323,6 +333,8 @@ export function canonicalProjectJson(p: Project): string {
       cornerRadiusMm: p.base.cornerRadiusMm,
       hasLining: p.base.hasLining,
       ...(p.base.depthMm !== undefined ? { depthMm: p.base.depthMm } : {}),
+      ...(p.base.constructionMode !== undefined ? { constructionMode: p.base.constructionMode } : {}),
+      ...(p.base.panels !== undefined ? { panels: p.base.panels.map((pn) => ({ id: pn.id, name: pn.name, widthMm: pn.widthMm, heightMm: pn.heightMm })) } : {}),
       ...(options !== undefined
         ? { options: Object.fromEntries(Object.keys(options).sort().map((k) => [k, options[k]!])) }
         : {}),
@@ -336,6 +348,7 @@ export function canonicalProjectJson(p: Project): string {
       rotation: m.rotation,
       locked: m.locked,
       side: m.side,
+      ...(m.panelId !== undefined ? { panelId: m.panelId } : {}),
       ...(m.xMm !== undefined ? { xMm: m.xMm } : {}),
       ...(m.yMm !== undefined ? { yMm: m.yMm } : {}),
       ...(m.anchorId !== undefined ? { anchorId: m.anchorId } : {}),
@@ -981,6 +994,14 @@ export type TemplateId =
   | 'schmuck'
   | 'makeup'
   | 'strick'
+  | 'reise-schmuck-rolle'
+  | 'pinsel-rolle'
+  | 'zahnpflege-rolle'
+  | 'kabel-rolle'
+  | 'strick-falt-etui'
+  | 'buch-cover'
+  | 'naehset-etui'
+  | 'reise-wallet'
   | 'toiletry-hang'
   | 'jewelry-roll'
   | 'makeup-case'
@@ -1070,6 +1091,262 @@ const PRODUCT_TEMPLATES: readonly TemplateDef[] = [
   productTemplate('lunch-bag', 'lunch-bag', 'lunch', 'Lunch-Organizer'),
 ];
 
+const REISE_TEMPLATES: readonly TemplateDef[] = [
+  {
+    id: 'reise-schmuck-rolle',
+    nameKey: 'tpl.reiseSchmuckRolle',
+    descKey: 'tpl.reiseSchmuckRolle.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Schmuck-Roll-Etui',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'roll-up',
+        widthMm: 260,
+        heightMm: 220,
+        spineWidthMm: 0,
+        cornerRadiusMm: 10,
+        hasLining: true,
+        constructionMode: 'roll',
+        panels: [{ id: 'panel-1', name: 'Rollfläche', widthMm: 260, heightMm: 220 }],
+      },
+      rows: rows('Ringe & Ohrringe', 'Ketten & Fach'),
+      modules: [
+        mk('M09', 'r1', { ringGroesse: '54', ringe: 4, polsterung: 6, befestigung: 'druckknopf' }),
+        mk('M10', 'r1', { breite: 110, hoehe: 46, paare: 6, lochAbstand: 12 }),
+        mk('M11', 'r2', { breite: 120, hoehe: 66, haken: 4 }),
+        mk('M03', 'r2', { breite: 100, hoehe: 46, ziptype: 'endlos' }),
+        mk('M07', 'r2', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'pinsel-rolle',
+    nameKey: 'tpl.pinselRolle',
+    descKey: 'tpl.pinselRolle.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Pinsel- & Make-up-Rolle',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'roll-up',
+        widthMm: 300,
+        heightMm: 220,
+        spineWidthMm: 0,
+        cornerRadiusMm: 10,
+        hasLining: true,
+        constructionMode: 'roll',
+        panels: [{ id: 'panel-1', name: 'Rollfläche', widthMm: 300, heightMm: 220 }],
+      },
+      rows: rows('Pinselkanäle', 'Zubehör'),
+      modules: [
+        mk('M12', 'r1', { breite: 130, hoehe: 96, sections: 3, schraeg: true }),
+        mk('M04', 'r1', { breite: 140, loops: 5, gegenstandBreite: 14, gegenstandDicke: 12, bandbreite: 12, zug: 6 }),
+        mk('M03', 'r2', { breite: 140, hoehe: 44, ziptype: 'endlos' }),
+        mk('M07', 'r2', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'zahnpflege-rolle',
+    nameKey: 'tpl.zahnpflegeRolle',
+    descKey: 'tpl.zahnpflegeRolle.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Zahnbürsten- & Pflege-Rolle',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'roll-up',
+        widthMm: 220,
+        heightMm: 240,
+        spineWidthMm: 0,
+        cornerRadiusMm: 10,
+        hasLining: true,
+        constructionMode: 'roll',
+        panels: [{ id: 'panel-1', name: 'Rollfläche', widthMm: 220, heightMm: 240 }],
+      },
+      rows: rows('Steckfächer', 'Halterung'),
+      modules: [
+        mk('M01', 'r1', { breite: 90, hoehe: 120, saum: 'saum', saumbreite: 10 }),
+        mk('M01', 'r1', { breite: 90, hoehe: 120, saum: 'saum', saumbreite: 10 }),
+        mk('M04', 'r2', { breite: 160, loops: 3, gegenstandBreite: 22, gegenstandDicke: 16, bandbreite: 15, zug: 6 }),
+        mk('M07', 'r2', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'kabel-rolle',
+    nameKey: 'tpl.kabelRolle',
+    descKey: 'tpl.kabelRolle.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Kabel- & Tech-Rolle',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'roll-up',
+        widthMm: 280,
+        heightMm: 200,
+        spineWidthMm: 0,
+        cornerRadiusMm: 10,
+        hasLining: true,
+        constructionMode: 'roll',
+        panels: [{ id: 'panel-1', name: 'Rollfläche', widthMm: 280, heightMm: 200 }],
+      },
+      rows: rows('Kabelschlaufen', 'Netzteilfach'),
+      modules: [
+        mk('M04', 'r1', { breite: 220, loops: 6, gegenstandBreite: 20, gegenstandDicke: 14, bandbreite: 15, zug: 6 }),
+        mk('M03', 'r2', { breite: 160, hoehe: 60, ziptype: 'endlos' }),
+        mk('M07', 'r2', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'strick-falt-etui',
+    nameKey: 'tpl.strickFaltEtui',
+    descKey: 'tpl.strickFaltEtui.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Stricknadel-Falt-Etui',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'book',
+        widthMm: 200,
+        heightMm: 290,
+        spineWidthMm: 40,
+        cornerRadiusMm: 12,
+        hasLining: true,
+        constructionMode: 'fold',
+        panels: [
+          { id: 'panel-1', name: 'Linke Fläche', widthMm: 200, heightMm: 290 },
+          { id: 'panel-2', name: 'Rechte Fläche', widthMm: 200, heightMm: 290 },
+        ],
+      },
+      rows: rows('Nadelkanäle', 'Zubehör'),
+      modules: [
+        mk('M06', 'r1', { nadellaenge: 180, nadelstaerke: 4, paare: 1, zugabe: 14, verstaerkung: true }),
+        mk('M06', 'r1', { nadellaenge: 180, nadelstaerke: 5, paare: 1, zugabe: 14, verstaerkung: true }),
+        mk('M06', 'r1', { nadellaenge: 180, nadelstaerke: 6, paare: 1, zugabe: 14, verstaerkung: true }),
+        mk('M04', 'r1', { breite: 140, loops: 4, gegenstandBreite: 16, gegenstandDicke: 10, bandbreite: 12, zug: 6 }, 'right'),
+        mk('M03', 'r2', { breite: 160, hoehe: 46, ziptype: 'endlos' }),
+        mk('M07', 'r2', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'buch-cover',
+    nameKey: 'tpl.buchCover',
+    descKey: 'tpl.buchCover.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Buch-Cover / Buchschutz',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'book',
+        widthMm: 160,
+        heightMm: 220,
+        spineWidthMm: 28,
+        cornerRadiusMm: 8,
+        hasLining: true,
+        constructionMode: 'fold',
+        panels: [
+          { id: 'panel-1', name: 'Umschlag links', widthMm: 160, heightMm: 220 },
+          { id: 'panel-2', name: 'Buchrücken', widthMm: 80, heightMm: 220 },
+          { id: 'panel-3', name: 'Umschlag rechts', widthMm: 160, heightMm: 220 },
+        ],
+      },
+      rows: rows('Einschubtaschen'),
+      modules: [
+        mk('M01', 'r1', { breite: 120, hoehe: 180, saum: 'saum', saumbreite: 10 }),
+        mk('M01', 'r1', { breite: 120, hoehe: 180, saum: 'saum', saumbreite: 10 }, 'right'),
+        mk('M07', 'r1', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'naehset-etui',
+    nameKey: 'tpl.naehsetEtui',
+    descKey: 'tpl.naehsetEtui.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Reise-Nähset-Etui',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'book',
+        widthMm: 180,
+        heightMm: 210,
+        spineWidthMm: 28,
+        cornerRadiusMm: 12,
+        hasLining: true,
+        constructionMode: 'fold',
+        panels: [
+          { id: 'panel-1', name: 'Werkzeugseite', widthMm: 180, heightMm: 210 },
+          { id: 'panel-2', name: 'Zubehörseite', widthMm: 180, heightMm: 210 },
+        ],
+      },
+      rows: rows('Werkzeug & Fach'),
+      modules: [
+        mk('M16', 'r1', { laenge: 150, breite: 54 }),
+        mk('M15', 'r1', { breite: 56, hoehe: 44 }),
+        mk('M03', 'r1', { breite: 140, hoehe: 60, ziptype: 'endlos' }, 'right'),
+        mk('M07', 'r1', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+  {
+    id: 'reise-wallet',
+    nameKey: 'tpl.reiseWallet',
+    descKey: 'tpl.reiseWallet.desc',
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION,
+      id: newId('p'),
+      name: 'Reise-Dokumenten-Wallet',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: 'book',
+        widthMm: 150,
+        heightMm: 210,
+        spineWidthMm: 18,
+        cornerRadiusMm: 10,
+        hasLining: true,
+        constructionMode: 'fold',
+        panels: [
+          { id: 'panel-1', name: 'Pass & Karten', widthMm: 150, heightMm: 210 },
+          { id: 'panel-2', name: 'Tickets & Geld', widthMm: 150, heightMm: 210 },
+        ],
+      },
+      rows: rows('Fächer'),
+      modules: [
+        mk('M01', 'r1', { breite: 120, hoehe: 140, saum: 'saum', saumbreite: 10 }),
+        mk('M03', 'r1', { breite: 120, hoehe: 80, ziptype: 'endlos' }, 'right'),
+        mk('M07', 'r1', { bandbreite: 25, laenge: 80, anzahl: 1, ueberlappung: 40 }, 'right'),
+      ],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  },
+];
+
 export const TEMPLATES: readonly TemplateDef[] = [
   {
     id: 'schmuck',
@@ -1149,6 +1426,7 @@ export const TEMPLATES: readonly TemplateDef[] = [
       settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
     }),
   },
+  ...REISE_TEMPLATES,
   ...PRODUCT_TEMPLATES,
 ];
 
