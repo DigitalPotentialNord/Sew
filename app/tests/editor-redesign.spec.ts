@@ -16,26 +16,44 @@ async function moduleCount(page: Page): Promise<number> {
 }
 
 test.describe('Starter-Erfahrung', () => {
-  test('Landingpage zeigt die kuratierte Schmuckrolle und öffnet ihre Designfläche', async ({ page }) => {
+  test('Landingpage zeigt alle zwölf Grundvorlagen; Schmuck-Organizer öffnet die Designfläche', async ({ page }) => {
     await page.goto('/');
     const landing = page.locator('[data-testid="landing-page"]');
     await expect(landing).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
-    await expect(page.locator('.tpl-card')).toHaveCount(0);
-    await expect(page.locator('.prod-card')).toHaveCount(1);
-    const card = page.locator('.prod-card[data-form-id="jewelry-roll"]');
-    await expect(card.locator('svg[data-template-illustration="jewelry-roll"]')).toHaveAttribute('data-view', 'flat');
-    await expect(card.locator('rect[data-placement]')).toHaveCount(5);
+    // Zwölf Bauformen als .tpl-card, dazu zwölf Produkte als .prod-card.
+    await expect(page.locator('.tpl-card')).toHaveCount(12);
+    await expect(page.locator('.prod-card')).toHaveCount(12);
 
-    await card.locator('.tpl-card-action').click();
+    // Jede Vorlage hat eine eigene Illustration mit geschlossenem und
+    // geöffnetem Zustand — nicht nur ein austauschbares Symbol.
+    for (const id of [
+      'book',
+      'rect-zip',
+      'flat-pouch',
+      'box-pouch',
+      'round',
+      'triangle',
+      'fold-multi',
+      'roll-up',
+      'zip-around',
+      'flap-snap',
+      'cosmetic',
+      'compartment',
+    ]) {
+      const card = page.locator(`.tpl-card[data-template-id="${id}"]`);
+      await expect(card, id).toBeVisible();
+      await expect(card.locator('[data-view="closed"]'), id).toHaveCount(1);
+      await expect(card.locator('[data-view="open"]'), id).toHaveCount(1);
+    }
+
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     await expect(page.locator('.canvas-svg')).toBeVisible();
     await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
-    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
+    await expect(page.locator('.design-title-pill')).toContainText(/Mäppchen/i);
 
-    // Alle Projektvorlagen bleiben im Projekt-Tab verfügbar.
+    // Der Schmuck-Organizer (Projektvorlage) bleibt im Projekt-Tab verfügbar.
     await tab(page, 'Projekt').click();
-    await expect(page.locator('.template-card')).toHaveCount(16);
     await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
     await tab(page, 'Designen').click();
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
@@ -55,12 +73,11 @@ test.describe('Starter-Erfahrung', () => {
 
 test.describe('Kerninteraktionen (Walkthrough)', () => {
   async function openSchmuck(page: Page): Promise<void> {
-    // Die Buch-Grundform bleibt Hintergrundvorlage; die Editor-Tests starten
-    // deshalb direkt in der Sandbox statt über die kuratierte Landingpage.
-    await page.goto('/#/sandbox');
+    await page.goto('/');
+    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     await expect(page.locator('.topbar')).toBeVisible();
     await tab(page, 'Projekt').click();
-    await expect(page.locator('.form-picker-card[data-form-id="book"]')).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
     await tab(page, 'Designen').click();
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);

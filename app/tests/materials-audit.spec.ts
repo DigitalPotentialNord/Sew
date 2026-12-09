@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('Materialliste zeigt lesbare Spezifikationen und Klettlänge', async ({ page }) => {
-  await page.goto('/#/sandbox');
+  await page.goto('/');
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await page.getByRole('tab', { name: /Projekt/ }).click();
   await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
   await page.getByRole('tab', { name: /Materialien/ }).click();

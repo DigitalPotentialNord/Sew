@@ -1,233 +1,330 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * Landingpage als kuratierter Einstieg in Organizer Studio.
+ * Landingpage als Einstieg: Galerie der zwölf Grundvorlagen, visuelle Zustände
+ * (geschlossen/geöffnet), Übergabe der echten Vorlagen-ID an die bestehende
+ * Sandbox, Routing und kompaktes Responsive-Verhalten.
  *
- * Die Einzelprüfung vom 09.12.2026 lässt nur die Schmuckrolle als Empfehlung
- * zu. Die übrigen elf Produkte und alle zwölf Bauformen bleiben in der
- * Registry und im Projekt-Tab verfügbar. Diese Tests prüfen die tatsächlich
- * empfohlene 2D-Konstruktion, ihre Auswahl und die unveränderten Hintergrund-
- * Vorlagen — bewusst ohne die frühere Zwölf-Karten-Erwartung.
+ * Die erwarteten Werte sind bewusst fest verdrahtet (nicht aus der App
+ * gelesen): Der Test prüft, dass genau diese zwölf Vorlagen mit genau diesen
+ * IDs, Namen, Maßen und Illustrationen erscheinen.
  */
 
+interface FormExpectation {
+  readonly id: string;
+  readonly name: string;
+  /** Fertigmaß geschlossen, wie es die Karte zeigt. */
+  readonly size: string;
+  /** Innenfläche (Breite × Höhe) — erscheint in der Sandbox als Maßanzeige. */
+  readonly face: string;
+  /** Aufgeschlagene Fläche (2 × Innenfläche + Mittelzone). */
+  readonly book: string;
+  readonly silhouette: string;
+  readonly zip: string;
+  readonly caps: number;
+}
+
+const FORMS: readonly FormExpectation[] = [
+  { id: 'book', name: 'Klappmäppchen (Buch)', size: '240 × 200 × 40 mm', face: '240 × 200', book: '520x200', silhouette: 'book', zip: 'none', caps: 0 },
+  { id: 'rect-zip', name: 'Klassisches RV-Federmäppchen', size: '220 × 110 × 6 mm', face: '110 × 220', book: '226x220', silhouette: 'flat', zip: 'fore', caps: 0 },
+  { id: 'flat-pouch', name: 'Flaches Längs-Etui', size: '220 × 130 mm (flach)', face: '220 × 130', book: '440x130', silhouette: 'flat', zip: 'top', caps: 0 },
+  { id: 'box-pouch', name: 'Volumen-Etui (Boden & Seitenfalten)', size: '220 × 180 × 50 mm', face: '220 × 130', book: '490x130', silhouette: 'box', zip: 'top', caps: 0 },
+  { id: 'round', name: 'Rundes / Zylindrisches Mäppchen', size: '200 × 70 × 70 mm', face: '110 × 200', book: '220x200', silhouette: 'cylinder', zip: 'top', caps: 1 },
+  { id: 'triangle', name: 'Dreiecks-Mäppchen (Prisma)', size: '200 × 60 × 80 mm', face: '72 × 200', book: '224x200', silhouette: 'prism', zip: 'spine-left', caps: 1 },
+  { id: 'fold-multi', name: 'Klappbares Mehrfach-Mäppchen', size: '200 × 160 × 54 mm', face: '200 × 160', book: '430x160', silhouette: 'book', zip: 'none', caps: 0 },
+  { id: 'roll-up', name: 'Rollmäppchen (Wickelrolle)', size: '300 × 45 × 45 mm', face: '150 × 300', book: '300x300', silhouette: 'roll', zip: 'none', caps: 0 },
+  { id: 'zip-around', name: 'Rundum-RV-Etui', size: '220 × 140 mm (flach)', face: '220 × 140', book: '440x140', silhouette: 'flat', zip: 'fore,top', caps: 0 },
+  { id: 'flap-snap', name: 'Überschlag-Etui (Klappe)', size: '200 × 162 mm (flach)', face: '200 × 140', book: '400x140', silhouette: 'envelope', zip: 'none', caps: 0 },
+  { id: 'cosmetic', name: 'Kompaktes Kosmetik-/Universaletui', size: '180 × 160 × 50 mm', face: '180 × 110', book: '410x110', silhouette: 'box', zip: 'top', caps: 0 },
+  { id: 'compartment', name: 'Mehrkammer-Etui mit Trennern', size: '260 × 210 × 60 mm', face: '260 × 150', book: '580x150', silhouette: 'box', zip: 'top', caps: 0 },
+];
+
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(label) });
-const landing = (page: Page) => page.locator('[data-testid="landing-page"]');
-const curatedCard = (page: Page) => page.locator('.prod-card[data-template-id="jewelry-roll"]');
+
+const VIEWPORTS = [
+  { label: '390x844', size: { width: 390, height: 844 }, perRow: [2, 2], maxCardH: 300 },
+  { label: '430x844', size: { width: 430, height: 844 }, perRow: [2, 2], maxCardH: 300 },
+  { label: '768x1024', size: { width: 768, height: 1024 }, perRow: [2, 3], maxCardH: 340 },
+  { label: '1024x1024', size: { width: 1024, height: 1024 }, perRow: [2, 3], maxCardH: 340 },
+  { label: '1440x900', size: { width: 1440, height: 900 }, perRow: [3, 4], maxCardH: 340 },
+] as const;
 
 async function openLanding(page: Page): Promise<void> {
   await page.goto('/');
-  await expect(landing(page)).toBeVisible();
+  await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
 }
 
-/** Auswahl über die kuratierte Karte; der bestehende Projekt-Tab bleibt danach unverändert. */
-async function openCurated(page: Page): Promise<void> {
-  await page.locator('.prod-card[data-form-id="jewelry-roll"] .tpl-card-action').click();
+/** Prüft in der Sandbox, dass genau die gewählte Grundform aktiv ist. */
+async function expectActiveForm(page: Page, form: FormExpectation): Promise<void> {
   await expect(page).toHaveURL(/#\/sandbox$/);
-  await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
-  await expect(page.locator('.canvas-svg')).toBeVisible();
-  await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
-}
-
-/** Die alten Abnahmetests arbeiten mit der Buch-Grundform; sie bleibt im Projekt-Tab erreichbar. */
-async function openLegacyBase(page: Page): Promise<void> {
-  await page.goto('/#/sandbox');
-  await expect(page.locator('.canvas-svg')).toBeVisible();
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.topbar .project-name')).toHaveValue(form.name);
+  await expect(page.locator('[data-testid="landing-page"]')).toHaveCount(0);
+  // Die Sandbox zeigt die Maße der gewählten Grundform.
+  await expect(page.locator('.design-title-pill .pill-dim')).toContainText(`${form.face} mm`);
+  // Die Formauswahl im Projekt-Tab bestätigt die aktive Grundform eindeutig.
   await tab(page, 'Projekt').click();
+  // Produkt- und Bauformen stehen gemeinsam im Picker: 12 + 12.
   await expect(page.locator('.form-picker-card[data-form-id]')).toHaveCount(24);
-  await page.locator('.form-picker-card[data-form-id="book"]').click();
+  await expect(page.locator('.form-picker-card.active')).toHaveCount(1);
+  await expect(page.locator(`.form-picker-card[data-form-id="${form.id}"]`)).toHaveAttribute('aria-pressed', 'true');
   await tab(page, 'Designen').click();
 }
 
-test.describe('Landingpage: kuratierte 2D-Bibliothek', () => {
-  test('ist die erste Seite und zeigt ausschließlich die geprüfte Produktempfehlung', async ({ page }) => {
-    await openLanding(page);
+test.describe('Landingpage', () => {
+  test('ist die erste Seite beim regulären Aufruf', async ({ page }) => {
+    await page.goto('/');
     await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
     await expect(page.locator('.topbar')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Was möchtest du nähen?' })).toBeVisible();
-    await expect(page.locator('.landing-sub')).toContainText(/1 vollständige Vorlage/);
-    await expect(page.locator('.landing-section-hint')).toContainText('1 Produkt');
-    await expect(page.locator('.prod-card')).toHaveCount(1);
-    await expect(page.locator('.tpl-card')).toHaveCount(0);
-    await expect(page.locator('[data-project-template-id]')).toHaveCount(0);
-    await expect(page.locator('[data-hook-kind="base"]')).toHaveCount(0);
+    // Der Untertitel beschreibt jetzt zwölf durchkonstruierte Produkte.
+    await expect(page.locator('.landing-sub')).toContainText(/Produkte/);
   });
 
-  test('zeigt registrierte Texte und eine flache, konstruktionsgetreue Schnittteilvorschau', async ({ page }) => {
+  test('zeigt genau die zwölf Bauformen mit ID, Name, Beschreibung und Maßen', async ({ page }) => {
     await openLanding(page);
-    const card = curatedCard(page);
-    await expect(card.locator('.tpl-card-name')).toHaveText('Schmuckrolle');
-    await expect(card.locator('.tpl-card-desc')).toContainText('Gepolsterte Matte');
-    await expect(card.locator('.prod-card-feats')).toContainText('Ring- und Ohrringzone');
-    await expect(card.locator('.tpl-card-meta')).toHaveText('260 × 40 × 40 mm');
-    const illustration = card.locator('svg[data-template-illustration="jewelry-roll"]');
-    await expect(illustration).toHaveAttribute('role', 'img');
-    await expect(illustration).toHaveAttribute('aria-label', 'Schmuckrolle');
-    await expect(illustration).toHaveAttribute('data-view', 'flat');
-    await expect(illustration.locator('[data-view="closed"]')).toHaveCount(0);
-    await expect(illustration.locator('[data-view="open"]')).toHaveCount(0);
-    await expect(illustration.locator('[data-piece-id="panel-aussen"]')).toHaveAttribute('data-piece-size', '540x440');
-    await expect(illustration.locator('[data-piece-id="rolle-polster"]')).toHaveAttribute('data-piece-size', '500x400');
-    await expect(illustration.locator('[data-piece-id="panel-futter"]')).toHaveAttribute('data-piece-size', '540x440');
-    await expect(illustration.locator('[data-piece-id="bindeband"]')).toHaveAttribute('data-piece-size', '60x426');
-    await expect(illustration.locator('path[stroke-dasharray="5 2"]')).not.toHaveCount(0);
-    for (const [id, label] of [
-      ['M09', 'Ringhalter'],
-      ['M10', 'Ohrringhalter'],
-      ['M11', 'Kettenhalter'],
-      ['M03', 'Reißverschlussfach'],
-      ['M14', 'Zubehörfach'],
-    ] as const) {
-      await expect(illustration.locator(`rect[data-placement="${id}"] title`)).toHaveText(label);
+    await expect(page.locator('.tpl-card')).toHaveCount(12);
+
+    const ids = await page.locator('.tpl-card').evaluateAll((els) => els.map((el) => el.getAttribute('data-template-id')));
+    expect(ids).toEqual(FORMS.map((f) => f.id));
+    // Keine zwei Karten tragen dieselbe Vorlagen-ID.
+    expect(new Set(ids).size).toBe(12);
+
+    for (const form of FORMS) {
+      const card = page.locator(`.tpl-card[data-template-id="${form.id}"]`);
+      await expect(card, form.id).toBeVisible();
+      await expect(card.locator('.tpl-card-name'), form.id).toHaveText(form.name);
+      await expect(card.locator('.tpl-card-desc'), form.id).not.toBeEmpty();
+      await expect(card.locator('.tpl-card-meta'), form.id).toHaveText(form.size);
+      await expect(card.locator('.tpl-card-action'), form.id).toBeVisible();
+      await expect(card.locator('.tpl-card-action'), form.id).toContainText('Vorlage verwenden');
     }
   });
 
-  test('Auswahl öffnet die Schmuckrolle mit ihrem unveränderten Innenleben', async ({ page }) => {
+  test('jede Vorlage besitzt eine eigene Illustration im geschlossenen und geöffneten Zustand', async ({ page }) => {
     await openLanding(page);
-    await openCurated(page);
+    const seen = new Set<string>();
+    for (const form of FORMS) {
+      const card = page.locator(`.tpl-card[data-template-id="${form.id}"]`);
+      // Die Illustration gehört eindeutig zu dieser Karte.
+      const illu = card.locator(`svg[data-template-illustration="${form.id}"]`);
+      await expect(illu, form.id).toHaveCount(1);
+      await expect(card.locator('svg[data-template-illustration]'), form.id).toHaveCount(1);
+      await expect(illu, form.id).toHaveAttribute('role', 'img');
+      await expect(illu, form.id).toHaveAttribute('aria-label', new RegExp(form.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+      const closed = illu.locator('[data-view="closed"]');
+      const open = illu.locator('[data-view="open"]');
+      await expect(closed, form.id).toHaveCount(1);
+      await expect(open, form.id).toHaveCount(1);
+      // Die Illustration trägt die echten Formmerkmale der Vorlage.
+      await expect(closed, form.id).toHaveAttribute('data-silhouette', form.silhouette);
+      await expect(open, form.id).toHaveAttribute('data-book-size', form.book);
+      await expect(open, form.id).toHaveAttribute('data-zip-edges', form.zip);
+      await expect(open, form.id).toHaveAttribute('data-caps', String(form.caps));
+      // Beide Ansichten sind wirklich gezeichnet (nicht leer, nicht 0 × 0).
+      for (const view of [closed, open]) {
+        const box = await view.boundingBox();
+        expect(box, form.id).not.toBeNull();
+        expect(box!.width, form.id).toBeGreaterThan(20);
+        expect(box!.height, form.id).toBeGreaterThan(20);
+      }
+      // Zwölf verschiedene Illustrationen — keine Karte teilt sich eine.
+      seen.add((await illu.innerHTML()).replace(/aria-label="[^"]*"/g, ''));
+    }
+    expect(seen.size).toBe(12);
+  });
+
+  for (const form of FORMS) {
+    test(`Auswahl „${form.name}“ öffnet die Sandbox mit genau dieser Bauform`, async ({ page }) => {
+      await openLanding(page);
+      await page.locator(`.tpl-card[data-template-id="${form.id}"] .tpl-card-action`).click();
+      await expectActiveForm(page, form);
+
+      // Der Nutzer kann mit der gewählten Grundform weiterarbeiten:
+      // ein Modul aus der Bibliothek landet auf der Fläche.
+      await expect(page.locator('.canvas-svg g.mod')).toHaveCount(0);
+      await page.locator('.lib-item[data-module-id="M06"]').first().click();
+      await expect(page.locator('.canvas-svg g.mod')).toHaveCount(1);
+      // Die Grundform bleibt dabei aktiv.
+      await expect(page.locator('.topbar .project-name')).toHaveValue(form.name);
+    });
+  }
+
+  test('alle zwölf Karten hintereinander: jede Auswahl ersetzt den Stand, kein Duplikat in der Bibliothek', async ({ page }) => {
+    await openLanding(page);
+    for (const form of FORMS) {
+      await page.locator(`.tpl-card[data-template-id="${form.id}"] .tpl-card-action`).click();
+      await expect(page.locator('.topbar .project-name'), form.id).toHaveValue(form.name);
+      await tab(page, 'Projekt').click();
+      await expect(page.locator(`.form-picker-card[data-form-id="${form.id}"]`), form.id).toHaveAttribute('aria-pressed', 'true');
+      // Kein gespeichertes Projekt entsteht allein durch die Auswahl.
+      await expect(page.locator('.lib-row'), form.id).toHaveCount(0);
+      await page.getByRole('button', { name: /Vorlagen/ }).first().click();
+      await expect(page.locator('[data-testid="landing-page"]'), form.id).toBeVisible();
+    }
+  });
+
+  test('Auswahl bleibt nach Reload erhalten und erzeugt kein Duplikat in der Bibliothek', async ({ page }) => {
+    await openLanding(page);
+    await page.locator('.tpl-card[data-template-id="round"] .tpl-card-action').click();
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Rundes / Zylindrisches Mäppchen');
+
+    // Auswahl selbst erzeugt keinen Bibliothekseintrag.
     await tab(page, 'Projekt').click();
-    await expect(page.locator('.form-picker-card[data-form-id]')).toHaveCount(24);
-    await expect(page.locator('.form-picker-card[data-form-id="jewelry-roll"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.template-card')).toHaveCount(16);
     await expect(page.locator('.lib-row')).toHaveCount(0);
-    await tab(page, 'Designen').click();
-    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
+
+    await page.reload();
+    await expect(page).toHaveURL(/#\/sandbox$/);
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Rundes / Zylindrisches Mäppchen');
+    await tab(page, 'Projekt').click();
+    await expect(page.locator('.form-picker-card[data-form-id="round"]')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('alle elf entfernten Produkte bleiben im Projekt-Tab auswählbar', async ({ page }) => {
-    await openLanding(page);
-    await expect(page.locator('.prod-card')).toHaveCount(1);
-    await page.getByRole('button', { name: /Direkt zur Sandbox/ }).click();
-    await tab(page, 'Projekt').click();
-    const picker = page.locator('.form-picker-card[data-form-id]');
-    await expect(picker).toHaveCount(24);
-    for (const id of [
-      'toiletry-hang', 'makeup-case', 'tech-organizer', 'boxy-pouch', 'bag-insert', 'accordion',
-      'roll-organizer', 'art-portfolio', 'craft-case', 'travel-wallet', 'lunch-bag',
-      'book', 'rect-zip', 'flat-pouch', 'box-pouch', 'round', 'triangle', 'fold-multi',
-      'roll-up', 'zip-around', 'flap-snap', 'cosmetic', 'compartment',
-    ]) {
-      await expect(page.locator(`.form-picker-card[data-form-id="${id}"]`), id).toHaveCount(1);
-    }
+  test('direkte Sandbox-URL und gespeicherte Projekte funktionieren weiter', async ({ page }) => {
+    // Ohne vorherige Auswahl: direkter Link in die Sandbox.
+    await page.goto('/#/sandbox');
+    await expect(page.locator('.topbar')).toBeVisible();
+    await expect(page.locator('.canvas-svg')).toBeVisible();
+
+    // Ein gespeichertes Projekt bleibt nach dem Zurückkehren erhalten.
+    await page.locator('.lib-item[data-module-id="M01"]').first().click();
+    await page.getByRole('button', { name: /Speichern/ }).first().click();
+    await page.getByRole('button', { name: /Vorlagen/ }).first().click();
+    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
+    await page.goto('/#/sandbox');
+    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(6);
   });
 
   test('gesamte Karte ist Auswahlfläche (Maus)', async ({ page }) => {
     await openLanding(page);
-    await curatedCard(page).click({ position: { x: 20, y: 20 } });
+    await page.locator('.tpl-card[data-template-id="triangle"]').click({ position: { x: 20, y: 20 } });
     await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Dreiecks-Mäppchen (Prisma)');
   });
 
-  test('Tastatur: Produktknopf per Tab und Enter auswählen', async ({ page }) => {
+  test('Tastatur: Karte per Tab und Enter auswählen', async ({ page }) => {
     await openLanding(page);
-    const action = curatedCard(page).locator('.tpl-card-action');
+    const action = page.locator('.tpl-card[data-form-id="book"] .tpl-card-action');
     await action.focus();
     await expect(action).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Klappmäppchen (Buch)');
   });
 
   test('Touch: Auswahl per Tap auf die Karte', async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
     const page = await context.newPage();
     await openLanding(page);
-    await curatedCard(page).tap();
+    await page.locator('.tpl-card[data-template-id="cosmetic"]').tap();
     await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Kompaktes Kosmetik-/Universaletui');
     await context.close();
   });
 
-  test('Auswahl bleibt nach Reload erhalten und erzeugt kein Bibliotheksduplikat', async ({ page }) => {
-    await openLanding(page);
-    await openCurated(page);
-    await page.reload();
-    await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
-    await tab(page, 'Projekt').click();
-    await expect(page.locator('.form-picker-card[data-form-id="jewelry-roll"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.lib-row')).toHaveCount(0);
-  });
-
-  test('direkte Sandbox-URL und „Vorlagen“ funktionieren weiter', async ({ page }) => {
-    await page.goto('/#/sandbox');
-    await expect(page.locator('.topbar')).toBeVisible();
-    await expect(page.locator('.canvas-svg')).toBeVisible();
-    await page.getByRole('button', { name: /Vorlagen/ }).first().click();
-    await expect(landing(page)).toBeVisible();
-    await expect(curatedCard(page)).toBeVisible();
-  });
-
-  test('ungespeicherte Änderungen: Abbrechen bleibt auf der Landingpage, Verwerfen öffnet die Vorlage', async ({ page }) => {
-    await page.goto('/#/sandbox');
-    await page.locator('.topbar .project-name').fill('Ungespeicherter Test');
-    await page.getByRole('button', { name: /Vorlagen/ }).first().click();
-    await curatedCard(page).locator('.tpl-card-action').click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(curatedCard(page)).toBeVisible();
-    await curatedCard(page).locator('.tpl-card-action').click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Verwerfen', exact: true }).click();
-    await expect(page).toHaveURL(/#\/sandbox$/);
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Schmuckrolle');
-    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
-  });
-
-  const viewports = [360, 390, 430, 768, 1024, 1440] as const;
-  for (const width of viewports) {
-    test(`${width}px: eine zentrierte Karte, lesbare Illustration, kein horizontaler Überlauf`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
+  for (const vp of VIEWPORTS) {
+    test(`${vp.label}: kompaktes Raster, gleichmäßige Karten, kein horizontaler Überlauf`, async ({ page }) => {
+      await page.setViewportSize(vp.size);
       await openLanding(page);
       const metrics = await page.evaluate(() => {
-        const card = document.querySelector('.prod-card')!.getBoundingClientRect();
-        const illu = document.querySelector('.tpl-card-illu')!.getBoundingClientRect();
-        const svg = document.querySelector('.tpl-card-illu svg')!.getBoundingClientRect();
-        const action = document.querySelector('.tpl-card-action')!.getBoundingClientRect();
-        const name = document.querySelector('.tpl-card-name')!;
+        const cards = Array.from(document.querySelectorAll('.tpl-card'));
+        const rects = cards.map((el) => el.getBoundingClientRect());
+        const rows = new Map<number, number>();
+        for (const r of rects) {
+          const key = Math.round(r.top);
+          rows.set(key, (rows.get(key) ?? 0) + 1);
+        }
+        const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
+        // Nur die Illustrationen DIESES Rasters. Seit der Produktbibliothek
+        // gibt es zwei Raster auf der Seite (12 Produkte in 3 Spalten, 12
+        // Bauformen in 4); ein measure über beide mischt zwei Layouts.
+        const ownGrid = cards[0]?.closest('.landing-grid');
+        const illus = Array.from(ownGrid?.querySelectorAll('.tpl-card-illu') ?? []);
+        const illuRects = illus.map((el) => el.getBoundingClientRect());
         return {
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          cardRight: card.right,
-          cardLeft: card.left,
-          cardWidth: card.width,
-          cardHeight: card.height,
-          illuWidth: illu.width,
-          svgInside: svg.left >= illu.left - 2 && svg.right <= illu.right + 2 && svg.top >= illu.top - 2 && svg.bottom <= illu.bottom + 2,
-          actionHeight: action.height,
-          actionClipped: document.querySelector('.tpl-card-action')!.scrollWidth > document.querySelector('.tpl-card-action')!.clientWidth + 1,
-          nameFont: parseFloat(getComputedStyle(name).fontSize),
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          cardRightOverflow: rects.filter((r) => r.right > window.innerWidth + 1).length,
+          perRow: [...rows.values()],
+          cardW: Math.round(rects[0]!.width),
+          cardH: Math.round(rects[0]!.height),
+          cardWSpread: spread(rects.map((r) => Math.round(r.width))),
+          cardHSpread: spread(rects.map((r) => Math.round(r.height))),
+          illuWSpread: spread(illuRects.map((r) => Math.round(r.width))),
+          illuHSpread: spread(illuRects.map((r) => Math.round(r.height))),
+          illuShare: illuRects[0]!.height / rects[0]!.height,
+          illuClipped: illus.filter((el) => {
+            const r = el.getBoundingClientRect();
+            const svg = el.querySelector('svg');
+            if (!svg) return true;
+            const s = svg.getBoundingClientRect();
+            // 2px Toleranz gegen Subpixel-Rundung der SVG-Skalierung;
+            // echte Überläufe/Clippings bleiben weiterhin ein Fehler.
+            return s.width < 1 || s.height < 1 || s.right > r.right + 2 || s.bottom > r.bottom + 2;
+          }).length,
+          truncatedDescriptions: Array.from(document.querySelectorAll('.tpl-card-desc')).filter(
+            (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+          ).length,
+          actionTooSmall: Array.from(document.querySelectorAll('.tpl-card-action')).filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.height < 28 || r.width < 28;
+          }).length,
+          actionClipped: Array.from(document.querySelectorAll('.tpl-card-action')).filter(
+            (el) => el.scrollWidth > el.clientWidth + 1,
+          ).length,
+          nameFontPx: parseFloat(getComputedStyle(document.querySelector('.tpl-card-name')!).fontSize),
         };
       });
-      expect(metrics.overflow).toBeLessThanOrEqual(1);
-      expect(metrics.cardLeft).toBeGreaterThanOrEqual(0);
-      expect(metrics.cardRight).toBeLessThanOrEqual(width + 1);
-      expect(metrics.cardWidth).toBeGreaterThanOrEqual(300);
-      expect(metrics.cardWidth).toBeLessThanOrEqual(421);
-      expect(metrics.cardHeight).toBeLessThanOrEqual(460);
-      expect(metrics.illuWidth).toBeGreaterThan(250);
-      expect(metrics.svgInside).toBe(true);
-      expect(metrics.actionHeight).toBeGreaterThanOrEqual(30);
-      expect(metrics.actionClipped).toBe(false);
-      expect(metrics.nameFont).toBeGreaterThanOrEqual(14);
+      expect(metrics.docOverflow, `${vp.label} docOverflow`).toBeLessThanOrEqual(1);
+      expect(metrics.cardRightOverflow, `${vp.label} cardRightOverflow`).toBe(0);
+      expect(metrics.illuClipped, `${vp.label} illuClipped`).toBe(0);
+      expect(metrics.truncatedDescriptions, `${vp.label} truncatedDescriptions`).toBe(0);
+      expect(metrics.actionTooSmall, `${vp.label} actionTooSmall`).toBe(0);
+      expect(metrics.actionClipped, `${vp.label} actionClipped`).toBe(0);
+      await expect(page.locator('.tpl-card')).toHaveCount(12);
+
+      // Karten pro Reihe: Desktop 3–4, Tablet 2–3, Smartphone 2.
+      const [min, max] = vp.perRow;
+      expect(metrics.perRow.length, `${vp.label} rows`).toBeGreaterThanOrEqual(3);
+      const firstRow = metrics.perRow[0] ?? 0;
+      for (const n of metrics.perRow) {
+        expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBeGreaterThanOrEqual(Math.min(min, firstRow));
+        expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBeLessThanOrEqual(max);
+      }
+      expect(firstRow, `${vp.label} first row`).toBeGreaterThanOrEqual(min);
+      expect(firstRow, `${vp.label} first row`).toBeLessThanOrEqual(max);
+      // Volle Reihen sind gleich breit besetzt (nur die letzte darf kürzer sein).
+      for (const n of metrics.perRow.slice(0, -1)) {
+        expect(n, `${vp.label} full rows`).toBe(firstRow);
+      }
+
+      // Gleichmäßige Karten und Illustrationsflächen.
+      expect(metrics.cardWSpread, `${vp.label} cardWSpread`).toBeLessThanOrEqual(1);
+      expect(metrics.cardHSpread, `${vp.label} cardHSpread`).toBeLessThanOrEqual(1);
+      expect(metrics.illuWSpread, `${vp.label} illuWSpread`).toBeLessThanOrEqual(1);
+      expect(metrics.illuHSpread, `${vp.label} illuHSpread`).toBeLessThanOrEqual(1);
+
+      // Kompakt: die Illustration ist der größte Block der Karte.
+      expect(metrics.cardH, `${vp.label} cardH`).toBeLessThanOrEqual(vp.maxCardH);
+      expect(metrics.illuShare, `${vp.label} illuShare`).toBeGreaterThanOrEqual(0.3);
+      // Lesbarkeit: der Vorlagenname bleibt mindestens 14 px groß.
+      expect(metrics.nameFontPx, `${vp.label} nameFontPx`).toBeGreaterThanOrEqual(14);
     });
   }
 
   test('keine Konsolenfehler auf der Landingpage', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
     await openLanding(page);
-    await expect(curatedCard(page)).toBeVisible();
+    await expect(page.locator('.tpl-card')).toHaveCount(12);
     expect(errors, errors.join('\n')).toEqual([]);
-  });
-
-  test('Legacy-Helfer: Buch-Grundform bleibt über den Projekt-Tab erreichbar', async ({ page }) => {
-    await openLegacyBase(page);
-    await expect(page.locator('.form-picker-card[data-form-id="book"]')).toHaveCount(0);
-    await tab(page, 'Projekt').click();
-    await expect(page.locator('.form-picker-card[data-form-id="book"]')).toHaveAttribute('aria-pressed', 'true');
-    await tab(page, 'Designen').click();
-    await expect(page.locator('.canvas-svg')).toBeVisible();
   });
 });
