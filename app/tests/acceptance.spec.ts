@@ -50,8 +50,8 @@ test.describe('1 — Start und Vorlage', () => {
     await tab(page, 'Projekt').click();
 
     const cards = page.locator('.template-card');
-    // 3 Altprojekte + 12 Produktvorlagen + "leeres Projekt".
-    await expect(cards).toHaveCount(16);
+    // 3 Altprojekte + 12 Produktvorlagen + 8 Reiseetuis + "leeres Projekt".
+    await expect(cards).toHaveCount(24);
     // Auf den Vorlagen-Bereich eingegrenzt: seit der Produktbibliothek heißt
     // auch eine Produktvorlage „Make-up-Organizer“, der Text allein ist
     // mehrdeutig (Landingpage, Picker, Vorlagenliste).
