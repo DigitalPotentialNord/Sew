@@ -10,6 +10,7 @@ import { hashString } from './geometry';
 import { checkConstructionInvariants } from './invariants';
 import { moduleDef } from './modules';
 import { LIMITS, PRACTICE } from './practice';
+import { resolveProjectPanels } from './panels';
 import { relocateInModules } from './fixes';
 import { minimumRingSizeFor } from './parametric';
 import {
@@ -200,7 +201,13 @@ export function validateProject(input: unknown, opts?: ValidateOptions): Validat
   if (ids.size !== p.modules.length) issues.push({ path: 'modules', message: 'Modul-IDs sind nicht eindeutig.' });
   const rowIds = new Set(p.rows.map((r) => r.id));
   if (rowIds.size !== p.rows.length) issues.push({ path: 'rows', message: 'Zeilen-IDs sind nicht eindeutig.' });
+  const panels = resolveProjectPanels(p.base);
+  const panelIds = new Set(panels.map((panel) => panel.id));
+  if (panelIds.size !== panels.length) issues.push({ path: 'base.panels', message: 'Flächen-IDs sind nicht eindeutig.' });
   for (const m of p.modules) {
+    if (m.panelId !== undefined && !panelIds.has(m.panelId)) {
+      issues.push({ path: `modules.${m.id}.panelId`, message: 'Zugeordnete Fläche existiert nicht.' });
+    }
     if (!rowIds.has(m.rowId)) issues.push({ path: `modules.${m.id}.rowId`, message: 'Zeile existiert nicht.' });
     if (!isValidModuleTypeId(m.typeId)) {
       issues.push({ path: `modules.${m.id}.typeId`, message: `Unbekannter Modultyp ${m.typeId}.` });

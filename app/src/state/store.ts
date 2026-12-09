@@ -11,6 +11,7 @@ import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase,
 import {
   addLinearPanelToBase,
   removeLinearPanelFromBase,
+  resolveProjectPanels,
   resizeLinearPanelInBase,
 } from '../core/panels';
 import { clamp, mm } from '../core/geometry';
@@ -724,10 +725,18 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     removePanel: (panelId) => {
+      const project = get().project;
+      const panels = resolveProjectPanels(project.base);
+      if (panels.length <= 1 || !panels.some((panel) => panel.id === panelId)) return;
+      // Ein Panel darf nicht zusammen mit seinen Modulen verschwinden. Die
+      // Zuordnung muss der Nutzer ausdrücklich ändern, bevor er es entfernt.
+      if (project.modules.some((module) => module.panelId === panelId)) {
+        get().toast(t('toast.panelContainsModules'), 'error');
+        return;
+      }
       get().setPar((prev) => ({
         ...prev,
         base: removeLinearPanelFromBase(prev.base, panelId),
-        modules: prev.modules.filter((m) => m.panelId !== panelId),
         updatedAt: nowIso(),
       }));
     },

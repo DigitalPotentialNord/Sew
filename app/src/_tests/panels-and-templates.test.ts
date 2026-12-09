@@ -116,3 +116,30 @@ describe('Neue Reiseetui-Vorlagenbibliothek', () => {
     }
   });
 });
+
+describe('Panel-Referenzintegrität beim Dateiimport', () => {
+  it('lehnt doppelte Flächen-IDs ab', () => {
+    const p = buildTemplate('strick-falt-etui');
+    const panels = p.base.panels!;
+    const bad = { ...p, base: { ...p.base, panels: [panels[0]!, { ...panels[1]!, id: panels[0]!.id }] } };
+    const result = fromFile(toFile(bad));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.some((issue) => issue.path === 'base.panels')).toBe(true);
+  });
+
+  it('lehnt eine Zuordnung zu einer fehlenden Fläche ab', () => {
+    const p = buildTemplate('strick-falt-etui');
+    const bad = { ...p, modules: p.modules.map((m, i) => i === 0 ? { ...m, panelId: 'missing' } : m) };
+    const result = fromFile(toFile(bad));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.some((issue) => issue.path.endsWith('.panelId'))).toBe(true);
+  });
+
+  it('akzeptiert eine gültige explizite Panelzuordnung ohne Datenverlust', () => {
+    const p = buildTemplate('strick-falt-etui');
+    const assigned = { ...p, modules: p.modules.map((m, i) => i === 0 ? { ...m, panelId: 'panel-2' } : m) };
+    const result = fromFile(toFile(assigned));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.project.modules[0]?.panelId).toBe('panel-2');
+  });
+});

@@ -42,3 +42,19 @@ und Schnittmaße, Modulpositionen, beidseitiges Anfügen/Entfernen, Grenzen,
 Datenerhalt und echte Datei-Roundtrips, auch bei Mobilansichten. Eine isolierte
 Änderung der Validierungsgrenzen würde das Risiko falscher Schnittmuster
 verdecken. Bis dahin: **nicht als produktionsreif freigeben**.
+
+## Festgelegte Produktentscheidungen und erster Sicherungsschritt
+
+- Buch-Cover: kein eigener Buchrücken-Ausschnitt; die Nutzer wählen die Breite
+  des Grundrechtecks so, dass es um das gesamte Buch passt.
+- Bei mehreren Panels dürfen Module ohne Panelzuordnung nicht automatisch
+  verteilt werden; vor dem Export muss der Nutzer die Zuordnung bestätigen.
+- Als erster, unabhängiger Sicherungsschritt verweigert der Store das Entfernen
+  eines Panels, dem Module explizit zugeordnet sind, statt diese Module still
+  zu löschen. Unbekannte oder letzte Panels werden nicht verändert. Der Import
+  weist doppelte Panel-IDs und Verweise auf unbekannte Panels zurück.
+
+Diese Sicherungen implementieren **noch nicht** die erforderliche manuelle
+Zuordnung, den Export-Gate, die Buch-Cover-Änderung oder die maßhaltige
+Panelpipeline. Insbesondere kann ein Projekt ohne bestätigte Zuordnung derzeit
+weiterhin eine falsche Konstruktion ausgeben. Der PR bleibt deshalb Entwurf.
