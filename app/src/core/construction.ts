@@ -50,13 +50,22 @@ import type {
   SnapEdge,
 } from './types';
 
+import {
+  computeLinearPanelLayout,
+  resolveProjectPanels,
+  type ConstructionMode,
+  type FoldLine,
+  type LinearPanelLayout,
+  type PanelSpec,
+} from './panels';
+
 // ─── Projektmodell (Eingabe) ─────────────────────────────────────────────────
 // v3: `Instance.side` — auf welcher Innenfläche ein Modul sitzt. Siehe
 // docs/architecture/positioning-model-decision.md. Migration v2→v3 vergibt
 // 'left' (nicht-destruktiv: ein v2-Projekt sieht danach genauso aus wie vorher).
 export const SCHEMA_VERSION = 4;
 
-export type { Side, ConstructionEvaluation };
+export type { Side, ConstructionEvaluation, ConstructionMode, PanelSpec, FoldLine, LinearPanelLayout };
 
 export interface ProjectBase {
   readonly form: BaseFormId;
@@ -69,6 +78,10 @@ export interface ProjectBase {
   readonly depthMm?: number;
   /** Formspezifische Konstruktions-Optionen (z. B. Bodenart, Trennerzahl, Klappenform, Kontrast). */
   readonly options?: Options;
+  /** Konstruktionsart: Roll-Etui (1 Fläche) oder Falt-Etui (mehrere lineare Flächen). */
+  readonly constructionMode?: ConstructionMode;
+  /** Lineare Liste rechteckiger Grundflächen (1 bei Roll-Etui, ≥2 bei Falt-Etui). */
+  readonly panels?: readonly PanelSpec[];
 }
 
 export interface Instance {
@@ -80,6 +93,8 @@ export interface Instance {
   readonly locked: boolean;
   /** Auf welcher Innenfläche das Modul genäht wird (v3). */
   readonly side: Side;
+  /** Optionale Zuordnung zu einer bestimmten Grundfläche (Panel-ID). */
+  readonly panelId?: string;
   /** Optionale freie X-Koordinate (mm, relativ zum linken Rand der eigenen Innenfläche). */
   readonly xMm?: number;
   /** Optionale freie Y-Koordinate (mm, relativ zum oberen Panelrand). */
@@ -233,6 +248,8 @@ export interface Construction {
   readonly practiceVersion: string;
   /** Formspezifische Design-Ansicht (Flächen, Mittelzone, Fertigmaße, RV-Kanten, Silhouette). */
   readonly design: DesignView;
+  /** Lineare Panel-Konstruktion (Roll-Etui = 1 Panel, Falt-Etui = ≥2 Panels + automatische Falzkanten). */
+  readonly panelLayout: LinearPanelLayout;
   /** Verfügbare Snap-on-Anker auf den Außenkanten der aktuellen Grundform. */
   readonly anchors: readonly SnapAnchor[];
   /** Einzelne Innenfläche (width × height) — Referenzmaß für Export/PDF-Label. */
@@ -2479,6 +2496,8 @@ export function construct(input: Project): Construction {
           ),
         }
       : {}),
+    ...(source.base.constructionMode !== undefined ? { constructionMode: source.base.constructionMode } : {}),
+    ...(source.base.panels !== undefined ? { panels: source.base.panels } : {}),
   };
   const hashInput = JSON.stringify({
     practice: PRACTICE.version,
@@ -2505,10 +2524,13 @@ export function construct(input: Project): Construction {
     settings: source.settings,
   });
 
+  const panelLayout = computeLinearPanelLayout(resolveProjectPanels(p.base), p.base.constructionMode);
+
   return {
     projectHash: hashString(hashInput),
     practiceVersion: PRACTICE.version,
     design: d,
+    panelLayout,
     anchors,
     flap,
     book,

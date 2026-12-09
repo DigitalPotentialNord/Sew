@@ -8,6 +8,11 @@ import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
 import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase, productFormDef } from '../core/forms';
+import {
+  addLinearPanelToBase,
+  removeLinearPanelFromBase,
+  resizeLinearPanelInBase,
+} from '../core/panels';
 import { clamp, mm } from '../core/geometry';
 import { moduleDef } from '../core/modules';
 import { minDimsFor, relayoutInterior } from '../core/product-interior';
@@ -253,6 +258,9 @@ interface StoreState {
   snapToAnchor: (id: string, anchorId: string) => boolean;
   setBaseForm: (form: BaseFormId) => void;
   setBaseDim: (key: BaseDimKey, valueMm: number) => void;
+  addPanel: (edge: 'left' | 'right', options?: { readonly widthMm?: number; readonly heightMm?: number }) => void;
+  removePanel: (panelId: string) => void;
+  resizePanel: (panelId: string, widthMm: number, heightMm: number) => void;
   setBaseOption: (key: string, value: ParamValue) => void;
   toggleSnapTool: (v?: boolean) => void;
   relocate: (id: string, target: PlacementTarget) => PlacementEvaluation;
@@ -705,6 +713,31 @@ export const useStore = create<StoreState>((set, get) => {
       const p = get().project;
       if (p.base.form === form) return;
       get().setPar((prev) => ({ ...applyFix(prev, { kind: 'setBaseForm', form }), updatedAt: nowIso() }));
+    },
+
+    addPanel: (edge, options) => {
+      get().setPar((prev) => ({
+        ...prev,
+        base: addLinearPanelToBase(prev.base, edge, options),
+        updatedAt: nowIso(),
+      }));
+    },
+
+    removePanel: (panelId) => {
+      get().setPar((prev) => ({
+        ...prev,
+        base: removeLinearPanelFromBase(prev.base, panelId),
+        modules: prev.modules.filter((m) => m.panelId !== panelId),
+        updatedAt: nowIso(),
+      }));
+    },
+
+    resizePanel: (panelId, widthMm, heightMm) => {
+      get().setPar((prev) => ({
+        ...prev,
+        base: resizeLinearPanelInBase(prev.base, panelId, widthMm, heightMm),
+        updatedAt: nowIso(),
+      }));
     },
 
     setBaseDim: (key, valueMm) => {

@@ -899,6 +899,31 @@ export function Canvas(): JSX.Element {
           />
           {expert ? <path d={fullPath} className="flap-outline" vectorEffect="non-scaling-stroke" /> : null}
 
+          {/* Automatische Falzkanten bei Falt-Etuis (lineare Panel-Verbindung) */}
+          {c.panelLayout.foldLines.map((fl) => (
+            <g key={`fold-${fl.index}`} className="fold-line-group" pointerEvents="none">
+              <line
+                x1={fl.xMm}
+                y1={4}
+                x2={fl.xMm}
+                y2={fl.heightMm - 4}
+                stroke="var(--accent, #2563eb)"
+                strokeWidth={1.2}
+                strokeDasharray="4 3"
+                vectorEffect="non-scaling-stroke"
+              />
+              <text
+                x={fl.xMm}
+                y={12}
+                textAnchor="middle"
+                fontSize={7}
+                fill="var(--accent, #2563eb)"
+              >
+                {t('panels.foldLine')}
+              </text>
+            </g>
+          ))}
+
           {/* Subtile Atelier-Steppnaht als Nutzflächen-Rahmen */}
           <rect
             x={seamMargin}
