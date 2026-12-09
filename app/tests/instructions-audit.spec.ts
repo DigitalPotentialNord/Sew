@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('Anleitung zeigt eindeutige Schritte und korrekte Maße', async ({ page }) => {
-  await page.goto('/#/sandbox');
+  await page.goto('/');
+  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
   await page.getByRole('tab', { name: /Projekt/ }).click();
   await page.getByRole('button', { name: /Stricknadel-Organizer/ }).first().click();
   await page.getByRole('tab', { name: /Anleitung/ }).click();

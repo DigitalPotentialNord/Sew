@@ -6,7 +6,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.goto('/#/sandbox');
+    await page.goto('/');
+    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
     const noOverflow = async (): Promise<void> => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     };

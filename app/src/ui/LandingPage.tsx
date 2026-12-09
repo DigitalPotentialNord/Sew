@@ -1,39 +1,38 @@
 /**
- * Landingpage: der kuratierte Einstieg in Organizer Studio.
+ * Landingpage: der Einstieg in Organizer Studio.
  *
- * Die Produktbibliothek ist bewusst keine Spiegelung aller registrierten
- * Formen. Nur Vorlagen, deren Grundkonstruktion vollständig als flache,
- * faltbare 2D-Schnitte mit Modulplatzierungen, Zuschnitt und Nähfolge
- * vorliegt, werden hier empfohlen. Die übrigen Definitionen bleiben im
- * Store und im Projekt-Tab unverändert erhalten.
+ * Aufbau (von oben nach unten):
  *
- * Die Kartenillustration zeigt deshalb keine perspektivische Produktansicht,
- * sondern das tatsächlich konstruierte Hauptschnittteil mit Falz, Nähmaß und
- * Modulplatzierungen sowie die zugehörigen flachen Lagen.
+ *  1. **Produkte** — die zwölf Produktformen aus `PRODUCT_FORMS_ALL`. Das ist
+ *     die eigentliche Bibliothek: jedes Produkt ist eine echte Konstruktion
+ *     mit eigener Geometrie, Zuschnittteilen und Anleitung. Kategorie-Filter
+ *     (Alle/Reise/Beauty/Alltag/Aufbewahrung/Hobby) und eine Suche über Name
+ *     und Merkmale helfen beim Finden.
+ *  2. **Fertige Projekte** — die drei Projektvorlagen aus `TEMPLATES`: eine
+ *     Produktform mit bereits gesetztem Innenleben (Module, Zeilen).
+ *  3. **Bauformen** — die zwölf allgemeinen Grundformen. Werkstatt-Material für
+ *     eigene Entwürfe, nicht die Bibliothek.
+ *
+ * Alle drei Abschnitte lesen ihre Daten aus der Registrierung; keine Karte ist
+ * hier fest verdrahtet. Fällt eine Form aus `FORMS`, fällt ihre Karte weg —
+ * die Zahl auf der Seite ist immer die Zahl der tatsächlich wählbaren Formen.
+ *
+ * Jede Karte zeigt eine aus der Konstruktion abgeleitete Illustration
+ * (geschlossen und geöffnet). Nach der Auswahl öffnet die bestehende Sandbox.
  */
-import { useCallback, useEffect, useMemo, useRef, type MouseEvent } from 'react';
-import { construct, type ComputedPiece } from '../core/construction';
-import { pieceVisualMarkings } from '../core/export';
-import { PRODUCT_FORMS_ALL, defaultDimsFor, designView, formDef, normalizeBase } from '../core/forms';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { BASE_FORMS, PRODUCT_FORMS_ALL, defaultDimsFor, designView, formDef, normalizeBase } from '../core/forms';
+import type { ProductCategory } from '../core/form-types';
+import { TEMPLATES, type TemplateId } from '../core/project';
 import type { BaseFormDef } from '../core/form-types';
-import { buildTemplate, type TemplateId } from '../core/project';
 import type { BaseFormId } from '../core/types';
 import { t } from '../i18n/de';
 import { useStore } from '../state/store';
 import { navigate } from './navigation';
+import { FormIllustration } from './FormIllustration';
+import { TemplateIllustration } from './TemplateIllustration';
 import { Button } from './parts/primitives';
 import { Icon } from './icons';
-
-/**
- * Redaktionelle Allowlist der Landingpage — keine zweite Vorlagendefinition.
- * Die Reihenfolge kommt weiterhin aus `PRODUCT_FORMS_ALL`.
- *
- * Einzelprüfung 09.12.2026: Nur `jewelry-roll` besteht die verbindliche
- * 2D-Prüfung. Die räumlichen Taschen und die Vorlagen mit doppelten,
- * unzugeordneten oder unvollständig markierten Konstruktionsteilen bleiben
- * im Hintergrund verfügbar, werden aber nicht mehr hier empfohlen.
- */
-const CURATED_PRODUCT_IDS: ReadonlySet<BaseFormId> = new Set<BaseFormId>(['jewelry-roll']);
 
 /** Fertigmaß einer geschlossenen Form — mit Tiefe oder „flach“. */
 function closedSize(d: { closedW: number; closedH: number; closedD: number }): string {
@@ -42,37 +41,66 @@ function closedSize(d: { closedW: number; closedH: number; closedD: number }): s
     : t('form.closedSizeFlat', { w: d.closedW, h: d.closedH });
 }
 
+/**
+ * Die Filter der Produktbibliothek. `all` ist kein Produkt, sondern die
+ * Aufhebung des Filters — deshalb steht er in der UI, aber nicht in `FORMS`.
+ */
+const CATEGORIES: readonly { readonly id: ProductCategory | 'all'; readonly labelKey: string }[] = [
+  { id: 'all', labelKey: 'landing.cat.all' },
+  { id: 'reise', labelKey: 'landing.cat.reise' },
+  { id: 'beauty', labelKey: 'landing.cat.beauty' },
+  { id: 'alltag', labelKey: 'landing.cat.alltag' },
+  { id: 'aufbewahrung', labelKey: 'landing.cat.aufbewahrung' },
+  { id: 'hobby', labelKey: 'landing.cat.hobby' },
+];
+
+/**
+ * Karten-Daten einmal beim Laden berechnen: `designView(defaultDimsFor(id))`
+ * ist rein, aber die Karte rendert bei jedem Filterwechsel neu.
+ */
 interface CardData {
   readonly form: BaseFormDef;
   readonly name: string;
   readonly desc: string;
   readonly size: string;
   readonly features: readonly string[];
-  readonly category: NonNullable<BaseFormDef['category']>;
+  readonly category: ProductCategory;
+  readonly search: string;
 }
 
 function cardData(form: BaseFormDef): CardData {
   const name = t(form.nameKey);
+  const desc = t(form.descKey);
+  const features = (form.featureKeys ?? []).map((k) => t(k));
+  const size = closedSize(designView(normalizeBase(defaultDimsFor(form.id))));
   return {
     form,
     name,
-    desc: t(form.descKey),
-    size: closedSize(designView(normalizeBase(defaultDimsFor(form.id)))),
-    features: (form.featureKeys ?? []).map((k) => t(k)),
+    desc,
+    size,
+    features,
     category: form.category ?? 'alltag',
+    // Suche über Name, Beschreibung und Merkmale — alles, was auf der Karte steht.
+    search: [name, desc, ...features].join(' ').toLowerCase(),
   };
 }
 
-const PRODUCT_CARDS: readonly CardData[] = PRODUCT_FORMS_ALL.filter((form) => CURATED_PRODUCT_IDS.has(form.id)).map(cardData);
+const PRODUCT_CARDS: readonly CardData[] = PRODUCT_FORMS_ALL.map(cardData);
+const BASE_CARDS: readonly CardData[] = BASE_FORMS.map(cardData);
+
+/** Kategorie-Zähler für die Filterleiste (0 = Filter wird nicht angeboten). */
+const CATEGORY_COUNT = new Map<string, number>();
+for (const c of PRODUCT_CARDS) CATEGORY_COUNT.set(c.category, (CATEGORY_COUNT.get(c.category) ?? 0) + 1);
 
 /**
  * Grundform/Produkt wählen: übergibt die tatsächliche Form-ID an die bestehende
  * Projektinitialisierung und öffnet die Sandbox.
  *
  * `newProject` ersetzt den aktuellen Stand durch genau EIN frisches Projekt mit
- * der gewählten Form. Ist der aktuelle Stand ungespeichert, stellt der Store
- * erst eine Rückfrage; dann bleibt die Landingpage sichtbar und `false`
- * signalisiert „noch nicht geöffnet“.
+ * der gewählten Form (kein Bibliothekseintrag, kein zweites Projekt). Ist der
+ * aktuelle Stand ungespeichert, stellt der Store erst eine Rückfrage; dann
+ * bleibt die Landingpage sichtbar und `false` signalisiert „noch nicht
+ * geöffnet“.
  */
 export function selectFormTemplate(formId: BaseFormId): boolean {
   const store = useStore.getState();
@@ -83,183 +111,82 @@ export function selectFormTemplate(formId: BaseFormId): boolean {
   return true;
 }
 
+/**
+ * Projektvorlage wählen: übergibt die echte Vorlagen-ID an `loadTemplate`.
+ * Wie bei den Formen gilt: ungespeicherte Änderungen werden erst nach
+ * Bestätigung ersetzt.
+ */
+export function selectProjectTemplate(templateId: TemplateId): boolean {
+  useStore.getState().loadTemplate(templateId);
+  if (useStore.getState().pendingDiscard) return false;
+  navigate('sandbox');
+  return true;
+}
+
 /** Bestätigte Verwerfen-Rückfrage: die gewählte Vorlage wird jetzt geladen. */
 export function confirmFormTemplate(): void {
   useStore.getState().confirmPendingDiscard();
   if (!useStore.getState().pendingDiscard) navigate('sandbox');
 }
 
-const PATTERN_INK = '#6f6555';
-const PATTERN_SOFT = '#a89a82';
-const PATTERN_STITCH = '#b7a98e';
-const PATTERN_FABRIC = '#f1e6cf';
-const PATTERN_LINING = '#f7efdd';
-const PATTERN_BATTING = '#ece5f2';
-const PATTERN_PAPER = '#f8f1e3';
-const VE = 'non-scaling-stroke' as const;
-
-interface Box {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-function pieceFill(piece: ComputedPiece): string {
-  if (piece.material === 'lining') return PATTERN_LINING;
-  if (piece.material === 'batting') return PATTERN_BATTING;
-  if (piece.material === 'interfacing') return '#e2e9e7';
-  return PATTERN_FABRIC;
-}
-
-/** Ein flaches Schnittteil in seine Bildbox einpassen; Kontur und Markierungen kommen aus dem Export-Kern. */
-function PatternPiece({
-  piece,
-  box,
-  showPlacements = false,
-}: {
-  readonly piece: ComputedPiece;
-  readonly box: Box;
-  readonly showPlacements?: boolean;
-}): JSX.Element {
-  const markings = pieceVisualMarkings(piece);
-  const scale = Math.min(box.w / Math.max(1, piece.w), box.h / Math.max(1, piece.h));
-  const x = box.x + (box.w - piece.w * scale) / 2;
-  const y = box.y + (box.h - piece.h * scale) / 2;
-  return (
-    <g transform={`translate(${x} ${y}) scale(${scale})`} data-piece-id={piece.id} data-piece-size={`${piece.w}x${piece.h}`}>
-      <path d={markings.cutPath} fill={pieceFill(piece)} stroke={PATTERN_INK} strokeWidth={1.1} vectorEffect={VE} />
-      {markings.sewPath ? (
-        <path d={markings.sewPath} fill="none" stroke={PATTERN_STITCH} strokeWidth={0.8} strokeDasharray="3 2" vectorEffect={VE} />
-      ) : null}
-      {markings.foldPath ? (
-        <path d={markings.foldPath} fill="none" stroke={PATTERN_SOFT} strokeWidth={1} strokeDasharray="5 2" vectorEffect={VE} />
-      ) : null}
-      {markings.spinePaths.map((d, index) => (
-        <path key={`spine-${index}`} d={d} fill="none" stroke={PATTERN_SOFT} strokeWidth={1} strokeDasharray="5 2" vectorEffect={VE} />
-      ))}
-      {markings.crossPaths.map((d, index) => (
-        <path key={`cross-${index}`} d={d} fill="none" stroke={PATTERN_SOFT} strokeWidth={1} strokeDasharray="5 2" vectorEffect={VE} />
-      ))}
-      {markings.zipPaths.map((d, index) => (
-        <path key={`zip-${index}`} d={d} fill="none" stroke={PATTERN_INK} strokeWidth={0.9} strokeDasharray="1.5 1.5" vectorEffect={VE} />
-      ))}
-      {showPlacements
-        ? markings.placements.map((placement, index) => (
-            <rect
-              key={`placement-${index}`}
-              x={placement.rect.x}
-              y={placement.rect.y}
-              width={placement.rect.w}
-              height={placement.rect.h}
-              rx={1.5}
-              fill="rgba(45, 110, 95, 0.08)"
-              stroke="#2d6e5f"
-              strokeWidth={0.8}
-              strokeDasharray="3 2"
-              vectorEffect={VE}
-              data-placement={placement.label}
-            >
-              <title>{t(`mod.${placement.label}.name`)}</title>
-            </rect>
-          ))
-        : null}
-    </g>
-  );
-}
-
-/** Ableitung der Kartenillustration aus denselben Schnittteilen, die der Planer exportiert. */
-function FlatPatternIllustration({ formId, name }: { readonly formId: BaseFormId; readonly name: string }): JSX.Element {
-  const preview = useMemo(() => {
-    const construction = construct(buildTemplate(formId as TemplateId));
-    const pieces = construction.pieces.filter((piece) => piece.kind === 'cut' && piece.w > 0 && piece.h > 0);
-    const main = pieces.find((piece) => piece.id === 'panel-aussen') ?? pieces[0];
-    const details = pieces
-      .filter(
-        (piece) =>
-          piece.id !== main?.id &&
-          (piece.role === 'lining' || piece.material === 'batting' || piece.role === 'closure'),
-      )
-      .slice(0, 3);
-    return { main, details, pieceCount: pieces.length };
-  }, [formId]);
-
-  if (!preview.main) return <div className="tpl-card-illu" />;
-  const detailBoxes: readonly Box[] = [
-    { x: 326, y: 12, w: 142, h: 72 },
-    { x: 326, y: 96, w: 142, h: 72 },
-    { x: 326, y: 180, w: 142, h: 72 },
-  ];
-  return (
-    <div className="tpl-card-illu">
-      <svg
-        viewBox="0 0 480 268"
-        preserveAspectRatio="xMidYMid meet"
-        className="tpl-illu"
-        role="img"
-        aria-label={name}
-        data-template-illustration={formId}
-        data-form-id={formId}
-        data-view="flat"
-        data-piece-count={preview.pieceCount}
-      >
-        <title>{name}</title>
-        <rect x={0.5} y={0.5} width={479} height={267} rx={10} fill={PATTERN_PAPER} />
-        <PatternPiece piece={preview.main} box={{ x: 12, y: 12, w: 300, h: 244 }} showPlacements />
-        {preview.details.map((piece, index) => (
-          <PatternPiece key={`${piece.id}-${index}`} piece={piece} box={detailBoxes[index] ?? { x: 326, y: 180, w: 142, h: 72 }} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-/** Eine kuratierte Produktkarte; die gesamte Karte ist neben dem Button ebenfalls Auswahlfläche. */
+/**
+ * Eine Form-Karte. `variant` steuert die Kartengröße: Produktkarten sind groß
+ * (Illustration trägt die Unterscheidung), Bauform-Karten kompakt.
+ */
 function FormCard({
   data,
+  variant,
   onChoose,
 }: {
   readonly data: CardData;
+  readonly variant: 'product' | 'base';
   readonly onChoose: (id: BaseFormId) => void;
 }): JSX.Element {
   const { form, name, desc, size, features } = data;
+  const cardClass = variant === 'product' ? 'prod-card' : 'tpl-card';
   return (
     <li className="landing-item">
       <article
-        className="prod-card"
+        className={cardClass}
         data-template-id={form.id}
         data-form-id={form.id}
-        data-hook-kind="product"
+        data-hook-kind={variant}
         data-category={data.category}
-        data-curated="2d"
         aria-labelledby={`tpl-${form.id}-name`}
         onClick={(event: MouseEvent<HTMLElement>) => {
           if ((event.target as HTMLElement).closest('button')) return;
           onChoose(form.id);
         }}
       >
-        <FlatPatternIllustration formId={form.id} name={name} />
+        <div className="tpl-card-illu">
+          <FormIllustration formId={form.id} name={name} />
+        </div>
         <div className="prod-card-body">
-          <p className="prod-card-cat">{t(`landing.cat.${data.category}`)}</p>
+          {variant === 'product' ? (
+            <p className="prod-card-cat">{t(`landing.cat.${data.category}`)}</p>
+          ) : null}
           <h3 id={`tpl-${form.id}-name`} className="tpl-card-name">
             {name}
           </h3>
+          {/* Die Beschreibung steht immer vollständig in der Karte — nicht nur
+              als title-Tooltip (auf Touch-Geräten und mit der Tastatur nicht
+              erreichbar). */}
           <p className="tpl-card-desc">{desc}</p>
           {features.length > 0 ? (
             <ul className="prod-card-feats">
-              {features.map((feature) => (
-                <li key={feature}>{feature}</li>
+              {features.map((f) => (
+                <li key={f}>{f}</li>
               ))}
             </ul>
           ) : null}
           <p className="tpl-card-meta">{size}</p>
           <Button
             className="tpl-card-action"
-            variant="outline"
-            ariaLabel={`${t('landing.useProduct')} – ${name}`}
+            variant={variant === 'product' ? 'outline' : 'primary'}
+            ariaLabel={`${t(variant === 'product' ? 'landing.useProduct' : 'landing.use')} – ${name}`}
             onClick={() => onChoose(form.id)}
           >
-            {t('landing.useProduct')}
+            {t(variant === 'product' ? 'landing.useProduct' : 'landing.use')}
             <Icon name="arrowRight" size={14} />
           </Button>
         </div>
@@ -270,6 +197,9 @@ function FormCard({
 
 export function LandingPage(): JSX.Element {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const searchId = useId();
+  const [category, setCategory] = useState<ProductCategory | 'all'>('all');
+  const [query, setQuery] = useState('');
 
   // Beim Betreten der Landingpage ist der Titel der sinnvolle Fokus-Anker
   // für Screenreader und Tastatur — ohne sichtbaren Fokusrahmen.
@@ -280,6 +210,34 @@ export function LandingPage(): JSX.Element {
   const chooseForm = useCallback((id: BaseFormId): void => {
     selectFormTemplate(id);
   }, []);
+
+  const chooseProject = useCallback((id: TemplateId): void => {
+    selectProjectTemplate(id);
+  }, []);
+
+  // Filter + Suche: rein aus den Karten-Daten, keine zweite Datenhaltung.
+  const visibleProducts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return PRODUCT_CARDS.filter(
+      (c) => (category === 'all' || c.category === category) && (q === '' || c.search.includes(q)),
+    );
+  }, [category, query]);
+
+  const projectCards = useMemo(
+    () =>
+      TEMPLATES.map((tpl) => {
+        const project = tpl.build();
+        return {
+          tpl,
+          name: t(tpl.nameKey),
+          desc: t(tpl.descKey),
+          modules: project.modules.length,
+          formName: t(formDef(project.base.form).nameKey),
+          size: closedSize(designView(normalizeBase(project.base))),
+        };
+      }),
+    [],
+  );
 
   return (
     <div className="landing" data-testid="landing-page">
@@ -301,27 +259,155 @@ export function LandingPage(): JSX.Element {
           <h1 id="landing-title" ref={headingRef} tabIndex={-1} className="landing-title">
             {t('landing.title')}
           </h1>
-          <p className="landing-sub">{t('landing.products.hint', { n: PRODUCT_CARDS.length })}</p>
+          <p className="landing-sub">{t('landing.subtitle')}</p>
         </section>
 
+        {/* ── 1. Produktbibliothek ───────────────────────────────────────── */}
         <section className="landing-section" aria-labelledby="landing-products-title">
           <div className="landing-section-head">
             <h2 id="landing-products-title" className="landing-section-title">
               {t('landing.products.title')}
             </h2>
             <p className="landing-section-hint">
-              {t(PRODUCT_CARDS.length === 1 ? 'landing.products.countOne' : 'landing.products.count', { n: PRODUCT_CARDS.length })}
+              {t('landing.products.hint', { n: PRODUCT_CARDS.length })}
             </p>
           </div>
-          <ul
-            className="landing-grid landing-grid-products"
-            style={{ gridTemplateColumns: 'minmax(0, 420px)', justifyContent: 'center' }}
-          >
-            {PRODUCT_CARDS.map((card) => (
-              <FormCard key={card.form.id} data={card} onChoose={chooseForm} />
+
+          <div className="landing-tools">
+            <div className="landing-filters" role="group" aria-label={t('landing.cat.group')}>
+              {CATEGORIES.map((cat) => {
+                const count = cat.id === 'all' ? PRODUCT_CARDS.length : (CATEGORY_COUNT.get(cat.id) ?? 0);
+                // Ein Filter ohne Produkte wird nicht angeboten (keine leeren
+                // Schaltflächen, die auf eine leere Liste führen).
+                if (count === 0) return null;
+                const active = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`landing-filter${active ? ' is-active' : ''}`}
+                    data-category-filter={cat.id}
+                    aria-pressed={active}
+                    onClick={() => setCategory(cat.id)}
+                  >
+                    {t(cat.labelKey)}
+                    <span className="landing-filter-count" aria-hidden="true">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="landing-search">
+              <label className="sr-only" htmlFor={searchId}>
+                {t('landing.search.label')}
+              </label>
+              <Icon name="search" size={14} />
+              <input
+                id={searchId}
+                type="search"
+                className="landing-search-input"
+                data-testid="landing-search"
+                placeholder={t('landing.search.placeholder')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query !== '' ? (
+                <button
+                  type="button"
+                  className="landing-search-clear"
+                  aria-label={t('landing.search.clear')}
+                  onClick={() => setQuery('')}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <p className="landing-result" role="status" data-testid="landing-result">
+            {visibleProducts.length === 1
+              ? t('landing.products.countOne')
+              : t('landing.products.count', { n: visibleProducts.length })}
+          </p>
+
+          {visibleProducts.length > 0 ? (
+            <ul className="landing-grid landing-grid-products">
+              {visibleProducts.map((c) => (
+                <FormCard key={c.form.id} data={c} variant="product" onChoose={chooseForm} />
+              ))}
+            </ul>
+          ) : (
+            <p className="landing-empty" data-testid="landing-empty">
+              {t('landing.search.empty', { q: query })}
+            </p>
+          )}
+        </section>
+
+        {/* ── 2. Fertige Projekte ────────────────────────────────────────── */}
+        <section className="landing-section" aria-labelledby="landing-projects-title">
+          <div className="landing-section-head">
+            <h2 id="landing-projects-title" className="landing-section-title">
+              {t('landing.projects.title')}
+            </h2>
+            <p className="landing-section-hint">{t('landing.projects.hint')}</p>
+          </div>
+          <ul className="landing-projects">
+            {projectCards.map(({ tpl, name, desc, modules, formName, size }) => (
+              <li key={tpl.id} className="landing-item">
+                <article
+                  className="proj-card"
+                  data-project-template-id={tpl.id}
+                  aria-labelledby={`proj-${tpl.id}-name`}
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest('button')) return;
+                    chooseProject(tpl.id);
+                  }}
+                >
+                  <div className="proj-card-illu">
+                    <TemplateIllustration templateId={tpl.id} name={name} variant="thumb" showLabels={false} />
+                  </div>
+                  <div className="proj-card-body">
+                    <p className="prod-card-cat">{formName}</p>
+                    <h3 id={`proj-${tpl.id}-name`} className="proj-card-name">
+                      {name}
+                    </h3>
+                    <p className="proj-card-desc">{desc}</p>
+                    <p className="proj-card-meta">
+                      {size} · {t(modules === 1 ? 'tpl.moduleOne' : 'tpl.modules', { n: modules })}
+                    </p>
+                    <Button
+                      className="proj-card-action"
+                      variant="outline"
+                      ariaLabel={`${t('landing.useProject')} – ${name}`}
+                      onClick={() => chooseProject(tpl.id)}
+                    >
+                      {t('landing.useProject')}
+                      <Icon name="arrowRight" size={14} />
+                    </Button>
+                  </div>
+                </article>
+              </li>
             ))}
           </ul>
         </section>
+
+        {/* ── 3. Bauformen ───────────────────────────────────────────────── */}
+        <section className="landing-section" aria-labelledby="landing-forms-title">
+          <div className="landing-section-head">
+            <h2 id="landing-forms-title" className="landing-section-title">
+              {t('landing.forms.title')}
+            </h2>
+            <p className="landing-section-hint">{t('landing.forms.hint')}</p>
+          </div>
+          <ul className="landing-grid">
+            {BASE_CARDS.map((c) => (
+              <FormCard key={c.form.id} data={c} variant="base" onChoose={chooseForm} />
+            ))}
+          </ul>
+        </section>
+
+        <p className="landing-foot">{t('landing.foot')}</p>
       </main>
     </div>
   );
