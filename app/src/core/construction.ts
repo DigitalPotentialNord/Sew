@@ -2496,6 +2496,8 @@ export function construct(input: Project): Construction {
           ),
         }
       : {}),
+    ...(source.base.constructionMode !== undefined ? { constructionMode: source.base.constructionMode } : {}),
+    ...(source.base.panels !== undefined ? { panels: source.base.panels } : {}),
   };
   const hashInput = JSON.stringify({
     practice: PRACTICE.version,
