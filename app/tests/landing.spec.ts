@@ -82,10 +82,10 @@ test.describe('Landingpage', () => {
 
   test('zeigt dauerhaft die eigene Mappe zuerst und danach alle vorhandenen Vorlagen', async ({ page }) => {
     await openLanding(page);
-    await expect(page.locator('.landing-tile')).toHaveCount(40);
+    await expect(page.locator('.landing-tile')).toHaveCount(48);
     await expect(page.locator('.landing-grid > li').first().locator('.custom-card')).toHaveCount(1);
     await expect(page.locator('.custom-card .tpl-card-name')).toHaveText('Eigene Mappe erstellen');
-    await expect(page.locator('.proj-card')).toHaveCount(15);
+    await expect(page.locator('.proj-card')).toHaveCount(23);
     await expect(page.locator('.prod-card')).toHaveCount(12);
     await expect(page.locator('.tpl-card')).toHaveCount(12);
 
@@ -330,12 +330,12 @@ test.describe('Landingpage', () => {
       expect(metrics.truncatedDescriptions, `${vp.label} truncatedDescriptions`).toBe(0);
       expect(metrics.actionTooSmall, `${vp.label} actionTooSmall`).toBe(0);
       expect(metrics.actionClipped, `${vp.label} actionClipped`).toBe(0);
-      await expect(page.locator('.landing-tile')).toHaveCount(40);
+      await expect(page.locator('.landing-tile')).toHaveCount(48);
 
       // Ein einziges Raster: exakt 3 Spalten am Desktop, 2 am Tablet, 1 am Telefon.
       expect(metrics.perRow.length, `${vp.label} rows`).toBeGreaterThanOrEqual(3);
       const firstRow = metrics.perRow[0] ?? 0;
-      // Die letzte Reihe darf bei 40 Kacheln unvollständig sein.
+      // Die letzte Reihe darf bei 48 Kacheln unvollständig sein.
       for (const n of metrics.perRow.slice(0, -1)) {
         expect(n, `${vp.label} perRow ${metrics.perRow.join('/')}`).toBe(vp.columns);
       }

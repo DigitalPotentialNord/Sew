@@ -579,3 +579,36 @@ describe('Phase 2: Fix-Nachvalidierung & ehrliche Toasts (#66/#70/#64)', () => {
     expect(visible.some((f) => f.ruleId === 'V-G-12')).toBe(true);
   });
 });
+
+describe('Panel-Entfernung schützt Modulzuordnungen', () => {
+  beforeEach(reset);
+
+  it('entfernt kein belegtes Panel und bewahrt Projekt, Verlauf und Modul', () => {
+    const p = buildTemplate('strick-falt-etui');
+    const module = p.modules[0]!;
+    const project = { ...p, modules: p.modules.map((m) => m.id === module.id ? { ...m, panelId: 'panel-2' } : m) };
+    useStore.setState({ project, past: [], future: [], toasts: [] });
+    useStore.getState().removePanel('panel-2');
+    const state = useStore.getState();
+    expect(state.project).toEqual(project);
+    expect(state.past).toEqual([]);
+    expect(state.toasts.at(-1)?.tone).toBe('error');
+    expect(state.toasts.at(-1)?.message).toBe(t('toast.panelContainsModules'));
+  });
+
+  it('entfernt leere Panels, aber ändert bei unbekannter oder letzter Fläche nichts', () => {
+    const p = buildTemplate('strick-falt-etui');
+    useStore.setState({ project: p, past: [], future: [], toasts: [] });
+    useStore.getState().removePanel('does-not-exist');
+    expect(useStore.getState().project).toEqual(p);
+    expect(useStore.getState().past).toEqual([]);
+    useStore.getState().removePanel('panel-2');
+    const remaining = useStore.getState().project;
+    expect(remaining.base.panels).toHaveLength(1);
+    expect(remaining.modules).toEqual(p.modules);
+    const past = useStore.getState().past;
+    useStore.getState().removePanel('panel-1');
+    expect(useStore.getState().project).toEqual(remaining);
+    expect(useStore.getState().past).toEqual(past);
+  });
+});

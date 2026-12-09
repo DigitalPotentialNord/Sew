@@ -1113,6 +1113,7 @@ export const de = {
   'toast.spineFitted': 'Bund auf {mm} angepasst.',
   'toast.rowAdded': 'Neue Zeile hinzugefügt.',
   'toast.rowRemoved': 'Zeile entfernt.',
+  'toast.panelContainsModules': 'Fläche kann nicht entfernt werden: Ihr sind Module zugeordnet.',
   'toast.selectedAll': '{n} Module ausgewählt.',
   'toast.batchBlocked': 'Verschiebung blockiert: würde neue Konstruktionsfehler erzeugen (strenge Platzierung aktiv).',
   'place.autoFallback': 'Zielbereich voll — automatisch auf freien Platz ({seite}, {zeile}) gesetzt.',

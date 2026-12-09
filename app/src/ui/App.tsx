@@ -23,7 +23,6 @@ import { Properties } from './Properties';
 import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
 import { dismissKey, visibleFindings } from '../core/fixes';
-import { StartScreen } from './StartScreen';
 import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
 import { navigate, useRoute, type PrimaryNavigationTarget } from './navigation';
@@ -49,6 +48,7 @@ function preloaded<P extends object>(loader: () => Promise<{ default: (props: P)
   };
 }
 
+const StartScreen = lazy(() => import('./StartScreen').then((m) => ({ default: m.StartScreen })));
 const ShortcutsModal = lazy(() => import('./ShortcutsModal'));
 const MaterialsView = preloaded<Record<string, never>>(() => import('./MaterialsView').then((m) => ({ default: m.MaterialsView })));
 const PatternView = preloaded<{ onPrint: () => void; onPrintInstructions: () => void }>(() =>
@@ -221,7 +221,7 @@ export function App(): JSX.Element {
         <StorageBanner />
         <Topbar errors={errors} warns={warns} saved={saved} planBlocked={planBlocked} />
         <Tabbar view={view} setView={setView} errors={errors} warns={warns} modules={project.modules.length} pieces={c.metrics.cutPieceCount} />
-        {startOpen ? <StartScreen /> : null}
+        {startOpen ? <Suspense fallback={null}><StartScreen /></Suspense> : null}
         {helpOpen ? (
           <Suspense fallback={null}>
             <ShortcutsModal onClose={() => setHelpOpen(false)} />
