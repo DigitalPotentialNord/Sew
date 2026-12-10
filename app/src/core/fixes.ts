@@ -3,8 +3,9 @@
  * `applyFix` ist die EINZIGE Stelle, an der ein Finding das Projekt verändert.
  */
 import { clamp } from './geometry';
-import { defaultDimsFor, dimSpec, normalizeBase } from './forms';
+import { defaultDimsFor, dimSpec, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { moduleDef } from './modules';
+import { resizeLinearPanelInBase } from './panels';
 import { LIMITS } from './practice';
 import type { Finding, FixKind, Side } from './types';
 import type { Instance, Project } from './construction';
@@ -12,9 +13,14 @@ import type { Instance, Project } from './construction';
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
- * Reine, idempotente Atom-Verschiebung eines Moduls auf `(side, rowId, index)`
- * — wobei `index` der 0-basierter Platz INNERHALB von `(rowId, side)` ist.
- * Die Reihenfolge aller anderen Zeilen und der Gegenseite bleibt unberührt.
+ * Reine, idempotente Atom-Verschiebung eines Moduls auf `(Kanal, rowId, index)`
+ * — wobei `index` der 0-basierter Platz INNERHALB des Ziel-Slots ist.
+ *
+ * Kanal = Fläche bei panelbasierten Projekten (`opts.channelKeyOf` +
+ * `opts.targetChannelId`), sonst die bisherige Innenfläche `side`. Bei drei
+ * oder mehr Flächen ist `side` allein NICHT mehr eindeutig (Regression C) —
+ * dann sind beide opts verbindlich. Die Reihenfolge aller anderen Zeilen und
+ * Kanäle bleibt unberührt.
  */
 export function relocateInModules(
   modules: readonly Instance[],
@@ -22,17 +28,28 @@ export function relocateInModules(
   side: Side,
   rowId: string,
   index: number,
+  opts?: {
+    readonly channelKeyOf?: (m: { readonly side: Side; readonly panelId?: string }) => string;
+    readonly targetChannelId?: string;
+  },
 ): readonly Instance[] {
   const inst = modules.find((m) => m.id === moduleId);
   if (!inst) return modules;
+  const keyOf = opts?.channelKeyOf;
   const rest = modules.filter((m) => m.id !== moduleId);
   const sameSlotIndices: number[] = [];
   for (let i = 0; i < rest.length; i++) {
     const m = rest[i]!;
-    if (m.rowId === rowId && m.side === side) sameSlotIndices.push(i);
+    const sameSlot = keyOf
+      ? m.rowId === rowId && keyOf(m) === opts?.targetChannelId
+      : m.rowId === rowId && m.side === side;
+    if (sameSlot) sameSlotIndices.push(i);
   }
   const clamped = Math.round(clamp(index, 0, sameSlotIndices.length));
-  const moved: Instance = { ...inst, rowId, side };
+  const moved: Instance =
+    opts?.targetChannelId !== undefined
+      ? { ...inst, rowId, side, panelId: opts.targetChannelId }
+      : { ...inst, rowId, side };
   let insertAt: number;
   if (sameSlotIndices.length === 0) {
     insertAt = rest.length;
@@ -130,6 +147,13 @@ export function applyFix(p: Project, fix: FixKind): Project {
 
   switch (fix.kind) {
     case 'widenBase': {
+      // Panelbasiert: wächst DIE Fläche (widthMm = Σ panels bleibt erhalten).
+      // Ohne `panelId` (Alt-Fixes) wächst die erste Fläche.
+      const widePanels = p.base.panels !== undefined && p.base.panels.length > 0;
+      if (widePanels) {
+        const target = p.base.panels!.find((pp) => pp.id === fix.panelId) ?? p.base.panels![0]!;
+        return touch({ ...p, base: resizeLinearPanelInBase(p.base, target.id, fix.toMm, target.heightMm) });
+      }
       // Für Formen mit abgeleiteter Flächenbreite (Rund: π·D/2, Dreieck: Schenkel)
       // wird das ursächliche Nutzermaß (Durchmesser bzw. Dreieckshöhe) vergrößert.
       if (p.base.form === 'round') {
@@ -155,6 +179,17 @@ export function applyFix(p: Project, fix: FixKind): Project {
       });
     }
     case 'growHeight': {
+      // Panelbasiert: ALLE Flächen wachsen auf mindestens `toMm` (dann ist
+      // heightMm = max(panels) wieder erfüllt), gedeckelt auf PANEL_LIMITS.
+      const growPanels = p.base.panels !== undefined && p.base.panels.length > 0;
+      if (growPanels) {
+        const to = clamp(Math.round(fix.toMm), 100, 450);
+        let base = p.base;
+        for (const pp of base.panels!) {
+          if (pp.heightMm < to) base = resizeLinearPanelInBase(base, pp.id, pp.widthMm, to);
+        }
+        return touch({ ...p, base });
+      }
       const spec = dimSpec(p.base.form, 'heightMm');
       const min = spec?.min ?? LIMITS.baseHeightMm.min;
       const max = spec?.max ?? LIMITS.baseHeightMm.max;
@@ -188,6 +223,14 @@ export function applyFix(p: Project, fix: FixKind): Project {
     }
     case 'setBaseDim': {
       if (!Number.isFinite(fix.toMm)) return p;
+      // Panelbasiert sind `widthMm`/`heightMm` ABGELEITET (Σ bzw. max) — ein
+      // direktes Setzen würde die Rundum-Invarianten brechen. Flächen wachsen
+      // über `widenBase`/`growHeight` bzw. die Panel-Resize-Aktionen.
+      const dimIsPanelDerived =
+        p.base.panels !== undefined &&
+        p.base.panels.length > 0 &&
+        (fix.key === 'widthMm' || fix.key === 'heightMm');
+      if (dimIsPanelDerived) return p;
       const spec = dimSpec(p.base.form, fix.key);
       const min = spec?.min ?? 0;
       const max = spec?.max ?? LIMITS.baseWidthMm.max;
@@ -200,9 +243,24 @@ export function applyFix(p: Project, fix: FixKind): Project {
     }
     case 'setBaseForm': {
       const nextDefaults = defaultDimsFor(fix.form);
+      // Formwechsel verwirft die Flächenliste — Modul-Zuordnungen (panelId)
+      // und panel-lokale Koordinaten wären dann Stale-Referenzen.
+      const hadPanels = Array.isArray(p.base.panels) && p.base.panels.length > 0;
       return touch({
         ...p,
         base: { ...nextDefaults, hasLining: p.base.hasLining },
+        ...(hadPanels
+          ? {
+              modules: p.modules.map((m) => {
+                if (m.panelId === undefined) return m;
+                const { panelId: _p, xMm: _x, yMm: _y, ...rest } = m;
+                void _p;
+                void _x;
+                void _y;
+                return rest as Instance;
+              }),
+            }
+          : {}),
       });
     }
     case 'setAnchor':
@@ -217,7 +275,26 @@ export function applyFix(p: Project, fix: FixKind): Project {
       });
     case 'relocateModule': {
       if (!p.rows.some((r) => r.id === fix.rowId)) return p;
-      const relocated = relocateInModules(p.modules, fix.moduleId, fix.side, fix.rowId, fix.index).map((m) => {
+      // Kanal-Auflösung (Regression C): Sortierung/Reihenfolge gilt je FLÄCHE.
+      // Gleiche Seite → eigener Kanal des Moduls; Seitenwechsel → Kanal der
+      // Ziel-Seite (erste/letzte Fläche).
+      const channels = panelChannels(normalizeBase(p.base));
+      const cur = p.modules.find((m) => m.id === fix.moduleId);
+      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+      moduleChannelKey(channels, m);
+      const targetChannelId = channels
+        ? cur && cur.side === fix.side
+          ? channelIdOf(cur)
+          : channelIdOf({ side: fix.side })
+        : undefined;
+      const relocated = relocateInModules(
+        p.modules,
+        fix.moduleId,
+        fix.side,
+        fix.rowId,
+        fix.index,
+        channels ? { channelKeyOf: channelIdOf, targetChannelId } : undefined,
+      ).map((m) => {
         if (m.id !== fix.moduleId) return m;
         const { xMm: _x, yMm: _y, ...rest } = m;
         return rest;

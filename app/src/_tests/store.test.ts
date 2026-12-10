@@ -596,16 +596,29 @@ describe('Panel-Entfernung schützt Modulzuordnungen', () => {
     expect(state.toasts.at(-1)?.message).toBe(t('toast.panelContainsModules'));
   });
 
-  it('entfernt leere Panels, aber ändert bei unbekannter oder letzter Fläche nichts', () => {
+  it('entfernt nur leere Panels; abgeleitet belegte bleiben geschützt (Regression C)', () => {
     const p = buildTemplate('strick-falt-etui');
     useStore.setState({ project: p, past: [], future: [], toasts: [] });
+    // Unbekannte Fläche: nichts.
     useStore.getState().removePanel('does-not-exist');
     expect(useStore.getState().project).toEqual(p);
     expect(useStore.getState().past).toEqual([]);
+    // panel-2 trägt die rechten Module (seiten-abgeleitet) → blockiert, weil
+    // eine Entfernung sie stillschweigend umsiedeln würde.
+    useStore.getState().removePanel('panel-2');
+    expect(useStore.getState().project.base.panels).toHaveLength(2);
+    expect(useStore.getState().toasts.at(-1)?.message).toBe(t('toast.panelContainsModules'));
+    // Kontrollierter Flow: rechte Module explizit nach panel-1 umzuordnen.
+    const moved = {
+      ...p,
+      modules: p.modules.map((m) => (m.side === 'right' ? { ...m, panelId: 'panel-1' as const } : m)),
+    };
+    useStore.setState({ project: moved });
     useStore.getState().removePanel('panel-2');
     const remaining = useStore.getState().project;
     expect(remaining.base.panels).toHaveLength(1);
-    expect(remaining.modules).toEqual(p.modules);
+    // Kein stillschweigendes Umverteilen: Modulzuordnungen unverändert.
+    expect(remaining.modules).toEqual(moved.modules);
     const past = useStore.getState().past;
     useStore.getState().removePanel('panel-1');
     expect(useStore.getState().project).toEqual(remaining);

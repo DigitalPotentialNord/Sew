@@ -9,12 +9,13 @@
  */
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
-import { FORMS, designView, formDef, normalizeBase } from '../core/forms';
+import { FORMS, designView, formDef, formSupportsPanels, normalizeBase } from '../core/forms';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { derivedDimension, moduleDef } from '../core/modules';
 import { paramRule } from '../core/parametric';
 import { compatibleAnchorsForModule, suggestRepairMove, type AlignKind } from '../core/placement';
+import { PANEL_LIMITS } from '../core/panels';
 import { LIMITS, PRACTICE } from '../core/practice';
 import type { BaseFormId, Finding, ModuleTypeId, ParamValue } from '../core/types';
 import type { Side } from '../core/construction';
@@ -167,7 +168,31 @@ export function Properties(): JSX.Element {
   }
   const def = moduleDef(inst.typeId as ModuleTypeId);
   const idx = c.modules.filter((m) => m.rowId === placed.rowId).findIndex((m) => m.instanceId === id);
-  const sameSlot = project.modules.filter((m) => m.rowId === inst.rowId && m.side === inst.side);
+  // Flächen-Kontext (Regression C): Slot/Reihenfolge/Wechsel gelten je
+  // FLÄCHE — `side` allein ist bei drei oder mehr Flächen nicht eindeutig.
+  const panelList = c.panelLayout.panels;
+  const panelBased = project.base.panels !== undefined && project.base.panels.length > 0;
+  const channelOfInst = (m: { readonly side: Side; readonly panelId?: string }): string | null => {
+    if (!panelBased || panelList.length === 0) return null;
+    if (m.panelId && panelList.some((p) => p.id === m.panelId)) return m.panelId;
+    return panelList[m.side === 'right' ? panelList.length - 1 : 0]!.id;
+  };
+  const curChannelId = channelOfInst(inst);
+  const panelFor = (m: { readonly side: Side; readonly panelId?: string }) => {
+    if (!panelBased || panelList.length === 0) return null;
+    const direct = m.panelId ? panelList.find((p) => p.id === m.panelId) : undefined;
+    if (direct) return direct;
+    return panelList[m.side === 'right' ? panelList.length - 1 : 0]!;
+  };
+  const originOf = (m: { readonly side: Side; readonly panelId?: string }): number => {
+    const pan = panelFor(m);
+    if (pan) return pan.rect.x;
+    const dv = designView(normalizeBase(project.base));
+    return m.side === 'right' ? dv.rightOrigin : 0;
+  };
+  const sameSlot = panelBased
+    ? project.modules.filter((m) => m.rowId === inst.rowId && channelOfInst(m) === curChannelId)
+    : project.modules.filter((m) => m.rowId === inst.rowId && m.side === inst.side);
   const slotIdx = sameSlot.findIndex((m) => m.id === id);
   const modFindings = findings.filter((f) => f.subject.kind === 'module' && f.subject.id === id);
 
@@ -350,40 +375,76 @@ export function Properties(): JSX.Element {
         <div className="field">
           <span className="field-label">{t('side.label')}</span>
           <div className="side-seg" role="group" aria-label={t('side.label')}>
-            <button
-              type="button"
-              aria-pressed={inst.side === 'left'}
-              disabled={inst.locked}
-              onClick={() => {
-                const d = designView(normalizeBase(project.base));
-                const origin = inst.side === 'right' ? d.rightOrigin : 0;
-                const localX = Math.round(placed.rect.x - origin);
-                if (placed.freePositioned) moveFree(id, { side: 'left', xMm: localX, yMm: Math.round(placed.rect.y) });
-                else {
-                  const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'left' && m.id !== id).length;
-                  relocate(id, { side: 'left' as Side, rowId: inst.rowId, index: cnt });
-                }
-              }}
-            >
-              {t('side.left')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={inst.side === 'right'}
-              disabled={inst.locked}
-              onClick={() => {
-                const d = designView(normalizeBase(project.base));
-                const origin = inst.side === 'right' ? d.rightOrigin : 0;
-                const localX = Math.round(placed.rect.x - origin);
-                if (placed.freePositioned) moveFree(id, { side: 'right', xMm: localX, yMm: Math.round(placed.rect.y) });
-                else {
-                  const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'right' && m.id !== id).length;
-                  relocate(id, { side: 'right' as Side, rowId: inst.rowId, index: cnt });
-                }
-              }}
-            >
-              {t('side.right')}
-            </button>
+            {panelBased ? (
+              panelList.map((pan, i) => {
+                const targetSide: Side = i === panelList.length - 1 ? 'right' : 'left';
+                return (
+                  <button
+                    key={pan.id}
+                    type="button"
+                    aria-pressed={curChannelId === pan.id}
+                    disabled={inst.locked}
+                    onClick={() => {
+                      if (placed.freePositioned) {
+                        // Flächenlokalen X-Beibehalten, auf die Zielbreite klemmen.
+                        const localX = Math.round(placed.rect.x - originOf(inst));
+                        const maxX = Math.max(0, Math.round(pan.widthMm - placed.rect.w));
+                        moveFree(id, {
+                          side: targetSide,
+                          xMm: Math.min(Math.max(0, localX), maxX),
+                          yMm: Math.round(placed.rect.y),
+                          panelId: pan.id,
+                        });
+                      } else {
+                        const cnt = project.modules.filter(
+                          (m) => m.rowId === inst.rowId && m.id !== id && channelOfInst(m) === pan.id,
+                        ).length;
+                        relocate(id, { side: targetSide, rowId: inst.rowId, index: cnt, panelId: pan.id });
+                      }
+                    }}
+                  >
+                    {pan.name}
+                  </button>
+                );
+              })
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={inst.side === 'left'}
+                  disabled={inst.locked}
+                  onClick={() => {
+                    const d = designView(normalizeBase(project.base));
+                    const origin = inst.side === 'right' ? d.rightOrigin : 0;
+                    const localX = Math.round(placed.rect.x - origin);
+                    if (placed.freePositioned) moveFree(id, { side: 'left', xMm: localX, yMm: Math.round(placed.rect.y) });
+                    else {
+                      const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'left' && m.id !== id).length;
+                      relocate(id, { side: 'left' as Side, rowId: inst.rowId, index: cnt });
+                    }
+                  }}
+                >
+                  {t('side.left')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={inst.side === 'right'}
+                  disabled={inst.locked}
+                  onClick={() => {
+                    const d = designView(normalizeBase(project.base));
+                    const origin = inst.side === 'right' ? d.rightOrigin : 0;
+                    const localX = Math.round(placed.rect.x - origin);
+                    if (placed.freePositioned) moveFree(id, { side: 'right', xMm: localX, yMm: Math.round(placed.rect.y) });
+                    else {
+                      const cnt = project.modules.filter((m) => m.rowId === inst.rowId && m.side === 'right' && m.id !== id).length;
+                      relocate(id, { side: 'right' as Side, rowId: inst.rowId, index: cnt });
+                    }
+                  }}
+                >
+                  {t('side.right')}
+                </button>
+              </>
+            )}
           </div>
           <p className="hint">{t('side.hint')}</p>
         </div>
@@ -391,7 +452,12 @@ export function Properties(): JSX.Element {
         {/* Freie 2D-Koordinaten (X, Y) innerhalb der gewählten Innenfläche */}
         {(() => {
           const d = designView(normalizeBase(project.base));
-          const origin = placed.side === 'right' ? d.rightOrigin : 0;
+          // Flächenbezogen (Regression C): Ursprung und Grenzen der eigenen
+          // FLÄCHE — nicht der globalen Seite.
+          const ownPanel = panelFor(placed);
+          const origin = ownPanel ? ownPanel.rect.x : placed.side === 'right' ? d.rightOrigin : 0;
+          const faceW = ownPanel ? ownPanel.widthMm : d.faceW;
+          const faceH = ownPanel ? ownPanel.heightMm : d.faceH;
           const localX = Math.round(placed.rect.x - origin);
           const localY = Math.round(placed.rect.y);
           // #106 (M-39): Die Felder müssen genau den Bereich anbieten, den die
@@ -405,8 +471,8 @@ export function Properties(): JSX.Element {
           const margin = PRACTICE.edgeMarginMm;
           const minX = Math.max(margin, Math.ceil(ea.left));
           const minY = Math.max(margin, Math.ceil(ea.top));
-          const maxX = Math.max(minX, Math.floor(d.faceW - Math.max(margin, ea.right) - placed.rect.w));
-          const maxY = Math.max(minY, Math.floor(d.faceH - Math.max(margin, ea.bottom) - placed.rect.h));
+          const maxX = Math.max(minX, Math.floor(faceW - Math.max(margin, ea.right) - placed.rect.w));
+          const maxY = Math.max(minY, Math.floor(faceH - Math.max(margin, ea.bottom) - placed.rect.h));
           return (
             <div className="pos-xy-row">
               <NumberField
@@ -418,7 +484,14 @@ export function Properties(): JSX.Element {
                 unit="mm"
                 displayUnit={unit}
                 disabled={inst.locked}
-                onChange={(nx) => moveFree(id, { side: placed.side, xMm: nx, yMm: localY })}
+                onChange={(nx) =>
+                  moveFree(id, {
+                    side: placed.side,
+                    xMm: nx,
+                    yMm: localY,
+                    ...(ownPanel ? { panelId: ownPanel.id } : {}),
+                  })
+                }
               />
               <NumberField
                 label={t('props.posY')}
@@ -429,7 +502,14 @@ export function Properties(): JSX.Element {
                 unit="mm"
                 displayUnit={unit}
                 disabled={inst.locked}
-                onChange={(ny) => moveFree(id, { side: placed.side, xMm: localX, yMm: ny })}
+                onChange={(ny) =>
+                  moveFree(id, {
+                    side: placed.side,
+                    xMm: localX,
+                    yMm: ny,
+                    ...(ownPanel ? { panelId: ownPanel.id } : {}),
+                  })
+                }
               />
             </div>
           );
@@ -906,11 +986,18 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
   const setBaseDim = useStore((s) => s.setBaseDim);
   const addPanel = useStore((s) => s.addPanel);
   const removePanel = useStore((s) => s.removePanel);
+  const resizePanel = useStore((s) => s.resizePanel);
   const setBaseOption = useStore((s) => s.setBaseOption);
   const autoFitSpine = useStore((s) => s.autoFitSpine);
   const unit = project.settings.unit;
 
   const norm = useMemo(() => normalizeBase(project.base), [project.base]);
+  // Panelbasiert sind widthMm (Σ) und heightMm (max) ABGELEITET — Eingabe
+  // gesperrt, Anzeige mit „berechnet“-Badge (Regression B).
+  const panelBased = project.base.panels !== undefined && project.base.panels.length > 0;
+  // Die Flächen-Sektion gehört nur zu Formen mit linearer Flächen-Kette; ein
+  // vorhandener Flächenbestand bleibt verwaltbar (Altprojekte).
+  const panelCapable = formSupportsPanels(norm.form) || panelBased;
   const fDef = useMemo(() => formDef(norm.form), [norm.form]);
   const d = useMemo(() => designView(norm), [norm]);
   const closed = { w: d.closedW, h: d.closedH, d: d.closedD };
@@ -939,7 +1026,7 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
         </strong>
       </div>
 
-      {showPresets && norm.form === 'book' ? (
+      {showPresets && norm.form === 'book' && !panelBased ? (
         <div className="field" style={{ marginTop: 8 }}>
           <span className="field-label">{t('props.presets')}</span>
           <div className="preset-grid">
@@ -963,6 +1050,7 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
       ) : null}
 
       {fDef.dims.map((dim) => {
+        const panelDerived = panelBased && (dim.key === 'widthMm' || dim.key === 'heightMm');
         const val =
           dim.key === 'widthMm' && dim.derived
             ? d.faceW
@@ -977,10 +1065,10 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
               step={dim.step}
               unit="mm"
               displayUnit={unit}
-              derived={dim.derived}
+              derived={Boolean(dim.derived) || panelDerived}
               help={dim.helpKey ? t(dim.helpKey) : undefined}
-              slider={!dim.derived && dim.max - dim.min >= 80}
-              onChange={(v) => setBaseDim(dim.key, v)}
+              slider={!dim.derived && !panelDerived && dim.max - dim.min >= 80}
+              onChange={panelDerived ? undefined : (v) => setBaseDim(dim.key, v)}
             />
             {dim.key === 'spineWidthMm' && !dim.derived && project.modules.length > 0 && norm.form === 'book' ? (
               <div style={{ marginTop: -4, marginBottom: 10 }}>
@@ -1001,46 +1089,88 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
         );
       })}
 
-      <div className="panel-snap-section" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-          {c.panelLayout.mode === 'roll'
-            ? t('panels.mode.roll')
-            : t('panels.mode.fold', { count: c.panelLayout.panels.length })}
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <Button
-            size="sm"
-            variant="outline"
-            icon="plus"
-            disabled={c.panelLayout.panels.length >= 5}
-            onClick={() => addPanel('left')}
-          >
-            {t('panels.addLeft')}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            icon="plus"
-            disabled={c.panelLayout.panels.length >= 5}
-            onClick={() => addPanel('right')}
-          >
-            {t('panels.addRight')}
-          </Button>
-          {c.panelLayout.panels.length > 1 ? (
+      {/* Flächen-Konstruktion: nur bei Formen mit linearer Flächen-Kette
+          (`formSupportsPanels`). Bestandsprojekte, die bereits Flächen tragen,
+          behalten die Sektion, damit sich die Flächen weiter verwalten lassen. */}
+      {panelCapable ? (
+        <div className="panel-snap-section" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+            {c.panelLayout.mode === 'roll'
+              ? t('panels.mode.roll')
+              : t('panels.mode.fold', { count: c.panelLayout.panels.length })}
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <Button
               size="sm"
-              variant="ghost"
-              icon="trash"
-              onClick={() => {
-                const last = c.panelLayout.panels[c.panelLayout.panels.length - 1];
-                if (last) removePanel(last.id);
-              }}
+              variant="outline"
+              icon="plus"
+              disabled={c.panelLayout.panels.length >= PANEL_LIMITS.maxPanels}
+              onClick={() => addPanel('left')}
             >
-              {t('panels.remove')}
+              {t('panels.addLeft')}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              icon="plus"
+              disabled={c.panelLayout.panels.length >= PANEL_LIMITS.maxPanels}
+              onClick={() => addPanel('right')}
+            >
+              {t('panels.addRight')}
+            </Button>
+          </div>
+
+          {/* Einzelflächen individuell konfigurieren (Regression C/E): die
+              Gesamtmaße widthMm/heightMm sind ABGELEITET — konfiguriert wird
+              je Fläche; unzulässige Werte werden von resizePanel geklemmt. */}
+          {panelBased ? (
+            <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+              {c.panelLayout.panels.map((pan) => (
+                <div key={pan.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, paddingBottom: 6 }}>{pan.name}</span>
+                  <div style={{ width: 104 }}>
+                    <NumberField
+                      label={t('panels.width')}
+                      value={Math.round(pan.widthMm)}
+                      min={PANEL_LIMITS.minWidthMm}
+                      max={PANEL_LIMITS.maxWidthMm}
+                      step={5}
+                      unit="mm"
+                      displayUnit={unit}
+                      onChange={(v) => resizePanel(pan.id, v, pan.heightMm)}
+                    />
+                  </div>
+                  <div style={{ width: 104 }}>
+                    <NumberField
+                      label={t('panels.height')}
+                      value={Math.round(pan.heightMm)}
+                      min={PANEL_LIMITS.minHeightMm}
+                      max={PANEL_LIMITS.maxHeightMm}
+                      step={5}
+                      unit="mm"
+                      displayUnit={unit}
+                      onChange={(v) => resizePanel(pan.id, pan.widthMm, v)}
+                    />
+                  </div>
+                  {/* Jede Fläche ist einzeln entfernbar (auch eine mittlere) —
+                      belegte Flächen melden das ehrlich per Toast. */}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="trash"
+                    disabled={c.panelLayout.panels.length <= 1}
+                    title={t('panels.remove')}
+                    ariaLabel={t('panels.removeOne', { name: pan.name })}
+                    onClick={() => removePanel(pan.id)}
+                  />
+                </div>
+              ))}
+              <p className="hint" style={{ margin: 0 }}>{t('panels.sizeHint')}</p>
+              <p className="hint" style={{ margin: 0 }}>{t('panels.minHint')}</p>
+            </div>
           ) : null}
         </div>
-      </div>
+      ) : null}
 
       {fDef.options.map((opt) => {
         const curVal = norm.options?.[opt.key] ?? opt.default;

@@ -264,6 +264,30 @@ Testbarkeit oder die Maßhaltigkeit.
 - Text umbrechen mit `wrapText(text, widthPt, size)` (Helvetica-Breitentabelle).
   Ohne Umbruch läuft Text aus der Seite und wird abgeschnitten.
 
+### 4.6 Grundflächen (Flächen-Konstruktion)
+
+- Grundflächen gibt es **nur** bei `book` und `roll-up` — ein Prädikat:
+  `formSupportsPanels()` in `src/core/forms.ts`. Geometrie (`panelGeometry`),
+  Kanäle (`panelChannels`), Layout (`construction.ts`), Store-Aktionen und
+  `migrate`/`validateProject` fragen alle dort. Bei jeder anderen Form ist
+  `widthMm` die halbe (Buch) bzw. volle (Rolle) Fläche — eine Flächenliste
+  daneben deutet dieselbe Zahl doppelt und verdoppelt die Grundfläche.
+- Flächenbasiert sind `widthMm` = **Σ Flächenbreiten** und `heightMm` = **max.
+  Flächenhöhe**. Beides ist abgeleitet, nicht eingegeben (Badge „berechnet“).
+- Grenzen: 1–5 Flächen (`PANEL_LIMITS.maxPanels`, Logik **und** UI), je Fläche
+  80–450 mm breit und 100–450 mm hoch. Ein Bund unter 80 mm lässt sich nicht
+  als Fläche abbilden: `seedPanelsFor()` meldet ihn als `droppedSpineMm`, der
+  Wert bleibt in `spineWidthMm` (dort prüft V-G-16 die Faltkapazität).
+- Geschlossene Form einer Falt-Kette: Referenzfläche × Höhe × Bund. **Kein**
+  Roll-Durchmesser über die aufgeklappte Breite — das war für ein Buch
+  „220 × 67 × 67 mm“ und damit falsch. Eine einzelne Fläche ist deckungsgleich
+  mit dem Formmodell (Rolle bleibt Rolle).
+- Veraltete `panelId` ist ein Datenfehler: bei Seiten-/Flächenwechsel wird sie
+  gestrippt und neu gesetzt (`batchMoveToSide`), `validateProject` lehnt
+  unbekannte IDs ab.
+- Regressionstests: `src/_tests/panel-hardening.test.ts` (Kern/Store) und
+  `tests/multi-panel.spec.ts` (echte Playwright-Abnahme, 13 Szenarien).
+
 ### 4.5 Scripted Edits (Python/sed auf TSX)
 
 - Nach **jeder** skriptgestützten Änderung sofort `npx tsc --noEmit`. Ein

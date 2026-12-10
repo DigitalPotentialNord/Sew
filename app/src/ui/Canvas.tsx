@@ -11,7 +11,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
 import { useStore } from '../state/store';
 import { computeExteriorPlacement, isFreePositioned } from '../core/construction';
-import { flapHeight, formDef, normalizeBase, optNum, optStr } from '../core/forms';
+import { flapHeight, formDef, moduleChannelKey, normalizeBase, optNum, optStr, panelChannels } from '../core/forms';
 import { industrialSpec } from '../core/industrial';
 import { heightFieldKey, moduleDef, widthFieldKey } from '../core/modules';
 import {
@@ -313,7 +313,7 @@ export function Canvas(): JSX.Element {
     if (session.strictPlacement && !evaluation.allowed) {
       const best = findBestFreePlacement(project, typeId, resolved.target.side, undefined, c);
       if (best.evaluation.allowed) {
-        const origin = best.target.side === 'right' ? c.design.rightOrigin : 0;
+        const origin = originFor(best.target.side, best.target.panelId);
         setLibDrag({
           typeId,
           resolved: {
@@ -534,7 +534,7 @@ export function Canvas(): JSX.Element {
       const inst = project.modules.find((m) => m.id === id);
       const cur = c.modules.find((m) => m.instanceId === id);
       if (inst && cur && resolved.target.side === inst.side) {
-        const origin = inst.side === 'right' ? rightOrigin : 0;
+        const origin = originFor(inst.side, inst.panelId);
         const dx = resolved.target.xMm - Math.round(cur.rect.x - origin);
         const dy = resolved.target.yMm - Math.round(cur.rect.y);
         if (dx !== 0 || dy !== 0) {
@@ -655,16 +655,78 @@ export function Canvas(): JSX.Element {
   const rightOrigin = dView.rightOrigin;
   const bookW = c.book.w;
   const bookH = c.book.h;
-  const usableW = flapW - 2 * PRACTICE.edgeMarginMm;
-  const usableH = flapH - 2 * PRACTICE.edgeMarginMm;
   const seamMargin = PRACTICE.edgeMarginMm;
   const displayCornerR = normBase.form === 'cosmetic' ? Math.min(normBase.cornerRadiusMm || Math.round(Math.min(flapW * 0.22, flapH * 0.45)), flapW / 2, flapH / 2) : normBase.cornerRadiusMm;
-  const leftPath = roundedRectPath({ x: 0, y: 0, w: flapW, h: flapH } as Rect, displayCornerR);
-  const rightPath = roundedRectPath({ x: rightOrigin, y: 0, w: flapW, h: flapH } as Rect, displayCornerR);
   const fullPath = roundedRectPath(c.book, displayCornerR);
 
-  const leftModCount = c.modules.filter((m) => !m.exterior && m.side !== 'right').length;
-  const rightModCount = c.modules.filter((m) => !m.exterior && m.side === 'right').length;
+  // Innenflächen (Regression C/D): panelbasiert JEDE Fläche als eigenes
+  // Rechteck (auch mittlere Panels), sonst die beiden Innenflächen — ohne
+  // rechte Hälfte (Einzelmatte) gibt es nur EINE Fläche (keine Phantomfläche).
+  const panelList = panelChannels(normBase);
+  const rightHalfExists = rightOrigin < bookW - 0.5;
+  interface FaceRect extends Rect {
+    readonly key: string;
+    readonly label: string;
+  }
+  const faceRects: readonly FaceRect[] = panelList
+    ? panelList.map((ch) => ({ key: ch.id, label: ch.name, x: ch.xMm, y: 0, w: ch.widthMm, h: ch.heightMm } as FaceRect))
+    : rightHalfExists
+      ? [
+          { key: 'left', label: t('design.leftFace'), x: 0, y: 0, w: flapW, h: flapH } as FaceRect,
+          { key: 'right', label: t('design.rightFace'), x: rightOrigin, y: 0, w: flapW, h: flapH } as FaceRect,
+        ]
+      : [{ key: 'left', label: t('design.leftFace'), x: 0, y: 0, w: flapW, h: flapH } as FaceRect];
+
+  // Modulbelegung je Fläche (leere-Fläche-Hinweise)
+  const channelKeyOfMod = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string =>
+  panelList ? moduleChannelKey(panelList, m) : rightHalfExists ? m.side : 'left';
+  const modCountByKey = new Map<string, number>();
+  for (const m of c.modules) {
+    if (m.exterior) continue;
+    const k = channelKeyOfMod(m);
+    modCountByKey.set(k, (modCountByKey.get(k) ?? 0) + 1);
+  }
+  const totalInteriorMods = c.modules.filter((m) => !m.exterior).length;
+  // Auslastung je FLÄCHE (Regression C): schlimmste Zeile der Fläche — eine
+  // volle/knappe Mittelfläche darf nie hinter einer Gesamtanzeige verschwinden.
+  const faceFillByKey = new Map<string, number>();
+  for (const r of c.rows) {
+    for (const f of r.channelFills) {
+      faceFillByKey.set(f.key, Math.max(faceFillByKey.get(f.key) ?? 0, f.fillPct));
+    }
+  }
+
+  /** Weltursprung der Fläche eines Moduls/Targets (flächenrelativ, Regression C). */
+  const originFor = (side: 'left' | 'right', panelId?: string): number => {
+    if (panelList) {
+      if (panelId) {
+        const hit = panelList.find((ch) => ch.id === panelId);
+        if (hit) return hit.xMm;
+      }
+      return panelList[side === 'right' ? panelList.length - 1 : 0]!.xMm;
+    }
+    return side === 'right' && rightHalfExists ? rightOrigin : 0;
+  };
+  const widthFor = (side: 'left' | 'right', panelId?: string): number => {
+    if (panelList) {
+      if (panelId) {
+        const hit = panelList.find((ch) => ch.id === panelId);
+        if (hit) return hit.widthMm;
+      }
+      return panelList[side === 'right' ? panelList.length - 1 : 0]!.widthMm;
+    }
+    return flapW;
+  };
+  const heightFor = (side: 'left' | 'right', panelId?: string): number => {
+    if (panelList) {
+      if (panelId) {
+        const hit = panelList.find((ch) => ch.id === panelId);
+        if (hit) return hit.heightMm;
+      }
+      return panelList[side === 'right' ? panelList.length - 1 : 0]!.heightMm;
+    }
+    return flapH;
+  };
 
   // Kontextleiste für einzelnes selektiertes Modul
   const selectedMod = session.selection.length === 1 ? c.modules.find((m) => m.instanceId === session.selection[0]) : undefined;
@@ -877,26 +939,26 @@ export function Canvas(): JSX.Element {
 
           {/* Grundform: das volle aufgeschlagene Mäppchen mit taktiler Tiefe */}
           <path d={fullPath} className="book-outer" filter="url(#book-drop)" />
-          <path d={leftPath} fill="url(#linen-left)" className="flap-surface" />
-          <path d={rightPath} fill="url(#linen-right)" className="flap-surface" />
-          <rect
-            x={0}
-            y={0}
-            width={flapW}
-            height={flapH}
-            rx={project.base.cornerRadiusMm}
-            className="atelier-edge"
-            pointerEvents="none"
-          />
-          <rect
-            x={rightOrigin}
-            y={0}
-            width={flapW}
-            height={flapH}
-            rx={project.base.cornerRadiusMm}
-            className="atelier-edge"
-            pointerEvents="none"
-          />
+          {faceRects.map((fr, i) => (
+            <path
+              key={`face-${fr.key}`}
+              d={roundedRectPath(fr, displayCornerR)}
+              fill={`url(#${i % 2 === 0 ? 'linen-left' : 'linen-right'})`}
+              className="flap-surface"
+            />
+          ))}
+          {faceRects.map((fr) => (
+            <rect
+              key={`edge-${fr.key}`}
+              x={fr.x}
+              y={fr.y}
+              width={fr.w}
+              height={fr.h}
+              rx={project.base.cornerRadiusMm}
+              className="atelier-edge"
+              pointerEvents="none"
+            />
+          ))}
           {expert ? <path d={fullPath} className="flap-outline" vectorEffect="non-scaling-stroke" /> : null}
 
           {/* Automatische Falzkanten bei Falt-Etuis (lineare Panel-Verbindung) */}
@@ -925,32 +987,54 @@ export function Canvas(): JSX.Element {
           ))}
 
           {/* Subtile Atelier-Steppnaht als Nutzflächen-Rahmen */}
-          <rect
-            x={seamMargin}
-            y={seamMargin}
-            width={Math.max(0, usableW)}
-            height={Math.max(0, usableH)}
-            rx={Math.max(0, project.base.cornerRadiusMm - seamMargin)}
-            className="usable-stitch"
-            vectorEffect="non-scaling-stroke"
-          />
-          <rect
-            x={rightOrigin + seamMargin}
-            y={seamMargin}
-            width={Math.max(0, usableW)}
-            height={Math.max(0, usableH)}
-            rx={Math.max(0, project.base.cornerRadiusMm - seamMargin)}
-            className="usable-stitch"
-            vectorEffect="non-scaling-stroke"
-          />
+          {faceRects.map((fr) => (
+            <rect
+              key={`stitch-${fr.key}`}
+              x={fr.x + seamMargin}
+              y={seamMargin}
+              width={Math.max(0, fr.w - 2 * seamMargin)}
+              height={Math.max(0, fr.h - 2 * seamMargin)}
+              rx={Math.max(0, project.base.cornerRadiusMm - seamMargin)}
+              className="usable-stitch"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
 
-          {/* Beschriftung der beiden Innenflächen oben außerhalb des Stoffes */}
-          <text x={flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {size.w <= 560 ? t('side.left') : normBase.form === 'book' ? t('design.leftFace') : t(dView.faceLeftKey)}
-          </text>
-          <text x={rightOrigin + flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
-            {size.w <= 560 ? t('side.right') : normBase.form === 'book' ? t('design.rightFace') : t(dView.faceRightKey)}
-          </text>
+          {/* Beschriftung der Innenflächen oben außerhalb des Stoffes */}
+          {panelList
+            ? faceRects.map((fr, i) => (
+                <text
+                  key={`ft-${fr.key}`}
+                  x={fr.x + fr.w / 2}
+                  y={-10}
+                  textAnchor="middle"
+                  className="face-title"
+                  style={{ fontSize: 10.5 / session.zoom }}
+                >
+                  {size.w <= 560
+                    ? panelList.length === 1
+                      ? t('side.left')
+                      : i === 0
+                        ? t('side.left')
+                        : i === faceRects.length - 1
+                          ? t('side.right')
+                          : fr.label
+                    : fr.label}
+                  {` · ${faceFillByKey.get(fr.key) ?? 0} %`}
+                </text>
+              ))
+            : (
+              <>
+                <text x={flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
+                  {size.w <= 560 ? t('side.left') : normBase.form === 'book' ? t('design.leftFace') : t(dView.faceLeftKey)}
+                </text>
+                {rightHalfExists ? (
+                  <text x={rightOrigin + flapW / 2} y={-10} textAnchor="middle" className="face-title" style={{ fontSize: 10.5 / session.zoom }}>
+                    {size.w <= 560 ? t('side.right') : normBase.form === 'book' ? t('design.rightFace') : t(dView.faceRightKey)}
+                  </text>
+                ) : null}
+              </>
+            )}
 
           {/* Formspezifische Konstruktions-Elemente: Stirndeckel (Zylinder/Prisma), Klappe (Überschlag), Trennwände, RV-Raupen */}
           {normBase.form === 'flap-snap' ? (() => {
@@ -1037,7 +1121,7 @@ export function Canvas(): JSX.Element {
                   : `${normBase.form === 'book' ? t('canvas.fold') : t(dView.spineKey)} · ${fmtMm(spine, project.settings.unit)}`}
               </text>
             </g>
-          ) : (
+          ) : panelList ? null : (
             <line x1={flapW} y1={0} x2={flapW} y2={flapH} className="fold-center" vectorEffect="non-scaling-stroke" />
           )}
 
@@ -1049,118 +1133,104 @@ export function Canvas(): JSX.Element {
             </g>
           ) : null}
 
-          {/* Einladender Hinweis auf leerer Gegenseite (wenn die andere Seite Module trägt) */}
-          {leftModCount > 0 && rightModCount === 0 && !activeEval ? (
-            <g className="empty-side-hint" pointerEvents="none">
-              <rect
-                x={rightOrigin + seamMargin + 8}
-                y={seamMargin + 8}
-                width={Math.max(0, usableW - 16)}
-                height={Math.max(0, usableH - 16)}
-                rx={6}
-                className="empty-side-box"
-                vectorEffect="non-scaling-stroke"
-              />
-              <text
-                x={rightOrigin + flapW / 2}
-                y={flapH / 2}
-                textAnchor="middle"
-                className="empty-side-text"
-                style={{ fontSize: Math.min(11, 11 / session.zoom) }}
-              >
-                {t('place.dropHintRight')}
-              </text>
-            </g>
-          ) : null}
-          {rightModCount > 0 && leftModCount === 0 && !activeEval ? (
-            <g className="empty-side-hint" pointerEvents="none">
-              <rect
-                x={seamMargin + 8}
-                y={seamMargin + 8}
-                width={Math.max(0, usableW - 16)}
-                height={Math.max(0, usableH - 16)}
-                rx={6}
-                className="empty-side-box"
-                vectorEffect="non-scaling-stroke"
-              />
-              <text
-                x={flapW / 2}
-                y={flapH / 2}
-                textAnchor="middle"
-                className="empty-side-text"
-                style={{ fontSize: Math.min(11, 11 / session.zoom) }}
-              >
-                {t('place.dropHintLeft')}
-              </text>
-            </g>
-          ) : null}
+          {/* Einladender Hinweis auf leere Flächen (wenn andere Flächen Module tragen) */}
+          {!activeEval && totalInteriorMods > 0
+            ? faceRects
+                .filter((fr) => (modCountByKey.get(fr.key) ?? 0) === 0)
+                .map((fr) => {
+                  const isLast = fr.key === faceRects[faceRects.length - 1]!.key;
+                  const isFirst = fr.key === faceRects[0]!.key;
+                  const hintText = panelList
+                    ? t('place.dropHintFace', { flaeche: fr.label })
+                    : !rightHalfExists || isFirst
+                      ? t('place.dropHintLeft')
+                      : isLast
+                        ? t('place.dropHintRight')
+                        : t('place.dropHintFace', { flaeche: fr.label });
+                  return (
+                    <g key={`hint-${fr.key}`} className="empty-side-hint" pointerEvents="none">
+                      <rect
+                        x={fr.x + seamMargin + 8}
+                        y={seamMargin + 8}
+                        width={Math.max(0, fr.w - 2 * seamMargin - 16)}
+                        height={Math.max(0, fr.h - 2 * seamMargin - 16)}
+                        rx={6}
+                        className="empty-side-box"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <text
+                        x={fr.x + fr.w / 2}
+                        y={fr.h / 2}
+                        textAnchor="middle"
+                        className="empty-side-text"
+                        style={{ fontSize: Math.min(11, 11 / session.zoom) }}
+                      >
+                        {hintText}
+                      </text>
+                    </g>
+                  );
+                })
+            : null}
 
           {/* Nahtzugabe-Rahmen — nur im erweiterten Modus */}
           {expert ? (
             <>
-              <rect
-                x={project.settings.seamAllowanceMm}
-                y={project.settings.seamAllowanceMm}
-                width={Math.max(0, flapW - 2 * project.settings.seamAllowanceMm)}
-                height={Math.max(0, flapH - 2 * project.settings.seamAllowanceMm)}
-                rx={Math.max(0, project.base.cornerRadiusMm - project.settings.seamAllowanceMm)}
-                className="sa-line"
-                vectorEffect="non-scaling-stroke"
-              />
-              <rect
-                x={rightOrigin + project.settings.seamAllowanceMm}
-                y={project.settings.seamAllowanceMm}
-                width={Math.max(0, flapW - 2 * project.settings.seamAllowanceMm)}
-                height={Math.max(0, flapH - 2 * project.settings.seamAllowanceMm)}
-                rx={Math.max(0, project.base.cornerRadiusMm - project.settings.seamAllowanceMm)}
-                className="sa-line"
-                vectorEffect="non-scaling-stroke"
-              />
+              {faceRects.map((fr) => (
+                <rect
+                  key={`sa-${fr.key}`}
+                  x={fr.x + project.settings.seamAllowanceMm}
+                  y={project.settings.seamAllowanceMm}
+                  width={Math.max(0, fr.w - 2 * project.settings.seamAllowanceMm)}
+                  height={Math.max(0, fr.h - 2 * project.settings.seamAllowanceMm)}
+                  rx={Math.max(0, project.base.cornerRadiusMm - project.settings.seamAllowanceMm)}
+                  className="sa-line"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
             </>
           ) : null}
 
-          {/* Zeilen-Trennlinien + Kapazitäts-Balken im erweiterten Modus */}
+          {/* Zeilen-Trennlinien + Kapazitäts-Balken im erweiterten Modus — pro Fläche */}
           {expert &&
             c.rows.map((r) => {
               const barY = r.rect.y + 1.5;
-              const leftBarW = Math.min(usableW, (r.fillLeftPct / 100) * usableW);
-              const rightBarW = Math.min(usableW, (r.fillRightPct / 100) * usableW);
               return (
                 <g key={r.id}>
-                  <rect
-                    x={seamMargin}
-                    y={r.rect.y}
-                    width={usableW}
-                    height={Math.max(r.rect.h, 18)}
-                    className="row-band"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <rect
-                    x={rightOrigin + seamMargin}
-                    y={r.rect.y}
-                    width={usableW}
-                    height={Math.max(r.rect.h, 18)}
-                    className="row-band"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  {r.fillLeftPct > 0 ? (
-                    <rect
-                      x={seamMargin}
-                      y={barY}
-                      width={leftBarW}
-                      height={1.6 / session.zoom}
-                      className={`row-cap-bar ${r.fillLeftPct > 100 ? 'err' : r.fillLeftPct > 95 ? 'warn' : 'ok'}`}
-                    />
-                  ) : null}
-                  {r.fillRightPct > 0 ? (
-                    <rect
-                      x={rightOrigin + seamMargin}
-                      y={barY}
-                      width={rightBarW}
-                      height={1.6 / session.zoom}
-                      className={`row-cap-bar ${r.fillRightPct > 100 ? 'err' : r.fillRightPct > 95 ? 'warn' : 'ok'}`}
-                    />
-                  ) : null}
+                  {faceRects.map((fr) => {
+                    const avail = Math.max(0, fr.w - 2 * seamMargin);
+                    const used = c.modules
+                      .filter(
+                        (m) =>
+                          !m.exterior &&
+                          !m.freePositioned &&
+                          m.rowId === r.id &&
+                          channelKeyOfMod(m) === fr.key,
+                      )
+                      .reduce((s, m) => s + m.rect.w, 0);
+                    const pct = avail > 0 ? Math.round((used / avail) * 100) : 0;
+                    const barW = Math.min(avail, (pct / 100) * avail);
+                    return (
+                      <g key={`band-${fr.key}`}>
+                        <rect
+                          x={fr.x + seamMargin}
+                          y={r.rect.y}
+                          width={avail}
+                          height={Math.max(r.rect.h, 18)}
+                          className="row-band"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                        {pct > 0 ? (
+                          <rect
+                            x={fr.x + seamMargin}
+                            y={barY}
+                            width={barW}
+                            height={1.6 / session.zoom}
+                            className={`row-cap-bar ${pct > 100 ? 'err' : pct > 95 ? 'warn' : 'ok'}`}
+                          />
+                        ) : null}
+                      </g>
+                    );
+                  })}
                   <text x={-30 - 8 / session.zoom} y={r.rect.y + 10 / session.zoom} textAnchor="end" className="row-label" style={{ fontSize: 8.5 / session.zoom }}>
                     {r.name}
                   </text>
@@ -1244,14 +1314,17 @@ export function Canvas(): JSX.Element {
             const summaryTxt = instObj ? def.summary(instObj.params) : '';
             const label = t(def.nameKey);
             const labelFits = sw >= 42 && sh >= 20;
-            const sideLeftEdge = m.side === 'right' ? rightOrigin + seamMargin : seamMargin;
-            const sideRightEdge = m.side === 'right' ? rightOrigin + flapW - seamMargin : flapW - seamMargin;
+            const ownOrigin = originFor(m.side, m.panelId);
+            const ownW = widthFor(m.side, m.panelId);
+            const ownH = heightFor(m.side, m.panelId);
+            const sideLeftEdge = ownOrigin + seamMargin;
+            const sideRightEdge = ownOrigin + ownW - seamMargin;
             const overflows =
               !m.exterior &&
               (activeRect.x < sideLeftEdge - 0.5 ||
                 activeRect.x + sw > sideRightEdge + 0.5 ||
                 activeRect.y < seamMargin - 0.5 ||
-                activeRect.y + sh > flapH - seamMargin + 0.5);
+                activeRect.y + sh > ownH - seamMargin + 0.5);
             const sev = moduleSeverity.get(m.instanceId);
             const ea = m.edgeAllowances;
             const reinfMarks = spec.reinforcements(m.params, innerW, innerH);
@@ -1468,8 +1541,17 @@ export function Canvas(): JSX.Element {
           {/* Außen-Maßketten — nur im erweiterten Modus */}
           {expert ? (
             <g className="dim-group">
-              <Dimension x1={0} y1={-22} x2={flapW} y2={-22} label={fmtMm(flapW, project.settings.unit)} zoom={session.zoom} />
-              <Dimension x1={rightOrigin} y1={-22} x2={bookW} y2={-22} label={fmtMm(flapW, project.settings.unit)} zoom={session.zoom} />
+              {faceRects.map((fr) => (
+                <Dimension
+                  key={`dim-${fr.key}`}
+                  x1={fr.x}
+                  y1={-22}
+                  x2={fr.x + fr.w}
+                  y2={-22}
+                  label={fmtMm(fr.w, project.settings.unit)}
+                  zoom={session.zoom}
+                />
+              ))}
               <Dimension x1={-22} y1={0} x2={-22} y2={flapH} label={fmtMm(flapH, project.settings.unit)} zoom={session.zoom} vertical />
             </g>
           ) : null}

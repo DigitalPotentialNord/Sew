@@ -91,6 +91,8 @@ export interface EvaluationInput {
     readonly fillLeftPct: number;
     readonly fillRightPct: number;
     readonly fillPct: number;
+    /** Füllstand je FLÄCHE (inkl. mittlerer Flächen) — Regression C. */
+    readonly channelFills: readonly { readonly key: string; readonly label: string; readonly fillPct: number }[];
     readonly overflowLeftMm: number;
     readonly overflowRightMm: number;
   }[];
@@ -223,7 +225,8 @@ export function evaluateConstruction(input: EvaluationInput): ConstructionEvalua
   const leftAreaPct = totalModArea > 0 ? Math.round((leftArea / totalModArea) * 100) : 0;
   const rightAreaPct = totalModArea > 0 ? 100 - leftAreaPct : 0;
 
-  const maxRowFillPct = rows.reduce((mx, r) => Math.max(mx, r.fillLeftPct, r.fillRightPct), 0);
+  // fillPct deckt panelbasiert ALLE Flächen ab (auch mittlere Panels).
+  const maxRowFillPct = rows.reduce((mx, r) => Math.max(mx, r.fillPct), 0);
   const heightFillPct = availHeightMm > 0 ? Math.round((totalRowHeightMm / availHeightMm) * 100) : 100;
 
   const cutAreaSum = fabricPlan.pieces.reduce((a, p) => a + p.rect.w * p.rect.h, 0);

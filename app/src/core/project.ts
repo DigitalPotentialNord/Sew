@@ -4,7 +4,7 @@ import { version as appVersion } from '../../package.json';
  * Gespeichert wird nur ABSICHT — nie ein Berechnungsergebnis.
  */
 import { z } from 'zod';
-import { FORM_IDS, anchorsFor, defaultDimsFor, designView, formDef, normalizeBase } from './forms';
+import { anchorsFor, defaultDimsFor, designView, FORM_IDS, formDef, formSupportsPanels, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { buildInterior, interiorLayout } from './product-interior';
 import { hashString } from './geometry';
 import { checkConstructionInvariants } from './invariants';
@@ -66,8 +66,11 @@ export const projectSchema = z.object({
   updatedAt: z.string(),
   base: z.object({
     form: z.enum(FORM_IDS as unknown as [string, ...string[]]),
-    widthMm: z.number().int().min(0).max(LIMITS.baseWidthMm.max),
-    heightMm: z.number().int().min(40).max(LIMITS.baseHeightMm.max),
+    // Panelbasiert: `widthMm`/`heightMm` sind die SUMME bzw. max. Höhe der
+    // Panels (bis 5 × 450 mm). Die formabhängigen Einzelmaß-Grenzen greifen
+    // nur ohne Panels und werden unten geprüft.
+    widthMm: z.number().int().min(0).max(Math.max(LIMITS.baseWidthMm.max, 5 * 450)),
+    heightMm: z.number().int().min(40).max(Math.max(LIMITS.baseHeightMm.max, 5 * 450)),
     spineWidthMm: z.number().int().min(0).max(LIMITS.schemaSpineWidthMm.max),
     cornerRadiusMm: z.number().int().min(0).max(LIMITS.cornerRadiusMm.max),
     hasLining: z.boolean(),
@@ -183,16 +186,59 @@ export function validateProject(input: unknown, opts?: ValidateOptions): Validat
       message: `Schema-Version ${p.schemaVersion} wird nicht unterstützt (erwartet ≤ ${SCHEMA_VERSION}).`,
     });
   }
-  // Formspezifische Maßgrenzen (I4): jede Grundform hält ihre eigenen Min/Max-Grenzen
+  // Formspezifische Maßgrenzen (I4): jede Grundform hält ihre eigenen Min/Max-Grenzen.
+  // Panelbasierte Projekte: `widthMm`/`heightMm` sind die Panel-Summe bzw. max.
+  // Panelhöhe — die Einzelmaß-Grenzen der Form gelten dann NICHT für diese beiden
+  // (sonst scheitert ein 260+260-mm-Etui an der 300-mm-Rollgrenze). Stattdessen
+  // wird die Konsistenz widthMm = Σ panels, heightMm = max panels geprüft.
+  // Andere Basismaße (Eckenradius, Bund, Tiefe) bleiben formabhängig geprüft.
   const fDef = formDef(p.base.form);
+  const explicitPanels = p.base.panels;
+  const panelBased = explicitPanels !== undefined && explicitPanels.length > 0;
+  // Eine Flächenliste gibt es nur bei Formen mit linearer Flächen-Kette
+  // (`formSupportsPanels`). Bei allen anderen Formen wäre `widthMm` doppelt
+  // interpretiert (halbe Fläche UND Flächensumme) — das Projekt ist dann
+  // widersprüchlich und wird beim Import/ Laden abgelehnt, statt still falsch
+  // konstruiert zu werden.
+  if (panelBased && !formSupportsPanels(p.base.form)) {
+    issues.push({
+      path: 'base.panels',
+      message: `Grundform „${p.base.form}“ kennt keine Flächen-Konstruktion (nur Buch- und Roll-Etui).`,
+    });
+  }
   for (const spec of fDef.dims) {
     if (spec.derived) continue;
+    if (panelBased && (spec.key === 'widthMm' || spec.key === 'heightMm')) continue;
     const val = p.base[spec.key];
     if (val === undefined) continue;
     if (val < spec.min || val > spec.max) {
       issues.push({
         path: `base.${spec.key}`,
         message: `Basis-Maß ${spec.key} (${val} mm) liegt außerhalb [${spec.min}, ${spec.max}] mm.`,
+      });
+    }
+  }
+  if (panelBased && explicitPanels) {
+    const sumW = explicitPanels.reduce((a, x) => a + x.widthMm, 0);
+    const maxH = Math.max(...explicitPanels.map((x) => x.heightMm));
+    if (p.base.widthMm !== sumW) {
+      issues.push({
+        path: 'base.widthMm',
+        message: `Breite (${p.base.widthMm} mm) entspricht nicht der Flächensumme (${sumW} mm).`,
+      });
+    }
+    if (p.base.heightMm !== maxH) {
+      issues.push({
+        path: 'base.heightMm',
+        message: `Höhe (${p.base.heightMm} mm) entspricht nicht der max. Flächenhöhe (${maxH} mm).`,
+      });
+    }
+    // Konstruktionsart muss zur Flächenzahl passen (1 = roll, ≥2 = fold).
+    const expectedMode = explicitPanels.length === 1 ? 'roll' : 'fold';
+    if (p.base.constructionMode !== undefined && p.base.constructionMode !== expectedMode) {
+      issues.push({
+        path: 'base.constructionMode',
+        message: `Konstruktionsart „${p.base.constructionMode}“ passt nicht zu ${explicitPanels.length} Fläche/n (erwartet „${expectedMode}“).`,
       });
     }
   }
@@ -444,6 +490,32 @@ export function migrate(raw: unknown): unknown {
       : [];
     p = { ...p, schemaVersion: SCHEMA_VERSION, modules: mods };
   }
+  // Nachtrag (ohne Versionswechsel, idempotent): Grundflächen gibt es nur bei
+  // Formen mit linearer Flächen-Kette (`formSupportsPanels`). Bis hierher bot
+  // die Oberfläche „Fläche hinzufügen" für JEDE Form an; bei allen anderen
+  // wurde `widthMm` dadurch doppelt gedeutet (halbe Fläche UND Flächensumme).
+  // Solche Bestände werden auf die reine Formgeometrie zurückgeführt, damit sie
+  // weiterhin ladbar bleiben: `panels`/`constructionMode` entfallen,
+  // `panelId`-Zuordnungen werden gestrippt (die Fläche existiert nicht mehr,
+  // ein unbekannter `panelId` wäre ein harter Validierungsfehler). Die
+  // Grundmaße selbst bleiben unangetastet.
+  const baseObj = p.base;
+  if (typeof baseObj === 'object' && baseObj !== null && !Array.isArray(baseObj)) {
+    const b = baseObj as Record<string, unknown>;
+    const form = typeof b.form === 'string' ? b.form : '';
+    if (Array.isArray(b.panels) && b.panels.length > 0 && !formSupportsPanels(form as never)) {
+      const { panels: _panels, constructionMode: _mode, ...restBase } = b;
+      void _panels;
+      void _mode;
+      const mods = Array.isArray(p.modules)
+        ? (p.modules as Record<string, unknown>[]).map(({ panelId: _panelId, ...rest }) => {
+            void _panelId;
+            return rest;
+          })
+        : p.modules;
+      p = { ...p, base: restBase, modules: mods };
+    }
+  }
   const nextVersion = version > SCHEMA_VERSION ? version : SCHEMA_VERSION;
   return { ...p, schemaVersion: nextVersion } as unknown as Project;
 }
@@ -602,8 +674,42 @@ export function updateParams(p: Project, id: string, key: string, value: number 
 export function moveInstance(p: Project, id: string, rowId: string, index: number): Project {
   const src = p.modules.find((m) => m.id === id);
   if (!src || !p.rows.some((r) => r.id === rowId)) return p;
-  const modules = relocateInModules(p.modules, id, src.side, rowId, index);
+  // Gleicher Kanal, andere Zeile (Regression C): Bucketing und Zuordnung
+  // hängen an der Flächen-ID, nicht an `side`.
+  const channels = panelChannels(normalizeBase(p.base));
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
+  const modules = relocateInModules(
+    p.modules,
+    id,
+    src.side,
+    rowId,
+    index,
+    channels ? { channelKeyOf: channelIdOf, targetChannelId: channelIdOf(src) } : undefined,
+  );
   return { ...p, modules, updatedAt: nowIso() };
+}
+
+/**
+ * Macht Flächen-Zuordnungen explizit, BEVOR die Flächenliste sich ändert
+ * (Hinzufügen/Entfernen). Ohne das springen seiten-abgeleitete Module beim
+ * Einreihen auf eine andere Fläche, und der Belegtheits-Check von
+ * `removePanel` sieht nur explizite Zuordnungen. Extériere Module bleiben
+ * ohne panelId; Projekte ohne Flächen bleiben unangetastet.
+ */
+export function materializePanelAssignments(p: Project): Project {
+  const channels = panelChannels(normalizeBase(p.base));
+  if (!channels || channels.length === 0) return p;
+  let changed = false;
+  const modules = p.modules.map((m) => {
+    if (moduleDef(m.typeId).exterior || m.panelId !== undefined) return m;
+    changed = true;
+    return {
+      ...m,
+      panelId: channels[m.side === 'right' ? channels.length - 1 : 0]!.id,
+    };
+  });
+  return changed ? { ...p, modules } : p;
 }
 
 /**
@@ -623,7 +729,13 @@ export function moveToSide(p: Project, id: string, side: 'left' | 'right'): Proj
     updatedAt: nowIso(),
     modules: p.modules.map((m) => {
       if (m.id !== id) return m;
-      if (!isExt) return { ...m, side };
+      if (!isExt) {
+        // Seitenwechsel: die alte Fläche ist ungültig — `side` leitet die
+        // Ziel-Fläche neu ab (Regression C). panelId wird gestrippt.
+        const { panelId: _oldPanel, ...rest } = m;
+        void _oldPanel;
+        return { ...rest, side };
+      }
       const { anchorId: _old, ...rest } = m;
       void _old;
       return {
@@ -1225,7 +1337,8 @@ const REISE_TEMPLATES: readonly TemplateDef[] = [
     'Stricknadel-Falt-Etui',
     {
       form: 'book',
-      widthMm: 200,
+      // widthMm = Σ panels (Rundum-Invarianten von validateProject).
+      widthMm: 400,
       heightMm: 290,
       spineWidthMm: 40,
       cornerRadiusMm: 12,
@@ -1253,7 +1366,8 @@ const REISE_TEMPLATES: readonly TemplateDef[] = [
     'Buch-Cover / Buchschutz',
     {
       form: 'book',
-      widthMm: 160,
+      // widthMm = Σ panels (160 + 80 + 160).
+      widthMm: 400,
       heightMm: 220,
       spineWidthMm: 28,
       cornerRadiusMm: 8,
@@ -1279,7 +1393,8 @@ const REISE_TEMPLATES: readonly TemplateDef[] = [
     'Reise-Nähset-Etui',
     {
       form: 'book',
-      widthMm: 180,
+      // widthMm = Σ panels (180 + 180).
+      widthMm: 360,
       heightMm: 210,
       spineWidthMm: 28,
       cornerRadiusMm: 12,
@@ -1305,7 +1420,8 @@ const REISE_TEMPLATES: readonly TemplateDef[] = [
     'Reise-Dokumenten-Wallet',
     {
       form: 'book',
-      widthMm: 150,
+      // widthMm = Σ panels (150 + 150).
+      widthMm: 300,
       heightMm: 210,
       spineWidthMm: 18,
       cornerRadiusMm: 10,

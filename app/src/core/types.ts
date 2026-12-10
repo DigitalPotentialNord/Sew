@@ -220,7 +220,8 @@ export type Side = 'left' | 'right';
 export type BaseDimKey = 'widthMm' | 'heightMm' | 'spineWidthMm' | 'depthMm' | 'cornerRadiusMm';
 
 export type FixKind =
-  | { readonly kind: 'widenBase'; readonly toMm: number }
+  /** `panelId`: bei panelbasierten Projekten wächst DIE Fläche (widthMm = Σ). */
+  | { readonly kind: 'widenBase'; readonly toMm: number; readonly panelId?: string }
   | { readonly kind: 'growHeight'; readonly toMm: number }
   | { readonly kind: 'setParam'; readonly moduleId: string; readonly key: string; readonly value: number | string | boolean }
   | { readonly kind: 'removeModule'; readonly moduleId: string }
