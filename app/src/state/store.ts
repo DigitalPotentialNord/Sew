@@ -7,7 +7,7 @@ import { construct, isFreePositioned, type Construction, type Project, type Proj
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
-import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase, productFormDef } from '../core/forms';
+import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase, panelChannels, productFormDef } from '../core/forms';
 import {
   addLinearPanelToBase,
   removeLinearPanelFromBase,
@@ -53,6 +53,7 @@ import {
   loadLibrary,
   loadLibraryDetailed,
   makeInstance,
+  materializePanelAssignments,
   mirrorExteriorAnchor,
   moveInstance,
   moveToSide,
@@ -717,26 +718,42 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     addPanel: (edge, options) => {
-      get().setPar((prev) => ({
-        ...prev,
-        base: addLinearPanelToBase(prev.base, edge, options),
-        updatedAt: nowIso(),
-      }));
+      get().setPar((prev) => {
+        // Flächen-Änderung: Zuordnungen vorher explizit machen (Regression C) —
+        // sonst springen seiten-abgeleitete Module beim Einreihen und der
+        // spätere Belegtheits-Check sieht nur explizite Zuordnungen.
+        const materialized = materializePanelAssignments(prev);
+        return {
+          ...materialized,
+          base: addLinearPanelToBase(materialized.base, edge, options),
+          updatedAt: nowIso(),
+        };
+      });
     },
 
     removePanel: (panelId) => {
-      const project = get().project;
-      const panels = resolveProjectPanels(project.base);
+      const current = get().project;
+      const panels = resolveProjectPanels(current.base);
       if (panels.length <= 1 || !panels.some((panel) => panel.id === panelId)) return;
-      // Ein Panel darf nicht zusammen mit seinen Modulen verschwinden. Die
-      // Zuordnung muss der Nutzer ausdrücklich ändern, bevor er es entfernt.
-      if (project.modules.some((module) => module.panelId === panelId)) {
+      // Belegtheit (Regression C): explizit zugeordnete UND seiten-abgeleitete
+      // Module zählen — ein Panel darf nie stillschweigend Module umsiedeln
+      // („keine automatische Modulverteilung“). Ohne abgeleitete Module auf
+      // diesem Panel bleibt die Zuordnung der übrigen Module stabil.
+      const channels = panelChannels(normalizeBase(current.base));
+      const occupied = current.modules.some((module) => {
+        if (moduleDef(module.typeId).exterior) return false;
+        if (module.panelId === panelId) return true;
+        if (module.panelId !== undefined || !channels) return false;
+        const derived = channels[module.side === 'right' ? channels.length - 1 : 0]!;
+        return derived.id === panelId;
+      });
+      if (occupied) {
         get().toast(t('toast.panelContainsModules'), 'error');
         return;
       }
-      get().setPar((prev) => ({
-        ...prev,
-        base: removeLinearPanelFromBase(prev.base, panelId),
+      get().setPar(() => ({
+        ...current,
+        base: removeLinearPanelFromBase(current.base, panelId),
         updatedAt: nowIso(),
       }));
     },
@@ -864,6 +881,16 @@ export const useStore = create<StoreState>((set, get) => {
       const flapW = d.faceW;
       const flapH = d.faceH;
       const rightOrigin = d.rightOrigin;
+      // Flächenrelativ (Regression C): panelbasiert zählt die EIGENE Fläche.
+      const channels = panelChannels(normalizeBase(p.base));
+      const channelOfMod = (m: { readonly side: Side; readonly panelId?: string }) => {
+        if (!channels) return null;
+        if (m.panelId) {
+          const hit = channels.find((ch) => ch.id === m.panelId);
+          if (hit) return hit;
+        }
+        return channels[m.side === 'right' ? channels.length - 1 : 0]!;
+      };
 
       let candidate = p;
       let candC = curC;
@@ -871,13 +898,21 @@ export const useStore = create<StoreState>((set, get) => {
         const inst = candidate.modules.find((m) => m.id === id);
         const pm = candC.modules.find((m) => m.instanceId === id);
         if (!inst || inst.locked || !pm || pm.exterior) continue;
-        const origin = pm.side === 'right' ? rightOrigin : 0;
+        const ch = channelOfMod(pm);
+        const origin = ch ? ch.xMm : pm.side === 'right' && rightOrigin < d.bookW - 0.5 ? rightOrigin : 0;
+        const boundW = ch ? ch.widthMm : flapW;
+        const boundH = ch ? ch.heightMm : flapH;
         const curX = Math.round(pm.rect.x - origin);
         const curY = Math.round(pm.rect.y);
-        const nextX = Math.round(clamp(curX + dxMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w)));
-        const nextY = Math.round(clamp(curY + dyMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h)));
+        const nextX = Math.round(clamp(curX + dxMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, boundW - PRACTICE.edgeMarginMm - pm.rect.w)));
+        const nextY = Math.round(clamp(curY + dyMm, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, boundH - PRACTICE.edgeMarginMm - pm.rect.h)));
         if (nextX === curX && nextY === curY) continue;
-        candidate = moveModuleFree(candidate, id, { side: pm.side, xMm: nextX, yMm: nextY }, candC);
+        candidate = moveModuleFree(
+          candidate,
+          id,
+          { side: pm.side, ...(ch ? { panelId: ch.id } : {}), xMm: nextX, yMm: nextY },
+          candC,
+        );
         candC = construct(candidate);
       }
       if (candidate === p) return;
@@ -930,11 +965,27 @@ export const useStore = create<StoreState>((set, get) => {
         get().toast(t('place.lockedBlocked'), 'info');
         return false;
       }
-      const same = p.modules.filter((m) => m.rowId === inst.rowId && m.side === inst.side);
+      // Reihenfolge gilt je FLÄCHE (Regression C) — `side` allein ist bei drei
+      // oder mehr Flächen nicht eindeutig.
+      const channels = panelChannels(normalizeBase(p.base));
+      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
+        if (!channels) return m.side;
+        if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+        return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+      };
+      const key = channels ? channelIdOf(inst) : inst.side;
+      const same = p.modules.filter((m) =>
+        m.rowId === inst.rowId && (channels ? channelIdOf(m) === key : m.side === inst.side),
+      );
       const curIdx = same.findIndex((m) => m.id === id);
       const nextIdx = curIdx + delta;
       if (curIdx < 0 || nextIdx < 0 || nextIdx >= same.length) return false;
-      const ev = get().relocate(id, { side: inst.side, rowId: inst.rowId, index: nextIdx });
+      const ev = get().relocate(id, {
+        side: inst.side,
+        rowId: inst.rowId,
+        index: nextIdx,
+        ...(channels ? { panelId: key } : {}),
+      });
       return ev.allowed || !get().session.strictPlacement;
     },
 
@@ -951,7 +1002,25 @@ export const useStore = create<StoreState>((set, get) => {
         modules: p.modules.map((m) => {
           if (m.locked) return m;
           const nextSide: Side = m.side === 'left' ? 'right' : 'left';
-          if (!moduleDef(m.typeId).exterior) return { ...m, side: nextSide };
+          if (!moduleDef(m.typeId).exterior) {
+            // Panelbasiert (Regression C): „Seiten tauschen" vertauscht die
+            // erste und letzte Fläche; mittlere Flächen behalten ihre Module —
+            // ein Seitenwechsel derselben Fläche wäre ein No-op.
+            const channels = panelChannels(normalizeBase(p.base));
+            if (channels) {
+              const cur = m.panelId ?? channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+              const curIdx = channels.findIndex((ch) => ch.id === cur);
+              const targetIdx = channels.length - 1 - curIdx;
+              const target = channels[targetIdx]!;
+              if (target.id === cur) return m;
+              const targetSide: Side = targetIdx === channels.length - 1 ? 'right' : 'left';
+              const next = { ...m, side: targetSide, panelId: target.id };
+              delete next.xMm;
+              delete next.yMm;
+              return next;
+            }
+            return { ...m, side: nextSide };
+          }
           const mirrored = mirrorExteriorAnchor(p, m, nextSide);
           const { anchorId: _old, ...rest } = m;
           void _old;
@@ -1151,8 +1220,23 @@ export const useStore = create<StoreState>((set, get) => {
       }
       if (isFreePositioned(inst)) {
         const curC = get().construction;
-        let evaluation = evaluateMoveFree(p, id, { side, xMm: inst.xMm, yMm: inst.yMm }, curC);
-        let chosenTarget: FreePlacementTarget = { side, xMm: inst.xMm, yMm: inst.yMm };
+        // Flächen-Ziel: gleiche Seite → eigene Fläche behalten; Seitenwechsel →
+        // von `side` ableiten (alte panelId wäre die falsche Fläche).
+        const channels = panelChannels(normalizeBase(p.base));
+        const targetPanelId =
+          inst.side === side
+            ? inst.panelId
+            : channels
+              ? channels[side === 'right' ? channels.length - 1 : 0]!.id
+              : undefined;
+        const baseTarget: FreePlacementTarget = {
+          side,
+          xMm: inst.xMm,
+          yMm: inst.yMm,
+          ...(targetPanelId !== undefined ? { panelId: targetPanelId } : {}),
+        };
+        let evaluation = evaluateMoveFree(p, id, baseTarget, curC);
+        let chosenTarget: FreePlacementTarget = baseTarget;
         if (!evaluation.allowed) {
           const freeSpot = findBestFreePlacement(
             { ...p, modules: p.modules.filter((m) => m.id !== id) },

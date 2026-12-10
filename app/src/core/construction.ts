@@ -137,6 +137,8 @@ export interface PlacedModule {
   readonly typeId: ModuleTypeId;
   readonly rowId: string;
   readonly side: Side;
+  /** Ziel-Fläche bei panelbasierten Projekten (flächenrelative Platzierung). */
+  readonly panelId?: string;
   readonly rect: Rect;
   /** Äußere Nahtzugaben-Kontur (Fertigmaß + Kanten-Nahtzugaben). */
   readonly seamRect: Rect;
@@ -161,6 +163,18 @@ export interface PlacedModule {
   readonly parametric: ParametricEvaluation;
 }
 
+/** Kanal-Füllstand einer Zeile: belegte und verfügbare Breite je FLÄCHE
+ *  (Regression C) — Grundlage der Flächen-Visualisierung; `fillLeft/Right`
+ *  bilden nur die erste/letzte Fläche ab und täuschen bei drei oder mehr
+ *  Flächen über eine volle Mittelfläche hinweg. */
+export interface ChannelFill {
+  readonly key: string;
+  readonly label: string;
+  readonly usedMm: Mm;
+  readonly availMm: Mm;
+  readonly fillPct: number;
+}
+
 export interface PlacedRow {
   readonly id: string;
   readonly name: string;
@@ -172,6 +186,11 @@ export interface PlacedRow {
   /** Belegte Breite je Innenfläche (v3) — die Budgetregel gilt pro Seite. */
   readonly usedLeft: Mm;
   readonly usedRight: Mm;
+  /** Nutzbare Breite je Kanal (erste/letzte Fläche) — panelbasiert unterschiedlich. */
+  readonly availLeft: Mm;
+  readonly availRight: Mm;
+  /** Füllstand je FLÄCHE — alle Kanäle, inkl. mittlerer Flächen. */
+  readonly channelFills: readonly ChannelFill[];
 }
 
 export interface ComputedPiece extends PieceSpec {
@@ -379,12 +398,21 @@ function spotKey(
   nz: number,
   preferSeamClear: boolean,
   requireSeamInBounds: boolean,
+  channelKey?: string,
 ): string {
-  return `${target.instanceId}|${flapW}|${flapH}|${rightOrigin}|${nz}|${preferSeamClear ? 1 : 0}|${requireSeamInBounds ? 1 : 0}`;
+  return `${target.instanceId}|${flapW}|${flapH}|${rightOrigin}|${nz}|${preferSeamClear ? 1 : 0}|${requireSeamInBounds ? 1 : 0}|${channelKey ?? ''}`;
 }
 
 interface SpotSearch {
   readonly cache: Map<string, { readonly side: Side; readonly xMm: number; readonly yMm: number } | null>;
+}
+
+/** Suchbereich der Ausweichplatzierung: eine Fläche (panelbasiert) oder eine Innenfläche (Legacy). */
+interface SpotChannel {
+  readonly key: string;
+  readonly originX: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 function findNonOverlappingSpot(
@@ -397,16 +425,17 @@ function findNonOverlappingSpot(
   preferSeamClear: boolean,
   requireSeamInBounds: boolean,
   search?: SpotSearch,
+  channel?: SpotChannel,
 ): { readonly side: Side; readonly xMm: number; readonly yMm: number } | null {
   if (search) {
-    const key = spotKey(target, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    const key = spotKey(target, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds, channel?.key);
     const hit = search.cache.get(key);
     if (hit !== undefined || search.cache.has(key)) return hit ?? null;
-    const value = findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+    const value = findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds, channel);
     search.cache.set(key, value);
     return value;
   }
-  return findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds);
+  return findNonOverlappingSpotImpl(target, all, flapW, flapH, rightOrigin, nz, preferSeamClear, requireSeamInBounds, channel);
 }
 
 function findNonOverlappingSpotImpl(
@@ -418,21 +447,39 @@ function findNonOverlappingSpotImpl(
   nz: number,
   preferSeamClear: boolean,
   requireSeamInBounds: boolean,
+  channel?: SpotChannel,
 ): { readonly side: Side; readonly xMm: number; readonly yMm: number } | null {
-  const sides: readonly Side[] = target.side === 'left' ? ['left', 'right'] : ['right', 'left'];
-  const curLocalX = target.side === 'right' ? target.rect.x - rightOrigin : target.rect.x;
+  // Panelbasiert: EIN Suchbereich — die Fläche des Targets (`channel`),
+  // vorbelegt durch den Aufrufer auf gleichkanalige Module. Legacy: beide
+  // Innenflächen wie bisher.
+  const areas: readonly { readonly side: Side; readonly origin: number; readonly width: number; readonly height: number }[] =
+    channel
+      ? [{ side: target.side, origin: channel.originX, width: channel.width, height: channel.height }]
+      : (target.side === 'left' ? (['left', 'right'] as const) : (['right', 'left'] as const)).map((side) => ({
+          side,
+          origin: side === 'right' ? rightOrigin : 0,
+          width: flapW,
+          height: flapH,
+        }));
+  const curLocalX = target.rect.x - (channel ? channel.originX : target.side === 'right' ? rightOrigin : 0);
   const curLocalY = target.rect.y;
   const ea = target.edgeAllowances;
 
-  for (const side of sides) {
-    const origin = side === 'right' ? rightOrigin : 0;
+  for (const area of areas) {
+    const side = area.side;
+    const origin = area.origin;
+    const faceW = area.width;
+    const faceH = area.height;
     const minX = requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.left) : PRACTICE.edgeMarginMm;
-    const maxX = flapW - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.right) : PRACTICE.edgeMarginMm) - target.rect.w;
+    const maxX = faceW - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.right) : PRACTICE.edgeMarginMm) - target.rect.w;
     const minY = requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.top) : PRACTICE.edgeMarginMm;
-    const maxY = flapH - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.bottom) : PRACTICE.edgeMarginMm) - target.rect.h;
+    const maxY = faceH - (requireSeamInBounds ? Math.max(PRACTICE.edgeMarginMm, ea.bottom) : PRACTICE.edgeMarginMm) - target.rect.h;
     if (maxX < minX - 0.01 || maxY < minY - 0.01) continue;
 
-    const others = all.filter((m) => !m.exterior && m.side === side && m.instanceId !== target.instanceId);
+    // Im Kanal-Modus ist `all` bereits gleichkanalig vorbelegt.
+    const others = channel
+      ? all.filter((m) => !m.exterior && m.instanceId !== target.instanceId)
+      : all.filter((m) => !m.exterior && m.side === side && m.instanceId !== target.instanceId);
     const seen = new Set<string>();
     const candidates: { x: number; y: number }[] = [];
     const push = (x: number, y: number): void => {
@@ -692,7 +739,25 @@ function layout(
 ): { rows: PlacedRow[]; modules: PlacedModule[]; findings: Finding[] } {
   const findings: Finding[] = [];
   const fDef = formDef(normBase.form);
-  findings.push(...fDef.validate(normBase, d));
+  const formFindings = fDef.validate(normBase, d);
+  // Panelbasiert: `widthMm`/`heightMm` sind die Panel-Summe bzw. max. Höhe —
+  // die Einzelmaß-Prüfung der Form (z. B. Roll-Breite 80–300) greift nicht auf
+  // die Summe. Panel-Grenzen prüft `panelSpecSchema` beim Import.
+  if (normBase.panels && normBase.panels.length > 0) {
+    findings.push(
+      ...formFindings.filter(
+        (f) =>
+          !(
+            f.ruleId === 'V-G-32' &&
+            f.fix !== undefined &&
+            f.fix.kind === 'setBaseDim' &&
+            (f.fix.key === 'widthMm' || f.fix.key === 'heightMm')
+          ),
+      ),
+    );
+  } else {
+    findings.push(...formFindings);
+  }
 
   const availW = Math.max(0, d.faceW - 2 * PRACTICE.edgeMarginMm);
   const availH = Math.max(0, d.faceH - 2 * PRACTICE.edgeMarginMm);
@@ -700,6 +765,62 @@ function layout(
   const flapW = d.faceW;
   const flapH = d.faceH;
   const rightOrigin = d.rightOrigin;
+
+  // ── Platzierungskanäle (Regression C: flächenrelative Modulposition) ──────
+  // Bei expliziten Panels ist JEDES Panel ein eigener Kanal: `panelId` hat
+  // Vorrang, sonst leitet `side` die Ziel-Fläche ab (links → erste, rechts →
+  // letzte; bei einer Fläche beide auf dasselbe Panel). Ohne Panels gelten die
+  // beiden Innenflächen links/rechts wie bisher — aber nur, wenn es über-
+  // haupt eine rechte Hälfte gibt (neues Roll-Etui: eine Matte, kein rechter
+  // Kanal).
+  const panelCapable = normBase.form === 'book' || normBase.form === 'roll-up';
+  const panelRects =
+    panelCapable && normBase.panels && normBase.panels.length > 0
+      ? computeLinearPanelLayout(normBase.panels, normBase.constructionMode).panels
+      : null;
+  const rightHalfExists = rightOrigin < d.bookW - 0.5;
+
+  interface LayoutChannel {
+    readonly key: string;
+    readonly originX: number;
+    readonly width: number;
+    readonly height: number;
+    readonly panelId?: string;
+    readonly label: string;
+  }
+  const channelOf = (inst: { readonly side: Side; readonly panelId?: string }): LayoutChannel => {
+    if (panelRects) {
+      if (inst.panelId) {
+        const hit = panelRects.find((pp) => pp.id === inst.panelId);
+        if (hit) {
+          return {
+            key: hit.id,
+            originX: hit.rect.x,
+            width: hit.widthMm,
+            height: hit.heightMm,
+            panelId: hit.id,
+            label: hit.name,
+          };
+        }
+      }
+      const idx = inst.side === 'right' ? panelRects.length - 1 : 0;
+      const p0 = panelRects[idx]!;
+      return {
+        key: p0.id,
+        originX: p0.rect.x,
+        width: p0.widthMm,
+        height: p0.heightMm,
+        panelId: p0.id,
+        label: p0.name,
+      };
+    }
+    if (inst.side === 'right' && rightHalfExists) {
+      return { key: 'right', originX: rightOrigin, width: d.faceW, height: d.faceH, label: 'rechts' };
+    }
+    return { key: 'left', originX: 0, width: d.faceW, height: d.faceH, label: 'links' };
+  };
+  const channelOfPlaced = (pm: { readonly side: Side; readonly panelId?: string }): LayoutChannel =>
+    channelOf(pm);
 
   const ctx0 = baseContext(p, d);
 
@@ -735,6 +856,7 @@ function layout(
     free: boolean,
     freeAlongRow: number,
     rowRoom: number,
+    panelId?: string,
   ): void => {
     const def = moduleDef(inst.typeId);
     const swap = inst.rotation % 180 === 90;
@@ -756,6 +878,7 @@ function layout(
       typeId: inst.typeId,
       rowId,
       side: inst.side,
+      ...(panelId !== undefined ? { panelId } : {}),
       rect: rectPlaced,
       seamRect,
       edgeAllowances: worldAllowances,
@@ -800,39 +923,101 @@ function layout(
         fix: { kind: 'growHeight', toMm: Math.round(flapH + (dim.h - rowRoom)) },
         dismissible: false,
       });
+    } else if (panelId !== undefined) {
+      // Flächen-Höhe (Regression C/E): Die Zeile ist global, die Fläche nicht.
+      // Ein Modul auf einer niedrigeren Fläche darf deren Unterkante nicht
+      // überschreiten — sonst stille Überschneidung ohne Finding (INV-17).
+      const panelH = allChannels.find((x) => x.key === panelId)?.height ?? d.faceH;
+      const bottom = panelH - PRACTICE.edgeMarginMm;
+      if (panelH < d.faceH && worldY + dim.h > bottom + 0.5) {
+        findings.push({
+          ruleId: 'V-G-14',
+          severity: 'error',
+          subject: { kind: 'module', id: inst.id },
+          values: {
+            typ: inst.typeId,
+            hoehe: Math.round(dim.h),
+            zeile: rowName,
+            zeilenhoehe: Math.round(Math.max(0, panelH - 2 * PRACTICE.edgeMarginMm)),
+            ueberhang: Math.round(worldY + dim.h - bottom),
+          },
+          fix: { kind: 'growHeight', toMm: Math.round(Math.min(450, worldY + dim.h + PRACTICE.edgeMarginMm)) },
+          dismissible: false,
+        });
+      }
     }
   };
+
+  // Kanalbelegung je Zeile — Grundlage für V-G-01 (Budgetregel pro Fläche).
+  const rowChannelUsage: {
+    readonly rowId: string;
+    readonly rowName: string;
+    readonly usedByChannel: ReadonlyMap<string, number>;
+  }[] = [];
+  const allChannels: readonly LayoutChannel[] = panelRects
+    ? panelRects.map((pp) => ({
+        key: pp.id,
+        originX: pp.rect.x,
+        width: pp.widthMm,
+        height: pp.heightMm,
+        panelId: pp.id,
+        label: pp.name,
+      }))
+    : rightHalfExists
+      ? [
+          { key: 'left', originX: 0, width: d.faceW, height: d.faceH, label: 'links' },
+          { key: 'right', originX: rightOrigin, width: d.faceW, height: d.faceH, label: 'rechts' },
+        ]
+      : [{ key: 'left', originX: 0, width: d.faceW, height: d.faceH, label: 'links' }];
+  const firstChannel = allChannels[0]!;
+  const lastChannel = allChannels[allChannels.length - 1]!;
 
   for (const r of raw) {
     const othersH = totalHeight - r.height;
     const rowRoom = Math.max(0, availH - othersH);
 
-    const usedLeft = r.rowDims.filter((x) => x.inst.side !== 'right').reduce((a, x) => a + x.dim.w, 0);
-    const usedRight = r.rowDims.filter((x) => x.inst.side === 'right').reduce((a, x) => a + x.dim.w, 0);
-
-    let xLeft = PRACTICE.edgeMarginMm;
-    let xRight = rightOrigin + PRACTICE.edgeMarginMm;
+    // Belegung je Kanal aus den zeilengepackten Modulen (freie Module zählen
+    // nicht in die Einfügereihenfolge — wie bisher side-basiert).
+    const usedByChannel = new Map<string, number>();
+    for (const { inst, dim } of r.rowDims) {
+      const ch = channelOf(inst);
+      usedByChannel.set(ch.key, (usedByChannel.get(ch.key) ?? 0) + dim.w);
+    }
+    rowChannelUsage.push({ rowId: r.row.id, rowName: r.row.name, usedByChannel });
+    const cursorByChannel = new Map<string, number>();
 
     for (const { inst, dim, free } of r.dims) {
-      const isRight = inst.side === 'right';
+      const ch = channelOf(inst);
+      const chanAvail = Math.max(0, ch.width - 2 * PRACTICE.edgeMarginMm);
       if (free && isFreePositioned(inst)) {
         hasAnyFree = true;
-        const worldX = (isRight ? rightOrigin : 0) + inst.xMm;
-        placeInterior(inst, dim, r.row.id, r.row.name, worldX, inst.yMm, true, availW, availH);
+        // Flächenrelativ (Regression C): xMm bezieht sich auf den linken
+        // Rand des eigenen Panels — nicht auf ein globales rightOrigin.
+        const worldX = ch.originX + inst.xMm;
+        placeInterior(inst, dim, r.row.id, r.row.name, worldX, inst.yMm, true, chanAvail, availH, ch.panelId);
       } else {
-        const usedSide = isRight ? usedRight : usedLeft;
-        const freeAlongRow = Math.max(0, availW - (usedSide - dim.w));
-        const x = isRight ? xRight : xLeft;
-        placeInterior(inst, dim, r.row.id, r.row.name, x, y, false, freeAlongRow, rowRoom);
-        if (isRight) xRight += dim.w;
-        else xLeft += dim.w;
+        const usedCh = usedByChannel.get(ch.key) ?? 0;
+        const freeAlongRow = Math.max(0, chanAvail - (usedCh - dim.w));
+        let cursor = cursorByChannel.get(ch.key);
+        if (cursor === undefined) cursor = ch.originX + PRACTICE.edgeMarginMm;
+        placeInterior(inst, dim, r.row.id, r.row.name, cursor, y, false, freeAlongRow, rowRoom, ch.panelId);
+        cursorByChannel.set(ch.key, cursor + dim.w);
       }
     }
 
-    const usedMm = mm(Math.max(usedLeft, usedRight));
+    // Belegung der ersten/letzten Fläche (UI-Füllung, Evaluation, Drop).
+    // Bei nur EINEM Kanal (Roll-Etui) gibt es keine zweite Hälfte: usedRight = 0.
+    const usedLeft = usedByChannel.get(firstChannel.key) ?? 0;
+    const usedRight = lastChannel.key !== firstChannel.key ? (usedByChannel.get(lastChannel.key) ?? 0) : 0;
+    const usedMm = mm(Math.max(0, ...allChannels.map((ch) => usedByChannel.get(ch.key) ?? 0)));
+    let fillPct = 0;
+    for (const ch of allChannels) {
+      const used = usedByChannel.get(ch.key) ?? 0;
+      const avail = Math.max(0, ch.width - 2 * PRACTICE.edgeMarginMm);
+      if (avail > 0) fillPct = Math.max(fillPct, Math.round((used / avail) * 100));
+    }
     const fillLeftPct = availW > 0 ? Math.round((usedLeft / availW) * 100) : 0;
     const fillRightPct = availW > 0 ? Math.round((usedRight / availW) * 100) : 0;
-    const fillPct = Math.max(fillLeftPct, fillRightPct);
     placedRows.push({
       id: r.row.id,
       name: r.row.name,
@@ -843,6 +1028,20 @@ function layout(
       usedMm,
       usedLeft: mm(usedLeft),
       usedRight: mm(usedRight),
+      availLeft: mm(Math.max(0, firstChannel.width - 2 * PRACTICE.edgeMarginMm)),
+      availRight: mm(Math.max(0, lastChannel.width - 2 * PRACTICE.edgeMarginMm)),
+      // Regression C: vollständige Flächen-Liste (auch Mittelflächen).
+      channelFills: allChannels.map((ch) => {
+        const avail = Math.max(0, ch.width - 2 * PRACTICE.edgeMarginMm);
+        const used = usedByChannel.get(ch.key) ?? 0;
+        return {
+          key: ch.key,
+          label: ch.label,
+          usedMm: mm(used),
+          availMm: mm(avail),
+          fillPct: avail > 0 ? Math.round((used / avail) * 100) : 0,
+        };
+      }),
     });
     y += r.height;
   }
@@ -1009,27 +1208,32 @@ function layout(
     }
   }
 
-  // 3. Globale Regeln — Kanalüberlauf PRO SEITE (V-G-01) für zeilengepackte Innen-Module
+  // 3. Globale Regeln — Kanalüberlauf PRO FLÄCHE (V-G-01) für zeilengepackte
+  // Innen-Module. Panelbasiert prüft jeder Kanal seine eigene Breite; ohne
+  // Panels gelten weiterhin die beiden Innenflächen.
   const rowOverflowSide = new Set<string>();
-  for (const r of placedRows) {
-    for (const [sideKey, sideLabel, usedSide] of [
-      ['left', 'links', r.usedLeft],
-      ['right', 'rechts', r.usedRight],
-    ] as const) {
-      if (usedSide > availW) {
-        rowOverflowSide.add(`${r.id}:${sideKey}`);
+  for (const rc of rowChannelUsage) {
+    for (const ch of allChannels) {
+      const usedSide = rc.usedByChannel.get(ch.key) ?? 0;
+      const chanAvail = Math.max(0, ch.width - 2 * PRACTICE.edgeMarginMm);
+      if (usedSide > chanAvail) {
+        rowOverflowSide.add(`${rc.rowId}:${ch.key}`);
         findings.push({
           ruleId: 'V-G-01',
           severity: 'error',
           subject: { kind: 'panel' },
           values: {
-            zeile: r.name,
-            seite: sideLabel,
+            zeile: rc.rowName,
+            seite: ch.label,
             belegt: Math.round(usedSide),
-            verfuegbar: Math.round(availW),
-            fehlt: Math.round(usedSide - availW),
+            verfuegbar: Math.round(chanAvail),
+            fehlt: Math.round(usedSide - chanAvail),
           },
-          fix: { kind: 'widenBase', toMm: Math.round(flapW + (usedSide - availW)) },
+          // Panelbasiert: die Fläche selbst wächst (widthMm = Σ panels bleibt
+          // erhalten); ohne Panels wie bisher die Formbreite.
+          fix: ch.panelId
+            ? { kind: 'widenBase', toMm: Math.round(ch.width + (usedSide - chanAvail)), panelId: ch.panelId }
+            : { kind: 'widenBase', toMm: Math.round(flapW + (usedSide - availW)) },
           dismissible: false,
         });
       }
@@ -1056,13 +1260,31 @@ function layout(
   const spotSearch: SpotSearch = { cache: new Map() };
   const outOfBoundsIds = new Set<string>();
 
+  // Kanal-Helper: Suchbereich und Nachbarschaft sind bei panelbasierten
+  // Projekten die FLÄCHE des Moduls (flächenrelativ), sonst die Innenfläche.
+  const spotChannelOf = (pm: PlacedModule): SpotChannel | undefined => {
+    if (!panelRects) return undefined;
+    const ch = channelOfPlaced(pm);
+    return { key: ch.key, originX: ch.originX, width: ch.width, height: ch.height };
+  };
+  const sameChannelModules = (pm: PlacedModule): readonly PlacedModule[] =>
+    panelRects ? placedInterior.filter((m) => channelOfPlaced(m).key === channelOfPlaced(pm).key) : placedInterior;
+  /** widenBase-Fix: panelbasiert wächst DIE Fläche des Moduls, sonst die Form. */
+  const widenFixFor = (pm: PlacedModule, extraMm: number): Finding['fix'] => {
+    const ch = channelOfPlaced(pm);
+    return ch.panelId
+      ? { kind: 'widenBase', toMm: Math.round(ch.width + extraMm), panelId: ch.panelId }
+      : { kind: 'widenBase', toMm: Math.round(flapW + extraMm) };
+  };
+
   for (const pm of placedInterior) {
     if (!pm.freePositioned) continue;
-    const origin = pm.side === 'right' ? rightOrigin : 0;
+    const ch = channelOfPlaced(pm);
+    const origin = ch.originX;
     const minX = origin + PRACTICE.edgeMarginMm;
-    const maxX = origin + flapW - PRACTICE.edgeMarginMm;
+    const maxX = origin + ch.width - PRACTICE.edgeMarginMm;
     const minY = PRACTICE.edgeMarginMm;
-    const maxY = flapH - PRACTICE.edgeMarginMm;
+    const maxY = ch.height - PRACTICE.edgeMarginMm;
 
     const overLeft = Math.max(0, minX - pm.rect.x);
     const overRight = Math.max(0, pm.rect.x + pm.rect.w - maxX);
@@ -1073,14 +1295,28 @@ function layout(
 
     outOfBoundsIds.add(pm.instanceId);
     let fix: Finding['fix'];
-    if (pm.rect.w > availW) {
-      fix = { kind: 'widenBase', toMm: Math.round(pm.rect.w + 2 * PRACTICE.edgeMarginMm) };
-    } else if (pm.rect.h > availH) {
+    const chAvail = Math.max(0, ch.width - 2 * PRACTICE.edgeMarginMm);
+    if (pm.rect.w > chAvail) {
+      fix = ch.panelId
+        ? { kind: 'widenBase', toMm: Math.round(pm.rect.w + 2 * PRACTICE.edgeMarginMm), panelId: ch.panelId }
+        : { kind: 'widenBase', toMm: Math.round(pm.rect.w + 2 * PRACTICE.edgeMarginMm) };
+    } else if (pm.rect.h > ch.height - 2 * PRACTICE.edgeMarginMm) {
       fix = { kind: 'growHeight', toMm: Math.round(pm.rect.h + 2 * PRACTICE.edgeMarginMm) };
     } else {
-      const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, false, spotSearch);
-      const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pm.rect.w));
-      const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pm.rect.h));
+      const spot = findNonOverlappingSpot(
+        pm,
+        sameChannelModules(pm),
+        flapW,
+        flapH,
+        rightOrigin,
+        nz,
+        false,
+        false,
+        spotSearch,
+        spotChannelOf(pm),
+      );
+      const clampedX = Math.round(clamp(pm.rect.x - origin, PRACTICE.edgeMarginMm, ch.width - PRACTICE.edgeMarginMm - pm.rect.w));
+      const clampedY = Math.round(clamp(pm.rect.y, PRACTICE.edgeMarginMm, ch.height - PRACTICE.edgeMarginMm - pm.rect.h));
       fix = spot
         ? { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
         : { kind: 'moveModuleFree', moduleId: pm.instanceId, side: pm.side, xMm: clampedX, yMm: clampedY };
@@ -1104,15 +1340,28 @@ function layout(
     const a = placedInterior[i]!;
     for (let j = i + 1; j < placedInterior.length; j++) {
       const b = placedInterior[j]!;
-      if (a.side !== b.side) continue;
+      // Legacy: nur gleiche Seite prüfen (Kanäle sind disjunkt). Panelbasiert:
+      // ALLE Paare — ein Überlauf über die Flächengrenze hinaus ist ein Fehler.
+      if (!panelRects && a.side !== b.side) continue;
 
       const netOv = rectOverlap(a.rect, b.rect);
       if (netOv.ow > 0.5 && netOv.oh > 0.5) {
         const mover = b.locked && !a.locked ? a : b;
-        const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
+        const spot = findNonOverlappingSpot(
+          mover,
+          sameChannelModules(mover),
+          flapW,
+          flapH,
+          rightOrigin,
+          nz,
+          true,
+          false,
+          spotSearch,
+          spotChannelOf(mover),
+        );
         const fix: Finding['fix'] = spot
           ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
-          : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(netOv.ow) + 12) };
+          : widenFixFor(mover, Math.ceil(netOv.ow) + 12);
         findings.push({
           ruleId: 'V-G-21',
           severity: 'error',
@@ -1134,10 +1383,21 @@ function layout(
         const minOverlap = Math.min(seamOv.ow, seamOv.oh);
         if (minOverlap > nz + 0.5) {
           const mover = b.locked && !a.locked ? a : b;
-          const spot = findNonOverlappingSpot(mover, placedInterior, flapW, flapH, rightOrigin, nz, true, false, spotSearch);
+          const spot = findNonOverlappingSpot(
+            mover,
+            sameChannelModules(mover),
+            flapW,
+            flapH,
+            rightOrigin,
+            nz,
+            true,
+            false,
+            spotSearch,
+            spotChannelOf(mover),
+          );
           const fix: Finding['fix'] = spot
             ? { kind: 'moveModuleFree', moduleId: mover.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm }
-            : { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(minOverlap)) };
+            : widenFixFor(mover, Math.ceil(minOverlap));
           findings.push({
             ruleId: 'V-G-23',
             severity: 'warn',
@@ -1158,21 +1418,33 @@ function layout(
 
   for (const pm of placedInterior) {
     if (outOfBoundsIds.has(pm.instanceId)) continue;
-    if (!pm.freePositioned && (overflowH > 0 || rowOverflowSide.has(`${pm.rowId}:${pm.side}`))) continue;
-    const origin = pm.side === 'right' ? rightOrigin : 0;
+    const chP = channelOfPlaced(pm);
+    if (!pm.freePositioned && (overflowH > 0 || rowOverflowSide.has(`${pm.rowId}:${chP.key}`))) continue;
+    const origin = chP.originX;
     const clipLeft = Math.max(0, origin - pm.seamRect.x);
-    const clipRight = Math.max(0, pm.seamRect.x + pm.seamRect.w - (origin + flapW));
+    const clipRight = Math.max(0, pm.seamRect.x + pm.seamRect.w - (origin + chP.width));
     const clipTop = Math.max(0, 0 - pm.seamRect.y);
-    const clipBottom = Math.max(0, pm.seamRect.y + pm.seamRect.h - flapH);
+    const clipBottom = Math.max(0, pm.seamRect.y + pm.seamRect.h - chP.height);
     const maxClip = Math.max(clipLeft, clipRight, clipTop, clipBottom);
     if (maxClip <= 0.5) continue;
 
-    const spot = findNonOverlappingSpot(pm, placedInterior, flapW, flapH, rightOrigin, nz, false, true, spotSearch);
+    const spot = findNonOverlappingSpot(
+      pm,
+      sameChannelModules(pm),
+      flapW,
+      flapH,
+      rightOrigin,
+      nz,
+      false,
+      true,
+      spotSearch,
+      spotChannelOf(pm),
+    );
     let fix: Finding['fix'];
     if (spot) {
       fix = { kind: 'moveModuleFree', moduleId: pm.instanceId, side: spot.side, xMm: spot.xMm, yMm: spot.yMm };
     } else if (clipLeft > 0 || clipRight > 0) {
-      fix = { kind: 'widenBase', toMm: Math.round(flapW + Math.ceil(clipLeft + clipRight)) };
+      fix = widenFixFor(pm, Math.ceil(clipLeft + clipRight));
     } else {
       fix = { kind: 'growHeight', toMm: Math.round(flapH + Math.ceil(clipTop + clipBottom)) };
     }
@@ -1348,10 +1620,18 @@ function layout(
     });
   }
 
-  // V-G-16: Bund-/Tiefen-Kapazität gegen gefaltetes Innen-Volumen
+  // V-G-16: Bund-/Tiefen-Kapazität gegen gefaltetes Innen-Volumen.
+  // Panelbasiert ist `d.spineW` bewusst 0 (kein eigener Rückenstreifen im
+  // Layout) — die Bundkapazität liefert dann die erklärte Faltbreite
+  // `spineWidthMm` der Basis (sonst wie bisher die Fläche).
   if (interiorModules.length > 0 && d.bulkAgainst !== 'none') {
     const bulk = computeSpineBulk(interiorModules, normBase.hasLining);
-    const availCapacity = d.bulkAgainst === 'depth' ? (normBase.depthMm ?? 80) : d.spineW;
+    const availCapacity =
+      d.bulkAgainst === 'depth'
+        ? (normBase.depthMm ?? 80)
+        : panelRects
+          ? (normBase.spineWidthMm ?? 0)
+          : d.spineW;
     const deficit = bulk.requiredSpineMm - availCapacity;
     if (deficit > 0) {
       const hard = deficit >= 8 || (bulk.leftBulkMm > 0 && bulk.rightBulkMm > 0 && deficit >= 4);
@@ -2450,8 +2730,9 @@ export function construct(input: Project): Construction {
       fillLeftPct: r.fillLeftPct,
       fillRightPct: r.fillRightPct,
       fillPct: r.fillPct,
-      overflowLeftMm: Math.max(0, r.usedLeft - availW),
-      overflowRightMm: Math.max(0, r.usedRight - availW),
+      channelFills: r.channelFills,
+      overflowLeftMm: Math.max(0, r.usedLeft - r.availLeft),
+      overflowRightMm: Math.max(0, r.usedRight - r.availRight),
     })),
     totalRowHeightMm: effectiveHeightMm,
     availHeightMm: availH,

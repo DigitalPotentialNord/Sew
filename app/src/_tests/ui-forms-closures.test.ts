@@ -130,8 +130,8 @@ describe('UI-Render-Verträge: 24 Formen, Maßsteuerung, Snap-on & Zuschnitt', (
     const src = readFileSync(join(__dirname, '../ui/Properties.tsx'), 'utf8');
     expect(src).toContain('const minX = Math.max(margin, Math.ceil(ea.left))');
     expect(src).toContain('const minY = Math.max(margin, Math.ceil(ea.top))');
-    expect(src).toContain('d.faceW - Math.max(margin, ea.right) - placed.rect.w');
-    expect(src).toContain('d.faceH - Math.max(margin, ea.bottom) - placed.rect.h');
+    expect(src).toContain('faceW - Math.max(margin, ea.right) - placed.rect.w');
+    expect(src).toContain('faceH - Math.max(margin, ea.bottom) - placed.rect.h');
     // Die Spinner dürfen nicht mehr die alten Pauschalwerte verwenden.
     expect(src).not.toMatch(/label=\{t\('props\.posX'\)\}[\s\S]{0,200}min=\{0\}/);
   });

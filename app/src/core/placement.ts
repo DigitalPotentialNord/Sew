@@ -8,7 +8,7 @@
  */
 import { clamp, mm, rect, type Rect } from './geometry';
 import { construct, isExteriorModule, isFreePositioned, occupied, type Construction, type Instance, type Project } from './construction';
-import { anchorsFor, designView, normalizeBase } from './forms';
+import { anchorsFor, designView, normalizeBase, panelChannels, type PanelChannel } from './forms';
 import { findingKey, relocateInModules } from './fixes';
 import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
@@ -20,16 +20,38 @@ export interface PlacementTarget {
   readonly rowId: string;
   /** 0-basierter Index INNERHALB von `(rowId, side)`. */
   readonly index: number;
+  /** Ziel-Fläche bei panelbasierten Projekten (sonst ableitend aus `side`). */
+  readonly panelId?: string;
 }
 
 export interface FreePlacementTarget {
   readonly side: Side;
-  /** X in mm relativ zum linken Rand der eigenen Innenfläche (`side`). */
+  /** X in mm relativ zum linken Rand der eigenen Fläche (panelbasiert: des Panels). */
   readonly xMm: number;
   /** Y in mm relativ zum oberen Panelrand. */
   readonly yMm: number;
+  /** Ziel-Fläche bei panelbasierten Projekten — `xMm` ist dann panel-relativ. */
+  readonly panelId?: string;
   /** Optional: sanfter Platztausch beim direkten Ablegen auf einem ungesperrten Modul. */
   readonly swapWithId?: string;
+}
+
+/** Panel-Kanäle der Basis (null bei Legacy-Projekten ohne Panels). */
+function channelsOf(p: Project): readonly PanelChannel[] | null {
+  return panelChannels(normalizeBase(p.base));
+}
+
+/** Kanal eines Moduls/Placements: `panelId` hat Vorrang, sonst leitet `side` ab. */
+function channelOf(
+  channels: readonly PanelChannel[],
+  inst: { readonly side: Side; readonly panelId?: string },
+): PanelChannel {
+  if (inst.panelId) {
+    const hit = channels.find((ch) => ch.id === inst.panelId);
+    if (hit) return hit;
+  }
+  const idx = inst.side === 'right' ? channels.length - 1 : 0;
+  return channels[idx]!;
 }
 
 export type AlignKind = 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom';
@@ -117,18 +139,60 @@ export function relocateModule(p: Project, moduleId: string, target: PlacementTa
   if (!inst || inst.locked) return p;
   if (!p.rows.some((r) => r.id === target.rowId)) return p;
 
-  const sameSlot = p.modules.filter((m) => m.rowId === target.rowId && m.side === target.side);
+  // Ziel-Kanal explizit auflösen (Regression C): Bei drei oder mehr Flächen
+  // ist `side` allein nicht eindeutig — das Bucketing und die Zuordnung des
+  // verschobenen Moduls hängen an der Flächen-ID.
+  const channels = channelsOf(p);
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
+    if (!channels) return m.side;
+    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+  };
+  const targetChannelId = channels
+    ? target.panelId ??
+      (inst.side !== target.side ? channelIdOf({ side: target.side }) : channelIdOf(inst))
+    : undefined;
+  const keyOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+    channels ? channelIdOf(m) : m.side;
+
+  const sameSlot = p.modules.filter(
+    (m) => m.rowId === target.rowId && (targetChannelId === undefined ? m.side === target.side : keyOf(m) === targetChannelId),
+  );
   const currentIdx = sameSlot.findIndex((m) => m.id === moduleId);
   const maxIdx = currentIdx >= 0 ? sameSlot.length - 1 : sameSlot.length;
   const clampedIdx = Math.round(clamp(target.index, 0, Math.max(0, maxIdx)));
 
-  if (inst.rowId === target.rowId && inst.side === target.side && currentIdx === clampedIdx && !isFreePositioned(inst)) {
+  const samePanel = targetChannelId === undefined || inst.panelId === targetChannelId;
+  if (
+    inst.rowId === target.rowId &&
+    inst.side === target.side &&
+    samePanel &&
+    currentIdx === clampedIdx &&
+    !isFreePositioned(inst)
+  ) {
     return p;
   }
 
-  const nextModules = relocateInModules(p.modules, moduleId, target.side, target.rowId, clampedIdx).map((m) => {
-    if (m.id !== moduleId || !isFreePositioned(m)) return m;
-    const { xMm: _x, yMm: _y, ...rest } = m;
+  const nextModules = relocateInModules(
+    p.modules,
+    moduleId,
+    target.side,
+    target.rowId,
+    clampedIdx,
+    channels ? { channelKeyOf: channelIdOf, targetChannelId } : undefined,
+  ).map((m) => {
+    if (m.id !== moduleId) return m;
+    // Ziel-Fläche (panelbasiert) mitziehen; ohne Kanal-Auflösung die alte
+    // panelId streichen (sonst bliebe das Modul dort liegen).
+    let withPanel: Instance = m;
+    if (targetChannelId !== undefined) withPanel = { ...m, panelId: targetChannelId };
+    else if (m.panelId !== undefined) {
+      const { panelId: _drop, ...rest } = m;
+      void _drop;
+      withPanel = rest as Instance;
+    }
+    if (!isFreePositioned(withPanel)) return withPanel;
+    const { xMm: _x, yMm: _y, ...rest } = withPanel;
     return rest;
   });
   return { ...p, modules: nextModules };
@@ -141,11 +205,27 @@ export function relocateModule(p: Project, moduleId: string, target: PlacementTa
  */
 export function insertModuleAt(p: Project, inst: Instance, target: PlacementTarget): Project {
   const rowId = p.rows.some((r) => r.id === target.rowId) ? target.rowId : (p.rows[0]?.id ?? target.rowId);
-  const placed: Instance = { ...inst, rowId, side: target.side };
+  // Kanal-Bucketing (Regression C): Slot = (rowId, Fläche) bei Panels.
+  const channels = channelsOf(p);
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
+    if (!channels) return m.side;
+    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+  };
+  const targetChannelId = channels
+    ? target.panelId ?? channelIdOf({ side: target.side })
+    : undefined;
+  const placed: Instance = {
+    ...inst,
+    rowId,
+    side: target.side,
+    ...(targetChannelId !== undefined ? { panelId: targetChannelId } : {}),
+  };
   const sameSlotIndices: number[] = [];
   for (let i = 0; i < p.modules.length; i++) {
     const m = p.modules[i]!;
-    if (m.rowId === rowId && m.side === target.side) sameSlotIndices.push(i);
+    const inSlot = channels ? channelIdOf(m) === targetChannelId : m.side === target.side;
+    if (m.rowId === rowId && inSlot) sameSlotIndices.push(i);
   }
   const clamped = Math.round(clamp(target.index, 0, sameSlotIndices.length));
   if (clamped >= sameSlotIndices.length) {
@@ -221,7 +301,27 @@ export function resolveDropTarget(
   const spineEnd = rightOrigin;
   const spineMid = (spineStart + spineEnd) / 2;
   const spineZone = spineW > 0 && worldX > spineStart && worldX < spineEnd;
-  const side: Side = worldX >= spineMid ? 'right' : 'left';
+
+  // Ziel-Kanal (Regression C): panelbasiert die Fläche unter `worldX`,
+  // sonst die Innenfläche links/rechts über den Falz.
+  const channels = channelsOf(p);
+  let side: Side;
+  let panelId: string | undefined;
+  let chanOrigin: number;
+  let chanW: number;
+  if (channels) {
+    let idx = channels.findIndex((ch) => worldX >= ch.xMm && worldX < ch.xMm + ch.widthMm);
+    if (idx < 0) idx = worldX < channels[0]!.xMm ? 0 : channels.length - 1;
+    const ch = channels[idx]!;
+    panelId = ch.id;
+    side = channels.length > 1 && idx === channels.length - 1 ? 'right' : 'left';
+    chanOrigin = ch.xMm;
+    chanW = ch.widthMm;
+  } else {
+    side = worldX >= spineMid ? 'right' : 'left';
+    chanOrigin = side === 'right' ? spineEnd : 0;
+    chanW = faceW;
+  }
 
   const bands = computeRowBands(p, c);
   let chosen = bands[0];
@@ -239,10 +339,12 @@ export function resolveDropTarget(
   const rowId = chosen?.id ?? p.rows[0]?.id ?? 'r1';
   const rowName = chosen?.name ?? p.rows[0]?.name ?? '';
 
-  // Nur Geschwister auf DERSELBEN Seite und Zeile betrachten (behebt den
-  // alten Mixed-Side-Index-Bug).
+  // Nur Geschwister auf DERSELBEN Fläche und Zeile betrachten (behebt den
+  // alten Mixed-Side-Index-Bug); panelbasiert zählt die Fläche, nicht `side`.
+  const sameChan = (m: { readonly side: Side; readonly panelId?: string }): boolean =>
+    channels ? channelOf(channels, m).id === panelId! : m.side === side;
   const siblings = c.modules
-    .filter((m) => !m.exterior && m.rowId === rowId && m.side === side && m.instanceId !== options.excludeModuleId)
+    .filter((m) => !m.exterior && m.rowId === rowId && sameChan(m) && m.instanceId !== options.excludeModuleId)
     .sort((a, b) => a.rect.x - b.rect.x);
 
   let index = 0;
@@ -250,7 +352,7 @@ export function resolveDropTarget(
     if (worldX > s.rect.x + s.rect.w / 2) index += 1;
   }
 
-  const sideStartX = side === 'right' ? spineEnd + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
+  const sideStartX = chanOrigin + PRACTICE.edgeMarginMm;
   let lineX = sideStartX;
   if (siblings.length > 0) {
     if (index === 0) lineX = siblings[0]!.rect.x;
@@ -283,26 +385,33 @@ export function resolveDropTarget(
     const probeXs = [lineX, worldX];
     if (options.movingDim) probeXs.push(lineX + options.movingDim.w);
 
-    const xCandidates: readonly { readonly pos: number; readonly kind: SnapGuide['kind'] }[] = [
-      { pos: spineMid, kind: 'spine' },
-      ...(spineW > 0
-        ? [
-            { pos: spineStart, kind: 'spine' as const },
-            { pos: spineEnd, kind: 'spine' as const },
-          ]
-        : []),
-      { pos: PRACTICE.edgeMarginMm, kind: 'margin' },
-      { pos: faceW - PRACTICE.edgeMarginMm, kind: 'margin' },
-      { pos: spineEnd + PRACTICE.edgeMarginMm, kind: 'margin' },
-      { pos: bookW - PRACTICE.edgeMarginMm, kind: 'margin' },
-    ];
+    const xCandidates: readonly { readonly pos: number; readonly kind: SnapGuide['kind'] }[] = channels
+      ? [
+          { pos: chanOrigin + PRACTICE.edgeMarginMm, kind: 'margin' },
+          { pos: chanOrigin + chanW - PRACTICE.edgeMarginMm, kind: 'margin' },
+          { pos: chanOrigin + chanW / 2, kind: 'center' },
+          ...(channels.length > 1 ? channels.slice(1).map((ch) => ({ pos: ch.xMm, kind: 'spine' as const })) : []),
+        ]
+      : [
+          { pos: spineMid, kind: 'spine' },
+          ...(spineW > 0
+            ? [
+                { pos: spineStart, kind: 'spine' as const },
+                { pos: spineEnd, kind: 'spine' as const },
+              ]
+            : []),
+          { pos: PRACTICE.edgeMarginMm, kind: 'margin' },
+          { pos: faceW - PRACTICE.edgeMarginMm, kind: 'margin' },
+          { pos: spineEnd + PRACTICE.edgeMarginMm, kind: 'margin' },
+          { pos: bookW - PRACTICE.edgeMarginMm, kind: 'margin' },
+        ];
     for (const cand of xCandidates) {
       if (probeXs.some((px) => Math.abs(px - cand.pos) < tol)) addX(cand.pos, cand.kind);
     }
 
     // Echte vertikale Fluchtlinien zu Modulkanten anderer Zeilen derselben Seite
     for (const other of c.modules) {
-      if (other.exterior || other.instanceId === options.excludeModuleId || other.rowId === rowId || other.side !== side) continue;
+      if (other.exterior || other.instanceId === options.excludeModuleId || other.rowId === rowId || !sameChan(other)) continue;
       const edges = [other.rect.x, other.rect.x + other.rect.w, other.rect.x + other.rect.w / 2];
       for (const edge of edges) {
         if (probeXs.some((px) => Math.abs(px - edge) < 4)) addX(edge, 'module');
@@ -317,7 +426,7 @@ export function resolveDropTarget(
   }
 
   return {
-    target: { side, rowId, index },
+    target: { side, rowId, index, ...(panelId !== undefined ? { panelId } : {}) },
     spineZone,
     insertionLine: { x: lineX, y: lineY, h: lineH },
     guides,
@@ -346,6 +455,7 @@ function buildEvaluation(
   focusModuleId: string,
   targetSide: Side,
   targetRowId: string,
+  targetPanelId?: string,
 ): PlacementEvaluation {
   const after = candidateProject === beforeProject ? before : construct(candidateProject);
   const errDiff = diffFindings(before.findings, after.findings, 'error');
@@ -366,9 +476,31 @@ function buildEvaluation(
   const availW = candD.faceW - 2 * PRACTICE.edgeMarginMm;
   const availH = candD.faceH - 2 * PRACTICE.edgeMarginMm;
   const targetRow = after.rows.find((r) => r.id === targetRowId);
-  const usedSide = targetRow ? (targetSide === 'right' ? targetRow.usedRight : targetRow.usedLeft) : 0;
-  const targetFillPct = availW > 0 ? Math.round((usedSide / availW) * 100) : 0;
-  const freeWidthMm = Math.round(availW - usedSide);
+  // Ziel-Belegung: panelbasiert über die Ziel-Fläche (auch mittlere Panels),
+  // sonst wie bisher über `side` (usedLeft/usedRight).
+  const candChannels = channelsOf(candidateProject);
+  const chanTarget = candChannels
+    ? channelOf(candChannels, { side: targetSide, panelId: targetPanelId })
+    : null;
+  let usedSide: number;
+  let chanAvail: number;
+  if (candChannels && chanTarget) {
+    usedSide = after.modules
+      .filter(
+        (m) =>
+          !m.exterior &&
+          !m.freePositioned &&
+          m.rowId === targetRowId &&
+          channelOf(candChannels, m).id === chanTarget.id,
+      )
+      .reduce((s, m) => s + m.rect.w, 0);
+    chanAvail = Math.max(0, chanTarget.widthMm - 2 * PRACTICE.edgeMarginMm);
+  } else {
+    usedSide = targetRow ? (targetSide === 'right' ? targetRow.usedRight : targetRow.usedLeft) : 0;
+    chanAvail = availW;
+  }
+  const targetFillPct = chanAvail > 0 ? Math.round((usedSide / chanAvail) * 100) : 0;
+  const freeWidthMm = Math.round(chanAvail - usedSide);
   const totalH = after.rows.reduce((sum, r) => sum + (r.usedMm > 0 ? r.rect.h : 0), 0);
   const targetHeightFillPct = availH > 0 ? Math.round((totalH / availH) * 100) : 0;
   const freeHeightMm = Math.round(availH - totalH);
@@ -508,7 +640,7 @@ export function evaluateMove(
     };
   }
   const candidate = relocateModule(p, moduleId, target);
-  return buildEvaluation(p, before, candidate, moduleId, target.side, target.rowId);
+  return buildEvaluation(p, before, candidate, moduleId, target.side, target.rowId, target.panelId);
 }
 
 /** Bewertet das Einfügen eines neuen Moduls an einem konkreten Ziel-Slot. */
@@ -532,7 +664,7 @@ export function evaluateAdd(
     locked: false,
   };
   const candidate = insertModuleAt(p, inst, target);
-  return buildEvaluation(p, before, candidate, tempId, target.side, target.rowId);
+  return buildEvaluation(p, before, candidate, tempId, target.side, target.rowId, target.panelId);
 }
 
 /** Bewertet eine Live-Größenänderung (Resize-Griff) streng gegen `construct()`. */
@@ -551,7 +683,7 @@ export function evaluateResize(
     ...p,
     modules: p.modules.map((m) => (m.id === moduleId ? { ...m, params: { ...m.params, ...nextParams } } : m)),
   };
-  return buildEvaluation(p, before, candidate, moduleId, inst.side, inst.rowId);
+  return buildEvaluation(p, before, candidate, moduleId, inst.side, inst.rowId, inst.panelId);
 }
 
 /** Berechnet das erwartete Modulmaß (mm) für Vorschau / Drag aus der Bibliothek. */
@@ -647,12 +779,35 @@ export function suggestRepairMove(
   if (!inst || inst.locked || moduleDef(inst.typeId).exterior) return null;
   const before = beforeConstruction ?? construct(p);
   const candidates: PlacementCandidate[] = [];
+  const channels = channelsOf(p);
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
+    if (!channels) return m.side;
+    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+  };
 
-  for (const side of ['left', 'right'] as const) {
+  // Ziel-Flächen: Kanäle bei Panels, sonst die zwei Innenflächen (Regression C).
+  const areas: { readonly side: Side; readonly panelId?: string }[] = channels
+    ? channels.map((ch, i) => ({
+        side: (i === channels.length - 1 ? 'right' : 'left') as Side,
+        panelId: ch.id,
+      }))
+    : [
+        { side: 'left' as Side },
+        { side: 'right' as Side },
+      ];
+  const keyOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+    channels ? channelIdOf(m) : m.side;
+  for (const area of areas) {
     for (const row of p.rows) {
-      if (side === inst.side && row.id === inst.rowId) continue;
-      const count = p.modules.filter((m) => m.rowId === row.id && m.side === side && m.id !== moduleId).length;
-      const target: PlacementTarget = { side, rowId: row.id, index: count };
+      if (keyOf(area) === keyOf(inst) && row.id === inst.rowId) continue;
+      const count = p.modules.filter((m) => m.rowId === row.id && keyOf(m) === keyOf(area) && m.id !== moduleId).length;
+      const target: PlacementTarget = {
+        side: area.side,
+        rowId: row.id,
+        index: count,
+        ...(area.panelId !== undefined ? { panelId: area.panelId } : {}),
+      };
       const evaluation = evaluateMove(p, moduleId, target, before);
       const strictlyBetter =
         evaluation.errorsAfter < evaluation.errorsBefore ||
@@ -691,8 +846,8 @@ export function optimizeLayout(p: Project): LayoutOptimizationResult {
     const overflowRows = new Set(
       currentC.rows
         .filter((r) => {
-          const availW = current.base.widthMm - 2 * PRACTICE.edgeMarginMm;
-          return r.usedLeft > availW || r.usedRight > availW;
+          // Kanal-Verfügbarkeit statt globaler Σ (Regression C).
+          return r.usedLeft > r.availLeft || r.usedRight > r.availRight;
         })
         .map((r) => r.id),
     );
@@ -748,9 +903,13 @@ export const ZERO_RECT: Rect = rect(0, 0, 0, 0);
 
 // ─── Freie 2D-Positionierung (mit Falz-Schutz, Magnet-Guides & Smart-Swap) ───
 
-function localOrigin(p: Project, side: Side): number {
-  const { rightOrigin } = faceDims(p);
-  return side === 'right' ? rightOrigin : 0;
+function localOrigin(p: Project, side: Side, panelId?: string): number {
+  const channels = channelsOf(p);
+  if (channels) return channelOf(channels, { side, panelId }).xMm;
+  const { rightOrigin, bookW } = faceDims(p);
+  // Ohne rechte Hälfte (Legacy-Einzelmatte) beginnt ALLES bei 0 — sonst
+  // läge der Ursprung außerhalb der gezeichneten Fläche.
+  return side === 'right' && rightOrigin < bookW - 0.5 ? rightOrigin : 0;
 }
 
 /**
@@ -767,7 +926,7 @@ export function materializeAllPositions(p: Project, c?: Construction): Project {
       if (isExteriorModule(m.typeId) || isFreePositioned(m)) return m;
       const pm = byId.get(m.id);
       if (!pm || pm.exterior) return m;
-      const origin = localOrigin(p, pm.side);
+      const origin = localOrigin(p, pm.side, pm.panelId);
       return {
         ...m,
         xMm: Math.round(pm.rect.x - origin),
@@ -802,7 +961,7 @@ export function materializeAffectedPositions(p: Project, c: Construction, moving
         if (!prev) return m;
         return {
           ...m,
-          xMm: Math.round(prev.rect.x - localOrigin(p, prev.side)),
+          xMm: Math.round(prev.rect.x - localOrigin(p, prev.side, prev.panelId)),
           yMm: Math.round(prev.rect.y),
         };
       }),
@@ -834,7 +993,7 @@ export function materializeAffectedPositions(p: Project, c: Construction, moving
       if (!prev) return m;
       return {
         ...m,
-        xMm: Math.round(prev.rect.x - localOrigin(p, prev.side)),
+        xMm: Math.round(prev.rect.x - localOrigin(p, prev.side, prev.panelId)),
         yMm: Math.round(prev.rect.y),
       };
     }),
@@ -876,15 +1035,26 @@ export function moveModuleFree(
       if (pmA && pmB) {
         const baseP = materializeAllPositions(p, before);
         const { faceW: flapW, faceH: flapH } = faceDims(p);
-        const aX = Math.round(clamp(pmB.rect.x - localOrigin(p, pmB.side), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pmA.rect.w)));
-        const aY = Math.round(clamp(pmB.rect.y, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pmA.rect.h)));
-        const bX = Math.round(clamp(pmA.rect.x - localOrigin(p, pmA.side), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - pmB.rect.w)));
-        const bY = Math.round(clamp(pmA.rect.y, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, flapH - PRACTICE.edgeMarginMm - pmB.rect.h)));
+        const swapChannels = channelsOf(p);
+        // Jedes Modul rückt in den Kanal des Gegenübers (panelbasiert die
+        // Fläche, sonst die Innenfläche) — Clamps gelten dort.
+        const chIntoA = swapChannels ? channelOf(swapChannels, pmB) : null;
+        const chIntoB = swapChannels ? channelOf(swapChannels, pmA) : null;
+        const wA = chIntoA ? chIntoA.widthMm : flapW;
+        const hA = chIntoA ? chIntoA.heightMm : flapH;
+        const wB = chIntoB ? chIntoB.widthMm : flapW;
+        const hB = chIntoB ? chIntoB.heightMm : flapH;
+        const aX = Math.round(clamp(pmB.rect.x - localOrigin(p, pmB.side, pmB.panelId), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, wA - PRACTICE.edgeMarginMm - pmA.rect.w)));
+        const aY = Math.round(clamp(pmB.rect.y, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, hA - PRACTICE.edgeMarginMm - pmA.rect.h)));
+        const bX = Math.round(clamp(pmA.rect.x - localOrigin(p, pmA.side, pmA.panelId), PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, wB - PRACTICE.edgeMarginMm - pmB.rect.w)));
+        const bY = Math.round(clamp(pmA.rect.y, PRACTICE.edgeMarginMm, Math.max(PRACTICE.edgeMarginMm, hB - PRACTICE.edgeMarginMm - pmB.rect.h)));
         return {
           ...baseP,
           modules: baseP.modules.map((m) => {
-            if (m.id === moduleId) return { ...m, side: pmB.side, xMm: aX, yMm: aY };
-            if (m.id === other.id) return { ...m, side: pmA.side, xMm: bX, yMm: bY };
+            if (m.id === moduleId)
+              return { ...m, side: pmB.side, ...(chIntoA ? { panelId: chIntoA.id } : {}), xMm: aX, yMm: aY };
+            if (m.id === other.id)
+              return { ...m, side: pmA.side, ...(chIntoB ? { panelId: chIntoB.id } : {}), xMm: bX, yMm: bY };
             return m;
           }),
         };
@@ -895,9 +1065,15 @@ export function moveModuleFree(
   const nextX = Math.round(target.xMm);
   const nextY = Math.round(target.yMm);
   const curPlaced = before.modules.find((m) => m.instanceId === moduleId);
+  // Kanalvergleich (nicht nur `side`): bei Panels kann dieselbe Seite auf
+  // mehreren Flächen liegen — ein Ziel-Wechsel ist dann eine echte Bewegung.
+  const moveChannels = channelsOf(p);
+  const sameChannel = moveChannels
+    ? channelOf(moveChannels, inst).id === channelOf(moveChannels, { side: target.side, panelId: target.panelId }).id
+    : inst.side === target.side;
   if (
     curPlaced &&
-    inst.side === target.side &&
+    sameChannel &&
     isFreePositioned(inst) &&
     Math.round(inst.xMm) === nextX &&
     Math.round(inst.yMm) === nextY
@@ -909,7 +1085,9 @@ export function moveModuleFree(
   return {
     ...stabilized,
     modules: stabilized.modules.map((m) =>
-      m.id === moduleId ? { ...m, side: target.side, xMm: nextX, yMm: nextY } : m,
+      m.id === moduleId
+        ? { ...m, side: target.side, ...(target.panelId ? { panelId: target.panelId } : {}), xMm: nextX, yMm: nextY }
+        : m,
     ),
   };
 }
@@ -919,6 +1097,7 @@ export function insertModuleFree(p: Project, inst: Instance, target: FreePlaceme
   const placed: Instance = {
     ...inst,
     side: target.side,
+    ...(target.panelId ? { panelId: target.panelId } : {}),
     xMm: Math.round(target.xMm),
     yMm: Math.round(target.yMm),
   };
@@ -948,17 +1127,51 @@ export function resolveFreeDropTarget(
     readonly allowSwap?: boolean;
   },
 ): ResolvedFreeDropTarget {
-  const { faceW: flapW, faceH: flapH, spineW } = faceDims(p);
-  const spineStart = flapW;
-  const spineEnd = flapW + spineW;
-  const spineMid = (spineStart + spineEnd) / 2;
+  const { faceW: flapW, faceH: flapH, spineW, rightOrigin, bookW } = faceDims(p);
   const nz = p.settings.seamAllowanceMm;
   const { w, h } = options.movingDim;
-
   const centerX = rawWorldX + w / 2;
-  const spineZone = spineW > 0 && rawWorldX + w > spineStart && rawWorldX < spineEnd;
-  const side: Side = centerX >= spineMid ? 'right' : 'left';
-  const origin = side === 'right' ? spineEnd : 0;
+
+  // Ziel-Kanal: bei panelbasierten Projekten die Fläche unter der Modulmitte
+  // (`xMm` wird panel-relativ zurückgegeben), sonst die Innenfläche links/
+  // rechts wie bisher — ohne rechte Hälfte (Einzelmatte) beginnt ALLES bei 0.
+  const channels = channelsOf(p);
+  const rightHalf = rightOrigin < bookW - 0.5;
+  let side: Side;
+  let origin: number;
+  let chanW: number;
+  let chanH: number;
+  let panelId: string | undefined;
+  let spineZone: boolean;
+  let spineStart = flapW;
+  let spineEnd = flapW + spineW;
+  let spineMid = flapW;
+
+  if (channels) {
+    let idx = channels.findIndex((ch) => centerX >= ch.xMm && centerX < ch.xMm + ch.widthMm);
+    if (idx < 0) idx = centerX < channels[0]!.xMm ? 0 : channels.length - 1;
+    const ch = channels[idx]!;
+    panelId = ch.id;
+    origin = ch.xMm;
+    chanW = ch.widthMm;
+    chanH = ch.heightMm;
+    side = channels.length > 1 && idx === channels.length - 1 ? 'right' : 'left';
+    spineZone = false;
+  } else {
+    spineStart = flapW;
+    spineEnd = flapW + spineW;
+    spineMid = (spineStart + spineEnd) / 2;
+    spineZone = spineW > 0 && rawWorldX + w > spineStart && rawWorldX < spineEnd;
+    side = centerX >= spineMid ? 'right' : 'left';
+    if (side === 'right' && !rightHalf) side = 'left';
+    origin = side === 'right' ? spineEnd : 0;
+    chanW = flapW;
+    chanH = flapH;
+  }
+
+  /** Gleicher Kanal? (Legacy: gleiche Seite — außer Einzelmatte: alles ein Kanal.) */
+  const sameChan = (m: { readonly side: Side; readonly panelId?: string }): boolean =>
+    channels ? channelOf(channels, m).id === panelId! : rightHalf ? m.side === side : true;
 
   let localX = rawWorldX - origin;
   let localY = rawWorldY;
@@ -966,15 +1179,15 @@ export function resolveFreeDropTarget(
   // Falz-Schutz: beim Ziehen über den Mittel-Falz sanft auf die Nutzfläche der Zielseite drücken
   if (spineZone) {
     if (side === 'left') {
-      localX = Math.min(localX, Math.max(PRACTICE.edgeMarginMm, flapW - PRACTICE.edgeMarginMm - w));
+      localX = Math.min(localX, Math.max(PRACTICE.edgeMarginMm, chanW - PRACTICE.edgeMarginMm - w));
     } else {
       localX = Math.max(localX, PRACTICE.edgeMarginMm);
     }
   }
 
-  // Im physischen Seitenrahmen halten (damit kein Modul außerhalb des Blatts verschwindet)
-  localX = clamp(localX, 0, Math.max(0, flapW - w));
-  localY = clamp(localY, 0, Math.max(0, flapH - h));
+  // Im physischen Rahmen des Ziel-Kanals halten (kein Modul verschwindet außerhalb)
+  localX = clamp(localX, 0, Math.max(0, chanW - w));
+  localY = clamp(localY, 0, Math.max(0, chanH - h));
 
   const movingEA = options.movingTypeId
     ? rotateEdgeAllowances(
@@ -996,7 +1209,7 @@ export function resolveFreeDropTarget(
       (m) =>
         !m.exterior &&
         m.instanceId !== options.excludeModuleId &&
-        m.side === side &&
+        sameChan(m) &&
         !m.locked &&
         worldProbeCX >= m.rect.x + 4 &&
         worldProbeCX <= m.rect.x + m.rect.w - 4 &&
@@ -1023,12 +1236,12 @@ export function resolveFreeDropTarget(
       if (dist <= tol) xCands.push({ targetPos: targetLocalX, guideWorldPos: guideWorldX, kind, dist });
     };
 
-    // Seitenränder, Nahtzugaben-Ränder & Seitenmitte
+    // Kanalränder, Nahtzugaben-Ränder & Kanalmitte
     pushX(PRACTICE.edgeMarginMm, origin + PRACTICE.edgeMarginMm, 'margin');
-    pushX(flapW - PRACTICE.edgeMarginMm - w, origin + flapW - PRACTICE.edgeMarginMm, 'margin');
-    pushX(flapW / 2 - w / 2, origin + flapW / 2, 'center');
+    pushX(chanW - PRACTICE.edgeMarginMm - w, origin + chanW - PRACTICE.edgeMarginMm, 'margin');
+    pushX(chanW / 2 - w / 2, origin + chanW / 2, 'center');
     if (movingEA.left !== PRACTICE.edgeMarginMm) pushX(movingEA.left, origin + movingEA.left, 'seam');
-    if (movingEA.right !== PRACTICE.edgeMarginMm) pushX(flapW - movingEA.right - w, origin + flapW - movingEA.right, 'seam');
+    if (movingEA.right !== PRACTICE.edgeMarginMm) pushX(chanW - movingEA.right - w, origin + chanW - movingEA.right, 'seam');
 
     const yCands: SnapCand[] = [];
     const pushY = (targetLocalY: number, guideWorldY: number, kind: SnapGuide['kind']): void => {
@@ -1037,10 +1250,10 @@ export function resolveFreeDropTarget(
     };
 
     pushY(PRACTICE.edgeMarginMm, PRACTICE.edgeMarginMm, 'margin');
-    pushY(flapH - PRACTICE.edgeMarginMm - h, flapH - PRACTICE.edgeMarginMm, 'margin');
-    pushY(flapH / 2 - h / 2, flapH / 2, 'center');
+    pushY(chanH - PRACTICE.edgeMarginMm - h, chanH - PRACTICE.edgeMarginMm, 'margin');
+    pushY(chanH / 2 - h / 2, chanH / 2, 'center');
     if (movingEA.top !== PRACTICE.edgeMarginMm) pushY(movingEA.top, movingEA.top, 'seam');
-    if (movingEA.bottom !== PRACTICE.edgeMarginMm) pushY(flapH - movingEA.bottom - h, flapH - movingEA.bottom, 'seam');
+    if (movingEA.bottom !== PRACTICE.edgeMarginMm) pushY(chanH - movingEA.bottom - h, chanH - movingEA.bottom, 'seam');
 
     for (const other of c.modules) {
       if (other.exterior || other.instanceId === options.excludeModuleId) continue;
@@ -1050,7 +1263,7 @@ export function resolveFreeDropTarget(
       pushY(other.rect.y + other.rect.h - h, other.rect.y + other.rect.h, 'module');
       pushY(other.rect.y + other.rect.h / 2 - h / 2, other.rect.y + other.rect.h / 2, 'module');
 
-      if (other.side === side) {
+      if (sameChan(other)) {
         const ox = other.rect.x - origin;
         // X-Flucht auf derselben Seite
         pushX(ox, other.rect.x, 'module');
@@ -1096,14 +1309,15 @@ export function resolveFreeDropTarget(
     }
   }
 
-  const finalX = Math.round(clamp(localX, 0, Math.max(0, flapW - w)));
-  const finalY = Math.round(clamp(localY, 0, Math.max(0, flapH - h)));
+  const finalX = Math.round(clamp(localX, 0, Math.max(0, chanW - w)));
+  const finalY = Math.round(clamp(localY, 0, Math.max(0, chanH - h)));
 
   return {
     target: {
       side,
       xMm: finalX,
       yMm: finalY,
+      ...(panelId !== undefined ? { panelId } : {}),
       ...(swapWithId ? { swapWithId } : {}),
     },
     worldX: origin + finalX,
@@ -1150,7 +1364,7 @@ export function evaluateMoveFree(
     };
   }
   const candidate = moveModuleFree(p, moduleId, target, before);
-  return buildEvaluation(p, before, candidate, moduleId, target.side, inst.rowId);
+  return buildEvaluation(p, before, candidate, moduleId, target.side, inst.rowId, target.panelId);
 }
 
 /** Bewertet das freie 2D-Einfügen eines neuen Moduls aus der Bibliothek streng gegen `construct()`. */
@@ -1171,6 +1385,7 @@ export function evaluateAddFree(
     typeId,
     rowId,
     side: target.side,
+    ...(target.panelId !== undefined ? { panelId: target.panelId } : {}),
     xMm: Math.round(target.xMm),
     yMm: Math.round(target.yMm),
     params: { ...def.defaults, ...(params ?? {}) },
@@ -1178,7 +1393,7 @@ export function evaluateAddFree(
     locked: false,
   };
   const candidate = insertModuleFree(p, inst, target);
-  return buildEvaluation(p, before, candidate, tempId, target.side, rowId);
+  return buildEvaluation(p, before, candidate, tempId, target.side, rowId, target.panelId);
 }
 
 /**
@@ -1198,7 +1413,23 @@ export function findBestFreePlacement(
   const dim = rotation % 180 === 90 ? { w: rawDim.h, h: rawDim.w } : rawDim;
   const { faceW: flapW, faceH: flapH } = faceDims(p);
   const nz = p.settings.seamAllowanceMm;
-  const sides: readonly Side[] = preferredSide === 'left' ? ['left', 'right'] : ['right', 'left'];
+  // Suchbereiche: panelbasiert EIN Bereich pro Fläche, sonst die Innenflächen.
+  const channels = channelsOf(p);
+  const areas: readonly { readonly side: Side; readonly origin: number; readonly w: number; readonly h: number; readonly panelId?: string }[] =
+    channels
+      ? channels.map((ch, i) => ({
+          side: (channels.length > 1 && i === channels.length - 1 ? 'right' : 'left') as Side,
+          origin: ch.xMm,
+          w: ch.widthMm,
+          h: ch.heightMm,
+          panelId: ch.id,
+        }))
+      : (preferredSide === 'left' ? (['left', 'right'] as const) : (['right', 'left'] as const)).map((side) => ({
+          side,
+          origin: localOrigin(p, side),
+          w: flapW,
+          h: flapH,
+        }));
 
   let best: { readonly target: FreePlacementTarget; readonly evaluation: PlacementEvaluation } | null = null;
   const isBetter = (
@@ -1219,13 +1450,16 @@ export function findBestFreePlacement(
     return cand.target.yMm < cur.target.yMm || (cand.target.yMm === cur.target.yMm && cand.target.xMm < cur.target.xMm);
   };
 
-  for (const side of sides) {
-    const origin = localOrigin(p, side);
+  for (const area of areas) {
+    const side = area.side;
+    const origin = area.origin;
     const minX = PRACTICE.edgeMarginMm;
-    const maxX = Math.max(minX, flapW - PRACTICE.edgeMarginMm - dim.w);
+    const maxX = Math.max(minX, area.w - PRACTICE.edgeMarginMm - dim.w);
     const minY = PRACTICE.edgeMarginMm;
-    const maxY = Math.max(minY, flapH - PRACTICE.edgeMarginMm - dim.h);
-    const others = before.modules.filter((m) => !m.exterior && m.side === side);
+    const maxY = Math.max(minY, area.h - PRACTICE.edgeMarginMm - dim.h);
+    const others = before.modules.filter(
+      (m) => !m.exterior && (channels ? channelOf(channels, m).id === area.panelId : m.side === side),
+    );
 
     const xs = new Set<number>([minX, maxX]);
     const ys = new Set<number>([minY, maxY]);
@@ -1252,7 +1486,7 @@ export function findBestFreePlacement(
           return ow > 0.5 && oh > 0.5;
         });
         if (overlaps) continue;
-        const target: FreePlacementTarget = { side, xMm, yMm };
+        const target: FreePlacementTarget = { side, xMm, yMm, ...(area.panelId !== undefined ? { panelId: area.panelId } : {}) };
         const ev = evaluateAddFree(p, typeId, target, params, before, rotation);
         const item = { target, evaluation: ev };
         if (isBetter(item, best)) {
@@ -1266,7 +1500,13 @@ export function findBestFreePlacement(
   }
 
   if (best) return best;
-  const fallback: FreePlacementTarget = { side: preferredSide, xMm: PRACTICE.edgeMarginMm, yMm: PRACTICE.edgeMarginMm };
+  const fbArea = areas.find((a) => a.side === preferredSide) ?? areas[0]!;
+  const fallback: FreePlacementTarget = {
+    side: fbArea.side,
+    xMm: PRACTICE.edgeMarginMm,
+    yMm: PRACTICE.edgeMarginMm,
+    ...(fbArea.panelId !== undefined ? { panelId: fbArea.panelId } : {}),
+  };
   return { target: fallback, evaluation: evaluateAddFree(p, typeId, fallback, params, before, rotation) };
 }
 
@@ -1293,7 +1533,7 @@ export function alignModulesFree(
     const id = unlockedIds[0]!;
     const pm = before.modules.find((m) => m.instanceId === id);
     if (!pm) return p;
-    const origin = localOrigin(p, pm.side);
+    const origin = localOrigin(p, pm.side, pm.panelId);
     const curX = Math.round(pm.rect.x - origin);
     const curY = Math.round(pm.rect.y);
     let xMm = curX;
@@ -1322,7 +1562,7 @@ export function alignModulesFree(
 
   const locals = pms.map((pm) => ({
     pm,
-    lx: Math.round(pm.rect.x - localOrigin(p, pm.side)),
+    lx: Math.round(pm.rect.x - localOrigin(p, pm.side, pm.panelId)),
     ly: Math.round(pm.rect.y),
   }));
   const minLX = Math.min(...locals.map((l) => l.lx));

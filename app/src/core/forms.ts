@@ -21,6 +21,7 @@
  * Snap-on-Anker für Verschlüsse (siehe `anchors.ts`).
  */
 import { mm, type Mm } from './geometry';
+import { computeLinearPanelLayout } from './panels';
 import { LIMITS, PRACTICE } from './practice';
 import type {
   BaseDimKey,
@@ -307,9 +308,16 @@ const stripPiece = (
   material: Mat,
   role: PieceSpec['role'],
   extra: Partial<PieceSpec> = {},
+  /** Panel-Falzkanten (mm, netto) — setzen die Form-Falzkanten AB, wenn Panels die Geometrie bestimmen. */
+  panelFoldLines?: readonly number[],
 ): FormPiece => ({
   spec: cutRect(id, nameKey, d.bookW, d.bookH, nz, material, role, {
-    spineLines: d.spineW > 0 ? [mm(nz + d.faceW), mm(nz + d.rightOrigin)] : [],
+    spineLines:
+      panelFoldLines !== undefined
+        ? panelFoldLines.map((x) => mm(nz + x))
+        : d.spineW > 0
+          ? [mm(nz + d.faceW), mm(nz + d.rightOrigin)]
+          : [],
     ...extra,
   }),
   faces: role === 'lining' ? 'none' : 'both',
@@ -411,9 +419,11 @@ const BOOK: BaseFormDef = {
     bulkAgainst: 'spine',
   }),
   pieces: (b, ctx) => {
-    const d = BOOK.design(b);
-    const out: FormPiece[] = [stripPiece(d, ctx.nz, 'panel-aussen', 'piece.panel-aussen', 'fabric', 'panel', { noteKey: 'note.panel-aussen' })];
-    if (ctx.hasLining) out.push(stripPiece(d, ctx.nz, 'panel-futter', 'piece.panel-futter', 'lining', 'lining', { noteKey: 'note.panel-futter' }));
+    const d = designView(b);
+    const pg = panelGeometry(b);
+    const folds = pg?.mode === 'fold' ? pg.foldLines : pg ? [] : undefined;
+    const out: FormPiece[] = [stripPiece(d, ctx.nz, 'panel-aussen', 'piece.panel-aussen', 'fabric', 'panel', { noteKey: 'note.panel-aussen' }, folds)];
+    if (ctx.hasLining) out.push(stripPiece(d, ctx.nz, 'panel-futter', 'piece.panel-futter', 'lining', 'lining', { noteKey: 'note.panel-futter' }, folds));
     return out;
   },
   extraMaterials: () => [],
@@ -975,12 +985,16 @@ const ROLL_UP: BaseFormDef = {
   ],
   options: [KONTRAST_OPTION],
   derive: (b) => ({ ...b, spineWidthMm: 0 }),
+  // Eine Grundfläche = eine durchgehende Matte (KEINE „in der Mitte gefaltete"
+  // Doppelbreite, keine Mittellinie — Regression A/D). `widthMm` ist die volle
+  // Mattenbreite; bei expliziten Panels überschreibt `designView` mit der
+  // Panel-Geometrie.
   design: (b) => ({
     form: 'roll-up',
     faceW: b.widthMm,
     faceH: b.heightMm,
     spineW: 0,
-    bookW: 2 * b.widthMm,
+    bookW: b.widthMm,
     bookH: b.heightMm,
     rightOrigin: b.widthMm,
     closedW: b.heightMm,
@@ -995,11 +1009,20 @@ const ROLL_UP: BaseFormDef = {
     bulkAgainst: 'none',
   }),
   pieces: (b, ctx) => {
-    const d = ROLL_UP.design(b);
+    // Panelbasiert: Die Panel-Liste bestimmt Breite UND Falzkanten — die alte
+    // „in der Mitte gefaltete Matte" (bookW = 2 × widthMm + Mittellinie) gilt
+    // dann nicht mehr (Regression A/D). Legacy ohne explizite Panels behält
+    // die bisherige Konstruktion, bis das Projekt Panels erhält.
+    const d = designView(b);
+    const pg = panelGeometry(b);
     const nz = ctx.nz;
     const r = Math.min(b.cornerRadiusMm, 30);
     const mat = (id: string, nameKey: LocalizedKey, material: Mat, role: PieceSpec['role']): FormPiece => ({
-      spec: cutRect(id, nameKey, d.bookW, d.faceH, nz, material, role, { spineLines: [mm(nz + d.faceW)], radiusMm: r, noteKey: role === 'panel' ? 'note.roll-up.mat' : undefined }),
+      spec: cutRect(id, nameKey, d.bookW, d.faceH, nz, material, role, {
+        spineLines: pg ? (pg.mode === 'fold' ? pg.foldLines.map((x) => mm(nz + x)) : []) : [mm(nz + d.faceW)],
+        radiusMm: r,
+        noteKey: role === 'panel' ? 'note.roll-up.mat' : undefined,
+      }),
       faces: role === 'lining' ? 'none' : 'both',
       toPiece: (x, y) => ({ x: x + nz, y: y + nz }),
     });
@@ -1478,12 +1501,94 @@ export function normalizeBase(base: ProjectBase): ProjectBase {
     hasLining: derived.hasLining,
     ...(derived.depthMm !== undefined ? { depthMm: derived.depthMm } : {}),
     ...(derived.options !== undefined ? { options: derived.options } : {}),
+    // Datenvertrag (Phase 1): Panels/Konstruktionsart sind geometrieprägend und
+    // dürfen bei der Normalisierung NICHT verloren gehen — sonst trennen sich
+    // Konstruktion (ohne Panels) und Panel-Layout (mit Panels) wie zwei
+    // parallele Geometrien (#Reiseetui-Regression A/B).
+    ...(base.panels !== undefined ? { panels: base.panels } : {}),
+    ...(base.constructionMode !== undefined ? { constructionMode: base.constructionMode } : {}),
   };
+}
+
+/**
+ * Panel-Geometrie der Basis als Single Source of Truth.
+ *
+ * Ist `base.panels` gesetzt, beschreibt die lineare Panel-Liste die gesamte
+ * Außenmaß-Geometrie: Gesamtbreite = Summe der Panels, Höhe = max. Panelhöhe,
+ * Falzkanten an den gemeinsamen Kanten (nur im Falt-Modus). Das formbasierte
+ * Halbierungsmodell (`bookW = 2 × widthMm` usw.) gilt dann NICHT mehr.
+ *
+ * Ohne Panels (Legacy-Projekte) gibt es keine Panel-Geometrie — die Form-Logik
+ * von `design()` bleibt dort unverändert gültig.
+ */
+export interface PanelGeometry {
+  readonly totalWidthMm: number;
+  readonly maxHeightMm: number;
+  readonly foldLines: readonly number[];
+  readonly mode: 'roll' | 'fold';
+}
+
+export function panelGeometry(base: ProjectBase): PanelGeometry | null {
+  if (!base.panels || base.panels.length === 0) return null;
+  const layout = computeLinearPanelLayout(base.panels, base.constructionMode);
+  return {
+    totalWidthMm: layout.totalWidthMm,
+    maxHeightMm: layout.maxHeightMm,
+    foldLines: layout.foldLines.map((f) => f.xMm),
+    mode: layout.mode,
+  };
+}
+
+/** Flächen-Kanäle (Position in Weltkoordinaten) — Single Source für Placement/Canvas. */
+export interface PanelChannel {
+  readonly id: string;
+  readonly xMm: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly name: string;
+}
+
+export function panelChannels(base: ProjectBase): readonly PanelChannel[] | null {
+  if (!base.panels || base.panels.length === 0) return null;
+  if (base.form !== 'book' && base.form !== 'roll-up') return null;
+  const layout = computeLinearPanelLayout(base.panels, base.constructionMode);
+  return layout.panels.map((pp) => ({
+    id: pp.id,
+    xMm: pp.rect.x,
+    widthMm: pp.widthMm,
+    heightMm: pp.heightMm,
+    name: pp.name,
+  }));
 }
 
 /** Design-Ansicht (aufgeschlagenes Mäppchen) einer normalisierten Basis. */
 export function designView(base: ProjectBase): DesignView {
-  return formDef(base.form).design(base);
+  const d = formDef(base.form).design(base);
+  const pg = panelGeometry(base);
+  if (!pg) return d;
+  // Panelbasiert: die Panel-Liste ist die Geometrie. `bookW` ist die
+  // Gesamtbreite des Streifens (NICHT verdoppelt), `faceW` die Breite der
+  // ersten Fläche (Kanalbreite für linksseitige Module), `rightOrigin` der
+  // Start der letzten Fläche. Die Falzkanten kommen ausschließlich aus den
+  // Panel-Grenzen (`spineW = 0`).
+  const panels = base.panels!;
+  const first = panels[0]!;
+  const last = panels[panels.length - 1]!;
+  let cursor = 0;
+  for (const p of panels) cursor += p.widthMm;
+  const rightOrigin = panels.length > 1 ? cursor - last.widthMm : pg.totalWidthMm;
+  return {
+    ...d,
+    faceW: first.widthMm,
+    faceH: pg.maxHeightMm,
+    bookW: pg.totalWidthMm,
+    bookH: pg.maxHeightMm,
+    rightOrigin,
+    spineW: 0,
+    closedW: pg.maxHeightMm,
+    closedH: rollDiameter(pg.totalWidthMm),
+    closedD: rollDiameter(pg.totalWidthMm),
+  };
 }
 
 /** Maß-Spezifikation eines Nutzermaßes (für UI/Grenzen). */
@@ -1494,7 +1599,9 @@ export function dimSpec(form: BaseFormId, key: BaseDimKey): DimSpec | undefined 
 /** Alle Snap-on-Anker einer Basis (deterministische Reihenfolge). */
 export function anchorsFor(base: ProjectBase): readonly SnapAnchor[] {
   const f = formDef(base.form);
-  return f.anchors(f.design(base));
+  // `designView` statt `f.design` — Anker (u. a. Wrap-Anker auf `bookW`)
+  // müssen der Panel-Geometrie folgen, wenn Panels die Breite bestimmen.
+  return f.anchors(designView(base));
 }
 
 /** Passt eine Verschlussrolle zur Grundform? */

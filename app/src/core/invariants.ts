@@ -7,7 +7,7 @@
 import { mm, rectsOverlap } from './geometry';
 import { construct, SHEET_MATERIAL_KINDS, type Construction, type Project } from './construction';
 import { applyFix } from './fixes';
-import { designView, normalizeBase } from './forms';
+import { designView, normalizeBase, panelChannels } from './forms';
 import { verifyNestingInvariants, type NestingPieceInput } from './nesting';
 import { PRACTICE } from './practice';
 
@@ -227,15 +227,31 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   const errorFindings = c.findings.filter((f) => f.severity === 'error');
   const errModuleIds = new Set(errorFindings.flatMap((f) => (f.subject.kind === 'module' ? [f.subject.id] : [])));
   const rowNamesById = new Map(p.rows.map((r) => [r.id, r.name]));
+
+  // Kanalbündel (Regression C): panelbasiert zählt die FLÄCHE, sonst `side`.
+  const channels = panelChannels(normalizeBase(p.base));
+  const channelKeyOf = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string => {
+    if (!channels) return m.side;
+    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
+  };
+  const channelByKey = (key: string): (NonNullable<typeof channels>)[number] | undefined =>
+    channels?.find((ch) => ch.id === key);
+  const channelLabelOf = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string =>
+    channelByKey(channelKeyOf(m))?.name ?? m.side;
+
   const coveredByRule = (m: (typeof c.modules)[number]): boolean =>
     errModuleIds.has(m.instanceId) ||
     errorFindings.some(
       (f) =>
-        (f.ruleId === 'V-G-01' && f.values.zeile === rowNamesById.get(m.rowId)) ||
+        (f.ruleId === 'V-G-01' &&
+          f.values.zeile === rowNamesById.get(m.rowId) &&
+          // Panelbasiert gilt V-G-01 pro Fläche — nur der eigene Kanal deckt ab.
+          (!channels || f.values.seite === channelLabelOf(m))) ||
         f.ruleId === 'V-G-13',
     );
 
-  // INV-15: Modulpositionen pro Seite — zeilengepackte Innen-Module überlappen nie;
+  // INV-15: Modulpositionen pro Fläche — zeilengepackte Innen-Module überlappen nie;
   // Außenkanten-Module ragen nie in den Innenraum hinein.
   const rightOrigin = d.rightOrigin;
   const bySlot = new Map<string, typeof c.modules[number][]>();
@@ -249,7 +265,12 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
         }
       }
     } else {
-      const minX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm : PRACTICE.edgeMarginMm;
+      const chMin = channels ? channelByKey(channelKeyOf(m)) : undefined;
+      const minX = chMin
+        ? chMin.xMm + PRACTICE.edgeMarginMm
+        : m.side === 'right'
+          ? rightOrigin + PRACTICE.edgeMarginMm
+          : PRACTICE.edgeMarginMm;
       if (!m.freePositioned && m.rect.x < minX) {
         fail('INV-15', `Modul ${m.instanceId} beginnt links vom Rand (${m.rect.x} < ${minX})`);
       }
@@ -257,7 +278,7 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
         fail('INV-15', `Freies Modul ${m.instanceId} überschreitet Rand/Falz ohne Error-Finding!`);
       }
       if (!m.freePositioned) {
-        const key = `${m.rowId}|${m.side}`;
+        const key = `${m.rowId}|${channelKeyOf(m)}`;
         const arr = bySlot.get(key) ?? [];
         arr.push(m);
         bySlot.set(key, arr);
@@ -290,22 +311,25 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     for (let j = i + 1; j < c.modules.length; j++) {
       const b = c.modules[j]!;
       if (b.exterior) continue;
-      if (a.side === b.side && rectsOverlap(a.rect, b.rect) && !coveredByRule(a) && !coveredByRule(b)) {
+      const sameRegion = channels ? true : a.side === b.side;
+      if (sameRegion && rectsOverlap(a.rect, b.rect) && !coveredByRule(a) && !coveredByRule(b)) {
         fail('INV-15', `Stille 2D-Überlappung ohne Error-Finding: ${a.instanceId} & ${b.instanceId}`);
       }
     }
   }
 
-  // INV-16 & INV-17: Kein stiller Überlauf ohne harten Error (Innen-Module)
-  const availW = d.faceW - 2 * PRACTICE.edgeMarginMm;
-  const availH = d.faceH - 2 * PRACTICE.edgeMarginMm;
+  // INV-16 & INV-17: Kein stiller Überlauf ohne harten Error (Innen-Module).
+  // Panelbasiert gelten die Grenzen der EIGENEN Fläche (flächenrelativ).
   for (const m of c.modules) {
     if (m.exterior) continue;
-    const maxX = m.side === 'right' ? rightOrigin + PRACTICE.edgeMarginMm + availW : PRACTICE.edgeMarginMm + availW;
+    const chM = channels ? channelByKey(channelKeyOf(m)) : undefined;
+    const boundW = chM ? chM.widthMm : m.side === 'right' ? rightOrigin + d.faceW : d.faceW;
+    const boundH = chM ? chM.heightMm : d.faceH;
+    const maxX = (chM ? chM.xMm : m.side === 'right' ? rightOrigin : 0) + PRACTICE.edgeMarginMm + (boundW - 2 * PRACTICE.edgeMarginMm);
     if (m.rect.x + m.rect.w > maxX + 0.5 && !coveredByRule(m)) {
       fail('INV-16', `Stiller Breitenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
     }
-    if (m.rect.y + m.rect.h > PRACTICE.edgeMarginMm + availH + 0.5 && !coveredByRule(m)) {
+    if (m.rect.y + m.rect.h > PRACTICE.edgeMarginMm + (boundH - 2 * PRACTICE.edgeMarginMm) + 0.5 && !coveredByRule(m)) {
       fail('INV-17', `Stiller Höhenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
     }
   }
