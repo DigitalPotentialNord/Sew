@@ -11,7 +11,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
 import { useStore } from '../state/store';
 import { computeExteriorPlacement, isFreePositioned } from '../core/construction';
-import { flapHeight, formDef, normalizeBase, optNum, optStr, panelChannels } from '../core/forms';
+import { flapHeight, formDef, moduleChannelKey, normalizeBase, optNum, optStr, panelChannels } from '../core/forms';
 import { industrialSpec } from '../core/industrial';
 import { heightFieldKey, moduleDef, widthFieldKey } from '../core/modules';
 import {
@@ -678,11 +678,8 @@ export function Canvas(): JSX.Element {
       : [{ key: 'left', label: t('design.leftFace'), x: 0, y: 0, w: flapW, h: flapH } as FaceRect];
 
   // Modulbelegung je Fläche (leere-Fläche-Hinweise)
-  const channelKeyOfMod = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string => {
-    if (!panelList) return rightHalfExists ? m.side : 'left';
-    if (m.panelId && panelList.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return panelList[m.side === 'right' ? panelList.length - 1 : 0]!.id;
-  };
+  const channelKeyOfMod = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string =>
+  panelList ? moduleChannelKey(panelList, m) : rightHalfExists ? m.side : 'left';
   const modCountByKey = new Map<string, number>();
   for (const m of c.modules) {
     if (m.exterior) continue;

@@ -3,7 +3,7 @@
  * `applyFix` ist die EINZIGE Stelle, an der ein Finding das Projekt verändert.
  */
 import { clamp } from './geometry';
-import { defaultDimsFor, dimSpec, normalizeBase, panelChannels } from './forms';
+import { defaultDimsFor, dimSpec, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { moduleDef } from './modules';
 import { resizeLinearPanelInBase } from './panels';
 import { LIMITS } from './practice';
@@ -280,11 +280,8 @@ export function applyFix(p: Project, fix: FixKind): Project {
       // Ziel-Seite (erste/letzte Fläche).
       const channels = panelChannels(normalizeBase(p.base));
       const cur = p.modules.find((m) => m.id === fix.moduleId);
-      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-        if (!channels) return m.side;
-        if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-        return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-      };
+      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+      moduleChannelKey(channels, m);
       const targetChannelId = channels
         ? cur && cur.side === fix.side
           ? channelIdOf(cur)

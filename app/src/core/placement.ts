@@ -8,7 +8,7 @@
  */
 import { clamp, mm, rect, type Rect } from './geometry';
 import { construct, isExteriorModule, isFreePositioned, occupied, type Construction, type Instance, type Project } from './construction';
-import { anchorsFor, designView, normalizeBase, panelChannels, type PanelChannel } from './forms';
+import { anchorsFor, designView, moduleChannelKey, normalizeBase, panelChannels, type PanelChannel } from './forms';
 import { findingKey, relocateInModules } from './fixes';
 import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
@@ -143,11 +143,8 @@ export function relocateModule(p: Project, moduleId: string, target: PlacementTa
   // ist `side` allein nicht eindeutig — das Bucketing und die Zuordnung des
   // verschobenen Moduls hängen an der Flächen-ID.
   const channels = channelsOf(p);
-  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-    if (!channels) return m.side;
-    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-  };
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
   const targetChannelId = channels
     ? target.panelId ??
       (inst.side !== target.side ? channelIdOf({ side: target.side }) : channelIdOf(inst))
@@ -207,11 +204,8 @@ export function insertModuleAt(p: Project, inst: Instance, target: PlacementTarg
   const rowId = p.rows.some((r) => r.id === target.rowId) ? target.rowId : (p.rows[0]?.id ?? target.rowId);
   // Kanal-Bucketing (Regression C): Slot = (rowId, Fläche) bei Panels.
   const channels = channelsOf(p);
-  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-    if (!channels) return m.side;
-    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-  };
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
   const targetChannelId = channels
     ? target.panelId ?? channelIdOf({ side: target.side })
     : undefined;
@@ -780,11 +774,8 @@ export function suggestRepairMove(
   const before = beforeConstruction ?? construct(p);
   const candidates: PlacementCandidate[] = [];
   const channels = channelsOf(p);
-  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-    if (!channels) return m.side;
-    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-  };
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
 
   // Ziel-Flächen: Kanäle bei Panels, sonst die zwei Innenflächen (Regression C).
   const areas: { readonly side: Side; readonly panelId?: string }[] = channels

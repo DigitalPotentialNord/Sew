@@ -16,20 +16,28 @@ export default defineConfig({
     // cachebaren Vendor-Chunk, damit der Editor-Chunk deutlich unter dem Budget bleibt.
     rollupOptions: {
       output: {
-        manualChunks: (id: string) => {
-          if (id.endsWith('/src/core/nesting.ts')) return 'nesting';
-          if (id.endsWith('/src/core/forms.ts') || id.endsWith('/src/core/modules.ts')) return 'catalog';
-          if (id.includes('pdf-lib') || id.includes('@pdf-lib') || id.endsWith('/src/core/pdf.ts')) return 'pdf';
-          if (
-            id.includes('/node_modules/react/') ||
-            id.includes('/node_modules/react-dom/') ||
-            id.includes('/node_modules/scheduler/') ||
-            id.includes('/node_modules/zustand/') ||
-            id.includes('/node_modules/zod/')
-          ) {
-            return 'vendor';
-          }
-          return undefined;
+        // Vite 8/rolldown: native Chunk-Gruppen (advancedChunks). Die bisherige
+        // manualChunks-Liste ist hierher übersetzt — Rolldown wertet die beiden
+        // Optionen nicht gleichzeitig aus (manualChunks wird sonst ignoriert und
+        // der Editor-Chunk wächst um catalog/nesting). Motivation unverändert:
+        // pdf/vendor/catalog/nesting/parametric raus aus dem Editor-Chunk, damit
+        // index-*.js im raw-Budget (scripts/check-bundle-size.mjs) bleibt, ohne
+        // Funktionen zu verschieben.
+        advancedChunks: {
+          groups: [
+            { name: 'parametric', test: /\/src\/core\/parametric\.ts$/ },
+            // Layout-Stack (construct/relocate/Drop): größter Posten des
+            // Editor-Chunks — eigener cachebarer Chunk nach demselben Muster
+            // wie catalog/vendor, damit index-*.js im raw-Budget bleibt.
+            { name: 'layout', test: /\/src\/core\/(construction|placement)\.ts$/ },
+            { name: 'nesting', test: /\/src\/core\/nesting\.ts$/ },
+            { name: 'catalog', test: /\/src\/core\/(forms|modules)\.ts$/ },
+            { name: 'pdf', test: /(pdf-lib|\/src\/core\/pdf\.ts$)/ },
+            {
+              name: 'vendor',
+              test: /node_modules\/(react|react-dom|scheduler|zustand|zod)\//,
+            },
+          ],
         },
       },
     },

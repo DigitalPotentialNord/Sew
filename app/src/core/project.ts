@@ -4,7 +4,7 @@ import { version as appVersion } from '../../package.json';
  * Gespeichert wird nur ABSICHT — nie ein Berechnungsergebnis.
  */
 import { z } from 'zod';
-import { FORM_IDS, anchorsFor, defaultDimsFor, designView, formDef, normalizeBase, panelChannels } from './forms';
+import { anchorsFor, defaultDimsFor, designView, FORM_IDS, formDef, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { buildInterior, interiorLayout } from './product-interior';
 import { hashString } from './geometry';
 import { checkConstructionInvariants } from './invariants';
@@ -640,11 +640,8 @@ export function moveInstance(p: Project, id: string, rowId: string, index: numbe
   // Gleicher Kanal, andere Zeile (Regression C): Bucketing und Zuordnung
   // hängen an der Flächen-ID, nicht an `side`.
   const channels = panelChannels(normalizeBase(p.base));
-  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-    if (!channels) return m.side;
-    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-  };
+  const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
   const modules = relocateInModules(
     p.modules,
     id,

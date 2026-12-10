@@ -7,7 +7,7 @@
 import { mm, rectsOverlap } from './geometry';
 import { construct, SHEET_MATERIAL_KINDS, type Construction, type Project } from './construction';
 import { applyFix } from './fixes';
-import { designView, normalizeBase, panelChannels } from './forms';
+import { designView, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { verifyNestingInvariants, type NestingPieceInput } from './nesting';
 import { PRACTICE } from './practice';
 
@@ -230,11 +230,8 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
 
   // Kanalbündel (Regression C): panelbasiert zählt die FLÄCHE, sonst `side`.
   const channels = panelChannels(normalizeBase(p.base));
-  const channelKeyOf = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string => {
-    if (!channels) return m.side;
-    if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-    return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-  };
+  const channelKeyOf = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string =>
+  moduleChannelKey(channels, m);
   const channelByKey = (key: string): (NonNullable<typeof channels>)[number] | undefined =>
     channels?.find((ch) => ch.id === key);
   const channelLabelOf = (m: { readonly side: 'left' | 'right'; readonly panelId?: string }): string =>

@@ -7,7 +7,7 @@ import { construct, isFreePositioned, type Construction, type Project, type Proj
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
-import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, normalizeBase, panelChannels, productFormDef } from '../core/forms';
+import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, moduleChannelKey, normalizeBase, panelChannels, productFormDef } from '../core/forms';
 import {
   addLinearPanelToBase,
   removeLinearPanelFromBase,
@@ -968,11 +968,8 @@ export const useStore = create<StoreState>((set, get) => {
       // Reihenfolge gilt je FLÄCHE (Regression C) — `side` allein ist bei drei
       // oder mehr Flächen nicht eindeutig.
       const channels = panelChannels(normalizeBase(p.base));
-      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string => {
-        if (!channels) return m.side;
-        if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
-        return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
-      };
+      const channelIdOf = (m: { readonly side: Side; readonly panelId?: string }): string =>
+      moduleChannelKey(channels, m);
       const key = channels ? channelIdOf(inst) : inst.side;
       const same = p.modules.filter((m) =>
         m.rowId === inst.rowId && (channels ? channelIdOf(m) === key : m.side === inst.side),

@@ -31,6 +31,7 @@ import type {
   LocalizedKey,
   PieceSpec,
   Pt,
+  Side,
   SnapAnchor,
 } from './types';
 import type { ProjectBase } from './construction';
@@ -1546,6 +1547,21 @@ export interface PanelChannel {
   readonly widthMm: number;
   readonly heightMm: number;
   readonly name: string;
+}
+
+/**
+ * Kanal-Schlüssel eines Moduls (Regression C): die EINZIGE Auflösungsquelle
+ * für Slot-Bucketing, Reihenfolge und Zuordnung. Explizite `panelId`, sonst
+ * Seitenableitung (erste/letzte Fläche), ohne Flächenliste `side`. Bei drei
+ * oder mehr Flächen ist `side` allein nicht eindeutig.
+ */
+export function moduleChannelKey(
+  channels: readonly { readonly id: string }[] | null,
+  m: { readonly side: Side; readonly panelId?: string },
+): string {
+  if (!channels || channels.length === 0) return m.side;
+  if (m.panelId && channels.some((ch) => ch.id === m.panelId)) return m.panelId;
+  return channels[m.side === 'right' ? channels.length - 1 : 0]!.id;
 }
 
 export function panelChannels(base: ProjectBase): readonly PanelChannel[] | null {
