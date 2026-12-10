@@ -320,9 +320,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
   for (const m of c.modules) {
     if (m.exterior) continue;
     const chM = channels ? channelByKey(channelKeyOf(m)) : undefined;
-    const boundW = chM ? chM.widthMm : m.side === 'right' ? rightOrigin + d.faceW : d.faceW;
+    // Ursprung UND Breite des eigenen Kanals — die Breite ist immer die
+    // Flächenbreite (`d.faceW`), NICHT `rightOrigin + faceW`: sonst läge die
+    // Grenze bei Projekten mit Bund um `rightOrigin` zu weit rechts und
+    // INV-16 würde einen echten Überlauf nie melden.
+    const chanX = chM ? chM.xMm : m.side === 'right' ? rightOrigin : 0;
+    const boundW = chM ? chM.widthMm : d.faceW;
     const boundH = chM ? chM.heightMm : d.faceH;
-    const maxX = (chM ? chM.xMm : m.side === 'right' ? rightOrigin : 0) + PRACTICE.edgeMarginMm + (boundW - 2 * PRACTICE.edgeMarginMm);
+    const maxX = chanX + PRACTICE.edgeMarginMm + (boundW - 2 * PRACTICE.edgeMarginMm);
     if (m.rect.x + m.rect.w > maxX + 0.5 && !coveredByRule(m)) {
       fail('INV-16', `Stiller Breitenüberlauf bei ${m.instanceId} ohne Error-Finding!`);
     }

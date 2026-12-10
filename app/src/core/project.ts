@@ -4,7 +4,7 @@ import { version as appVersion } from '../../package.json';
  * Gespeichert wird nur ABSICHT — nie ein Berechnungsergebnis.
  */
 import { z } from 'zod';
-import { anchorsFor, defaultDimsFor, designView, FORM_IDS, formDef, moduleChannelKey, normalizeBase, panelChannels } from './forms';
+import { anchorsFor, defaultDimsFor, designView, FORM_IDS, formDef, formSupportsPanels, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { buildInterior, interiorLayout } from './product-interior';
 import { hashString } from './geometry';
 import { checkConstructionInvariants } from './invariants';
@@ -195,6 +195,17 @@ export function validateProject(input: unknown, opts?: ValidateOptions): Validat
   const fDef = formDef(p.base.form);
   const explicitPanels = p.base.panels;
   const panelBased = explicitPanels !== undefined && explicitPanels.length > 0;
+  // Eine Flächenliste gibt es nur bei Formen mit linearer Flächen-Kette
+  // (`formSupportsPanels`). Bei allen anderen Formen wäre `widthMm` doppelt
+  // interpretiert (halbe Fläche UND Flächensumme) — das Projekt ist dann
+  // widersprüchlich und wird beim Import/ Laden abgelehnt, statt still falsch
+  // konstruiert zu werden.
+  if (panelBased && !formSupportsPanels(p.base.form)) {
+    issues.push({
+      path: 'base.panels',
+      message: `Grundform „${p.base.form}“ kennt keine Flächen-Konstruktion (nur Buch- und Roll-Etui).`,
+    });
+  }
   for (const spec of fDef.dims) {
     if (spec.derived) continue;
     if (panelBased && (spec.key === 'widthMm' || spec.key === 'heightMm')) continue;
@@ -478,6 +489,32 @@ export function migrate(raw: unknown): unknown {
         })
       : [];
     p = { ...p, schemaVersion: SCHEMA_VERSION, modules: mods };
+  }
+  // Nachtrag (ohne Versionswechsel, idempotent): Grundflächen gibt es nur bei
+  // Formen mit linearer Flächen-Kette (`formSupportsPanels`). Bis hierher bot
+  // die Oberfläche „Fläche hinzufügen" für JEDE Form an; bei allen anderen
+  // wurde `widthMm` dadurch doppelt gedeutet (halbe Fläche UND Flächensumme).
+  // Solche Bestände werden auf die reine Formgeometrie zurückgeführt, damit sie
+  // weiterhin ladbar bleiben: `panels`/`constructionMode` entfallen,
+  // `panelId`-Zuordnungen werden gestrippt (die Fläche existiert nicht mehr,
+  // ein unbekannter `panelId` wäre ein harter Validierungsfehler). Die
+  // Grundmaße selbst bleiben unangetastet.
+  const baseObj = p.base;
+  if (typeof baseObj === 'object' && baseObj !== null && !Array.isArray(baseObj)) {
+    const b = baseObj as Record<string, unknown>;
+    const form = typeof b.form === 'string' ? b.form : '';
+    if (Array.isArray(b.panels) && b.panels.length > 0 && !formSupportsPanels(form as never)) {
+      const { panels: _panels, constructionMode: _mode, ...restBase } = b;
+      void _panels;
+      void _mode;
+      const mods = Array.isArray(p.modules)
+        ? (p.modules as Record<string, unknown>[]).map(({ panelId: _panelId, ...rest }) => {
+            void _panelId;
+            return rest;
+          })
+        : p.modules;
+      p = { ...p, base: restBase, modules: mods };
+    }
   }
   const nextVersion = version > SCHEMA_VERSION ? version : SCHEMA_VERSION;
   return { ...p, schemaVersion: nextVersion } as unknown as Project;

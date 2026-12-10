@@ -9,7 +9,7 @@
  */
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
-import { FORMS, designView, formDef, normalizeBase } from '../core/forms';
+import { FORMS, designView, formDef, formSupportsPanels, normalizeBase } from '../core/forms';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { derivedDimension, moduleDef } from '../core/modules';
@@ -995,6 +995,9 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
   // Panelbasiert sind widthMm (Σ) und heightMm (max) ABGELEITET — Eingabe
   // gesperrt, Anzeige mit „berechnet“-Badge (Regression B).
   const panelBased = project.base.panels !== undefined && project.base.panels.length > 0;
+  // Die Flächen-Sektion gehört nur zu Formen mit linearer Flächen-Kette; ein
+  // vorhandener Flächenbestand bleibt verwaltbar (Altprojekte).
+  const panelCapable = formSupportsPanels(norm.form) || panelBased;
   const fDef = useMemo(() => formDef(norm.form), [norm.form]);
   const d = useMemo(() => designView(norm), [norm]);
   const closed = { w: d.closedW, h: d.closedH, d: d.closedD };
@@ -1086,84 +1089,88 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
         );
       })}
 
-      <div className="panel-snap-section" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-          {c.panelLayout.mode === 'roll'
-            ? t('panels.mode.roll')
-            : t('panels.mode.fold', { count: c.panelLayout.panels.length })}
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <Button
-            size="sm"
-            variant="outline"
-            icon="plus"
-            disabled={c.panelLayout.panels.length >= 5}
-            onClick={() => addPanel('left')}
-          >
-            {t('panels.addLeft')}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            icon="plus"
-            disabled={c.panelLayout.panels.length >= 5}
-            onClick={() => addPanel('right')}
-          >
-            {t('panels.addRight')}
-          </Button>
-          {c.panelLayout.panels.length > 1 ? (
+      {/* Flächen-Konstruktion: nur bei Formen mit linearer Flächen-Kette
+          (`formSupportsPanels`). Bestandsprojekte, die bereits Flächen tragen,
+          behalten die Sektion, damit sich die Flächen weiter verwalten lassen. */}
+      {panelCapable ? (
+        <div className="panel-snap-section" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+            {c.panelLayout.mode === 'roll'
+              ? t('panels.mode.roll')
+              : t('panels.mode.fold', { count: c.panelLayout.panels.length })}
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <Button
               size="sm"
-              variant="ghost"
-              icon="trash"
-              onClick={() => {
-                const last = c.panelLayout.panels[c.panelLayout.panels.length - 1];
-                if (last) removePanel(last.id);
-              }}
+              variant="outline"
+              icon="plus"
+              disabled={c.panelLayout.panels.length >= PANEL_LIMITS.maxPanels}
+              onClick={() => addPanel('left')}
             >
-              {t('panels.remove')}
+              {t('panels.addLeft')}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              icon="plus"
+              disabled={c.panelLayout.panels.length >= PANEL_LIMITS.maxPanels}
+              onClick={() => addPanel('right')}
+            >
+              {t('panels.addRight')}
+            </Button>
+          </div>
+
+          {/* Einzelflächen individuell konfigurieren (Regression C/E): die
+              Gesamtmaße widthMm/heightMm sind ABGELEITET — konfiguriert wird
+              je Fläche; unzulässige Werte werden von resizePanel geklemmt. */}
+          {panelBased ? (
+            <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+              {c.panelLayout.panels.map((pan) => (
+                <div key={pan.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, paddingBottom: 6 }}>{pan.name}</span>
+                  <div style={{ width: 104 }}>
+                    <NumberField
+                      label={t('panels.width')}
+                      value={Math.round(pan.widthMm)}
+                      min={PANEL_LIMITS.minWidthMm}
+                      max={PANEL_LIMITS.maxWidthMm}
+                      step={5}
+                      unit="mm"
+                      displayUnit={unit}
+                      onChange={(v) => resizePanel(pan.id, v, pan.heightMm)}
+                    />
+                  </div>
+                  <div style={{ width: 104 }}>
+                    <NumberField
+                      label={t('panels.height')}
+                      value={Math.round(pan.heightMm)}
+                      min={PANEL_LIMITS.minHeightMm}
+                      max={PANEL_LIMITS.maxHeightMm}
+                      step={5}
+                      unit="mm"
+                      displayUnit={unit}
+                      onChange={(v) => resizePanel(pan.id, pan.widthMm, v)}
+                    />
+                  </div>
+                  {/* Jede Fläche ist einzeln entfernbar (auch eine mittlere) —
+                      belegte Flächen melden das ehrlich per Toast. */}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="trash"
+                    disabled={c.panelLayout.panels.length <= 1}
+                    title={t('panels.remove')}
+                    ariaLabel={t('panels.removeOne', { name: pan.name })}
+                    onClick={() => removePanel(pan.id)}
+                  />
+                </div>
+              ))}
+              <p className="hint" style={{ margin: 0 }}>{t('panels.sizeHint')}</p>
+              <p className="hint" style={{ margin: 0 }}>{t('panels.minHint')}</p>
+            </div>
           ) : null}
         </div>
-
-        {/* Einzelflächen individuell konfigurieren (Regression C/E): die
-            Gesamtmaße widthMm/heightMm sind ABGELEITET — konfiguriert wird
-            je Fläche; unzulässige Werte werden von resizePanel geklemmt. */}
-        {panelBased ? (
-          <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
-            {c.panelLayout.panels.map((pan) => (
-              <div key={pan.id} style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-                <span style={{ flex: 1, fontSize: 12, fontWeight: 600, paddingBottom: 6 }}>{pan.name}</span>
-                <div style={{ width: 104 }}>
-                  <NumberField
-                    label={t('panels.width')}
-                    value={Math.round(pan.widthMm)}
-                    min={PANEL_LIMITS.minWidthMm}
-                    max={PANEL_LIMITS.maxWidthMm}
-                    step={5}
-                    unit="mm"
-                    displayUnit={unit}
-                    onChange={(v) => resizePanel(pan.id, v, pan.heightMm)}
-                  />
-                </div>
-                <div style={{ width: 104 }}>
-                  <NumberField
-                    label={t('panels.height')}
-                    value={Math.round(pan.heightMm)}
-                    min={PANEL_LIMITS.minHeightMm}
-                    max={PANEL_LIMITS.maxHeightMm}
-                    step={5}
-                    unit="mm"
-                    displayUnit={unit}
-                    onChange={(v) => resizePanel(pan.id, pan.widthMm, v)}
-                  />
-                </div>
-              </div>
-            ))}
-            <p className="hint" style={{ margin: 0 }}>{t('panels.sizeHint')}</p>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       {fDef.options.map((opt) => {
         const curVal = norm.options?.[opt.key] ?? opt.default;

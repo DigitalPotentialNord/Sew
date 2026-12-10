@@ -21,7 +21,7 @@
  * Snap-on-Anker für Verschlüsse (siehe `anchors.ts`).
  */
 import { mm, type Mm } from './geometry';
-import { computeLinearPanelLayout } from './panels';
+import { computeLinearPanelLayout, PANEL_LIMITS, type PanelSpec } from './panels';
 import { LIMITS, PRACTICE } from './practice';
 import type {
   BaseDimKey,
@@ -1512,6 +1512,22 @@ export function normalizeBase(base: ProjectBase): ProjectBase {
 }
 
 /**
+ * Grundformen, deren Konstruktion eine lineare Flächen-Kette ist.
+ *
+ * NUR diese beiden Formen kennen `base.panels`; bei allen anderen Formen ist
+ * `widthMm` weiterhin die halbe bzw. volle Fläche und eine Flächenliste würde
+ * die Formgeometrie stillschweigend verdoppeln. Dieses Prädikat ist die EINZIGE
+ * Stelle, an der die Panel-Fähigkeit einer Form entschieden wird — Geometrie
+ * (`panelGeometry`), Kanäle (`panelChannels`), Layout (`construction.ts`),
+ * Store-Aktionen und Persistenz fragen alle hier.
+ */
+const PANEL_FORMS: readonly BaseFormId[] = ['book', 'roll-up'];
+
+export function formSupportsPanels(form: BaseFormId): boolean {
+  return PANEL_FORMS.includes(form);
+}
+
+/**
  * Panel-Geometrie der Basis als Single Source of Truth.
  *
  * Ist `base.panels` gesetzt, beschreibt die lineare Panel-Liste die gesamte
@@ -1531,6 +1547,7 @@ export interface PanelGeometry {
 
 export function panelGeometry(base: ProjectBase): PanelGeometry | null {
   if (!base.panels || base.panels.length === 0) return null;
+  if (!formSupportsPanels(base.form)) return null;
   const layout = computeLinearPanelLayout(base.panels, base.constructionMode);
   return {
     totalWidthMm: layout.totalWidthMm,
@@ -1566,7 +1583,7 @@ export function moduleChannelKey(
 
 export function panelChannels(base: ProjectBase): readonly PanelChannel[] | null {
   if (!base.panels || base.panels.length === 0) return null;
-  if (base.form !== 'book' && base.form !== 'roll-up') return null;
+  if (!formSupportsPanels(base.form)) return null;
   const layout = computeLinearPanelLayout(base.panels, base.constructionMode);
   return layout.panels.map((pp) => ({
     id: pp.id,
@@ -1575,6 +1592,69 @@ export function panelChannels(base: ProjectBase): readonly PanelChannel[] | null
     heightMm: pp.heightMm,
     name: pp.name,
   }));
+}
+
+/**
+ * Flächen, die die BISHERIGE (formabgeleitete) Geometrie 1:1 abbilden.
+ *
+ * Der Wechsel von formabgeleiteter zu flächenbasierter Konstruktion darf nichts
+ * verschieben: `widthMm` ist bei `book` die halbe Fläche (`bookW = 2 × widthMm
+ * + Bund`), bei `roll-up` die volle Mattenbreite. Wer daraus nur EIN Panel
+ * ableitet, verliert beim ersten „Fläche hinzufügen" den Bund bzw. die halbe
+ * Matte — Gesamtbreite und Modulpositionen ändern sich dann still.
+ *
+ * Deshalb wird 1:1 abgebildet:
+ * - `roll-up`: [Matte]
+ * - `book`: [Fläche links, Fläche rechts] — und der Bund NUR dann als eigene
+ *   Fläche dazwischen, wenn er selbst die Mindestbreite einer Grundfläche
+ *   erfüllt (`spineWidthMm >= PANEL_LIMITS.minWidthMm`). Sonst bleibt der Bund
+ *   Kapazitätswert (`droppedSpineMm`), statt auf 80 mm aufgeblasen zu werden.
+ *
+ * `lossless` ist false, sobald ein Flächenmaß außerhalb der zulässigen
+ * Flächen-Grenzen (`PANEL_LIMITS`) liegt: dann kann die Umstellung nicht
+ * verlustfrei sein und der Aufrufer muss sie ablehnen, statt still zu klemmen.
+ * `null` heißt: diese Form kennt keine Flächen-Konstruktion.
+ */
+export function seedPanelsFor(base: ProjectBase): {
+  readonly panels: readonly PanelSpec[];
+  readonly lossless: boolean;
+  /**
+   * Bund, der NICHT als eigene Fläche abgebildet werden konnte (mm). Grundflächen
+   * sind mindestens `PANEL_LIMITS.minWidthMm` breit — ein 18–40 mm schmaler
+   * Buchrücken passt nicht als Fläche. Der Wert bleibt in `spineWidthMm`
+   * (dort prüft V-G-16 die Faltkapazität), die Geometrie führt ihn aber nicht.
+   */
+  readonly droppedSpineMm: number;
+} | null {
+  if (!formSupportsPanels(base.form)) return null;
+  const existing = base.panels;
+  if (existing && existing.length > 0) return { panels: existing, lossless: true, droppedSpineMm: 0 };
+  const d = designView(base);
+  const faceH = base.heightMm;
+  const spineFits = base.spineWidthMm >= PANEL_LIMITS.minWidthMm;
+  const widths =
+    base.form === 'book'
+      ? spineFits
+        ? [d.faceW, base.spineWidthMm, d.faceW]
+        : [d.faceW, d.faceW]
+      : [d.faceW];
+  const inRange = (w: number): boolean =>
+    Math.round(w) >= PANEL_LIMITS.minWidthMm && Math.round(w) <= PANEL_LIMITS.maxWidthMm;
+  const lossless =
+    widths.every(inRange) &&
+    Math.round(faceH) >= PANEL_LIMITS.minHeightMm &&
+    Math.round(faceH) <= PANEL_LIMITS.maxHeightMm &&
+    widths.length <= PANEL_LIMITS.maxPanels;
+  return {
+    panels: widths.map((w, i) => ({
+      id: `panel-${i + 1}`,
+      name: `Fläche ${i + 1}`,
+      widthMm: Math.max(PANEL_LIMITS.minWidthMm, Math.min(PANEL_LIMITS.maxWidthMm, Math.round(w))),
+      heightMm: Math.max(PANEL_LIMITS.minHeightMm, Math.min(PANEL_LIMITS.maxHeightMm, Math.round(faceH))),
+    })),
+    lossless,
+    droppedSpineMm: base.form === 'book' && base.spineWidthMm > 0 && !spineFits ? Math.round(base.spineWidthMm) : 0,
+  };
 }
 
 /** Design-Ansicht (aufgeschlagenes Mäppchen) einer normalisierten Basis. */
@@ -1587,12 +1667,22 @@ export function designView(base: ProjectBase): DesignView {
   // ersten Fläche (Kanalbreite für linksseitige Module), `rightOrigin` der
   // Start der letzten Fläche. Die Falzkanten kommen ausschließlich aus den
   // Panel-Grenzen (`spineW = 0`).
-  const panels = base.panels!;
-  const first = panels[0]!;
-  const last = panels[panels.length - 1]!;
-  let cursor = 0;
-  for (const p of panels) cursor += p.widthMm;
-  const rightOrigin = panels.length > 1 ? cursor - last.widthMm : pg.totalWidthMm;
+  //
+  // Gerechnet wird über DASSELBE Layout wie in `panelChannels` (inkl.
+  // Klemmung auf die Flächen-Grenzen) — sonst könnten Design-Ansicht und
+  // Kanäle bei ungewöhnlichen Flächenmaßen auseinanderlaufen.
+  const layout = computeLinearPanelLayout(base.panels!, base.constructionMode);
+  const computed = layout.panels;
+  const first = computed[0]!;
+  const last = computed[computed.length - 1]!;
+  const rightOrigin = computed.length > 1 ? last.rect.x : layout.totalWidthMm;
+  // Geschlossene Form:
+  //  · Rolle (1 Fläche): Länge = Flächenhöhe, Durchmesser aus der Mattenbreite
+  //    (wie in `ROLL_UP.design`, damit eine Fläche das Roll-Etui nicht ändert).
+  //  · Falt-Kette: Referenzfläche × Höhe × Bund. Die Tiefe ist der Bund der
+  //    Grundform — NICHT ein Roll-Durchmesser über die gesamte aufgeklappte
+  //    Breite (das ergab für ein Buch „220 × 67 × 67 mm").
+  const rolled = layout.mode === 'roll';
   return {
     ...d,
     faceW: first.widthMm,
@@ -1601,9 +1691,9 @@ export function designView(base: ProjectBase): DesignView {
     bookH: pg.maxHeightMm,
     rightOrigin,
     spineW: 0,
-    closedW: pg.maxHeightMm,
-    closedH: rollDiameter(pg.totalWidthMm),
-    closedD: rollDiameter(pg.totalWidthMm),
+    closedW: rolled ? pg.maxHeightMm : first.widthMm,
+    closedH: rolled ? rollDiameter(pg.totalWidthMm) : pg.maxHeightMm,
+    closedD: rolled ? rollDiameter(pg.totalWidthMm) : base.spineWidthMm,
   };
 }
 

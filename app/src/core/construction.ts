@@ -14,6 +14,7 @@ import {
   defaultAnchorId,
   designView,
   formDef,
+  formSupportsPanels,
   normalizeBase,
   optBool,
   roleCompatible,
@@ -773,7 +774,9 @@ function layout(
   // beiden Innenflächen links/rechts wie bisher — aber nur, wenn es über-
   // haupt eine rechte Hälfte gibt (neues Roll-Etui: eine Matte, kein rechter
   // Kanal).
-  const panelCapable = normBase.form === 'book' || normBase.form === 'roll-up';
+  // Ein Prädikat für alle (forms.ts) — sonst trennen sich Geometrie
+  // (`designView`) und Kanäle bei Formen, die keine Flächen-Kette kennen.
+  const panelCapable = formSupportsPanels(normBase.form);
   const panelRects =
     panelCapable && normBase.panels && normBase.panels.length > 0
       ? computeLinearPanelLayout(normBase.panels, normBase.constructionMode).panels

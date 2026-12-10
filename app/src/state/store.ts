@@ -7,9 +7,21 @@ import { construct, isFreePositioned, type Construction, type Project, type Proj
 import { computeSpineBulk } from '../core/evaluation';
 import { applyFix, dismissKey, fixTargetRemains } from '../core/fixes';
 import { checkConstructionInvariants } from '../core/invariants';
-import { anchorsFor, defaultAnchorId, defaultDimsFor, designView, moduleChannelKey, normalizeBase, panelChannels, productFormDef } from '../core/forms';
+import {
+  anchorsFor,
+  defaultAnchorId,
+  defaultDimsFor,
+  designView,
+  formSupportsPanels,
+  moduleChannelKey,
+  normalizeBase,
+  panelChannels,
+  productFormDef,
+  seedPanelsFor,
+} from '../core/forms';
 import {
   addLinearPanelToBase,
+  PANEL_LIMITS,
   removeLinearPanelFromBase,
   resolveProjectPanels,
   resizeLinearPanelInBase,
@@ -718,17 +730,55 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     addPanel: (edge, options) => {
+      const current = get().project;
+      const norm = normalizeBase(current.base);
+      // Flächen gibt es nur bei Formen mit linearer Flächen-Kette. Bei allen
+      // anderen Formen würde `widthMm` doppelt gedeutet (halbe Fläche UND
+      // Flächensumme) — dann liegt die Design-Ansicht neben den Kanälen.
+      if (!formSupportsPanels(norm.form)) {
+        get().toast(t('toast.panelsUnsupported'), 'error');
+        return;
+      }
+      if (resolveProjectPanels(norm).length >= PANEL_LIMITS.maxPanels) {
+        get().toast(t('toast.panelsLimit'), 'info');
+        return;
+      }
+      // Erste Umstellung von formabgeleiteter auf flächenbasierte Konstruktion:
+      // die vorhandene Geometrie 1:1 in Flächen abbilden (kein stiller Verlust
+      // von Bund oder halber Matte). Ist das nicht verlustfrei möglich (Maße
+      // außerhalb der Flächen-Grenzen), wird ehrlich abgelehnt.
+      const seed = seedPanelsFor(norm);
+      if (!seed) return;
+      if (!seed.lossless) {
+        get().toast(t('toast.panelsTooLarge'), 'error');
+        return;
+      }
       get().setPar((prev) => {
+        const alreadyPanelBased = (prev.base.panels?.length ?? 0) > 0;
+        const seeded: ProjectBase = alreadyPanelBased
+          ? prev.base
+          : {
+              ...prev.base,
+              panels: seed.panels,
+              constructionMode: seed.panels.length > 1 ? 'fold' : 'roll',
+              widthMm: seed.panels.reduce((a, p2) => a + p2.widthMm, 0),
+              heightMm: Math.max(...seed.panels.map((p2) => p2.heightMm)),
+            };
         // Flächen-Änderung: Zuordnungen vorher explizit machen (Regression C) —
         // sonst springen seiten-abgeleitete Module beim Einreihen und der
         // spätere Belegtheits-Check sieht nur explizite Zuordnungen.
-        const materialized = materializePanelAssignments(prev);
+        const materialized = materializePanelAssignments({ ...prev, base: seeded });
         return {
           ...materialized,
           base: addLinearPanelToBase(materialized.base, edge, options),
           updatedAt: nowIso(),
         };
       });
+      // Nichts still verschweigen: ein zu schmaler Bund (Grundflächen sind
+      // mindestens 80 mm breit) lässt sich nicht als Fläche abbilden.
+      if (seed.droppedSpineMm > 0) {
+        get().toast(t('toast.panelSpineDropped', { mm: seed.droppedSpineMm }), 'info');
+      }
     },
 
     removePanel: (panelId) => {
@@ -1068,7 +1118,19 @@ export const useStore = create<StoreState>((set, get) => {
     batchMoveToSide: (ids, side) => {
       const p = get().project;
       const setIds = new Set(ids);
-      const movable = p.modules.filter((m) => setIds.has(m.id) && !m.locked && (m.side !== side || Boolean(moduleDef(m.typeId).exterior)));
+      // Panelbasiert ist `side` nur die Ableitung für erste/letzte Fläche —
+      // die Ziel-Fläche muss explizit aufgelöst werden. Ohne das bliebe die
+      // alte `panelId` stehen: das Modul säße weiter auf seiner Fläche, während
+      // `side` das Gegenteil behauptet (stille Nicht-Änderung).
+      const channels = panelChannels(normalizeBase(p.base));
+      const targetChannel = channels ? channels[side === 'right' ? channels.length - 1 : 0] : undefined;
+      const inTarget = (m: { readonly side: Side; readonly panelId?: string }): boolean =>
+        targetChannel !== undefined
+          ? moduleChannelKey(channels, m) === targetChannel.id
+          : m.side === side;
+      const movable = p.modules.filter(
+        (m) => setIds.has(m.id) && !m.locked && (moduleDef(m.typeId).exterior || !inTarget(m)),
+      );
       if (movable.length === 0) {
         if (p.modules.some((m) => setIds.has(m.id) && m.locked)) get().toast(t('place.lockedBlocked'), 'info');
         return;
@@ -1078,7 +1140,16 @@ export const useStore = create<StoreState>((set, get) => {
         updatedAt: nowIso(),
         modules: p.modules.map((m) => {
           if (!setIds.has(m.id) || m.locked) return m;
-          if (!moduleDef(m.typeId).exterior) return { ...m, side };
+          if (!moduleDef(m.typeId).exterior) {
+            // Alte Flächen-Zuordnung ist ungültig, sobald die Seite wechselt.
+            const { panelId: _oldPanel, ...rest } = m;
+            void _oldPanel;
+            return {
+              ...rest,
+              side,
+              ...(targetChannel !== undefined ? { panelId: targetChannel.id } : {}),
+            };
+          }
           const mirrored = mirrorExteriorAnchor(p, m, side);
           const { anchorId: _old, ...rest } = m;
           void _old;

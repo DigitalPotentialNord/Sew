@@ -208,7 +208,10 @@ describe('Statische Verträge der UI-Fixes (Audit Kap. 1 & 5)', () => {
 
   it('TemplateThumb zeichnet Module beider Seiten (side wird ausgewertet)', () => {
     expect(projectView).toContain("perSide('right')");
-    expect(projectView).toContain("halfW + spine");
+    // Aufgeschlagenes Maß: panelbasiert ist `widthMm` schon die Gesamtbreite
+    // (Bund = eigene Fläche), ohne Panels gilt 2 × Fläche + Bund.
+    expect(projectView).toContain('panels.reduce((a, p) => a + p.widthMm, 0)');
+    expect(projectView).toContain('project.base.widthMm + (project.base.spineWidthMm || 0) + project.base.widthMm');
   });
 });
 

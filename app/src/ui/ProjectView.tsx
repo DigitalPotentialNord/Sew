@@ -380,13 +380,27 @@ function TemplateThumb({
   templateId,
   name,
 }: {
-  project: { base: { widthMm: number; heightMm: number; spineWidthMm: number }; modules: readonly { side?: string }[] };
+  project: {
+    base: {
+      widthMm: number;
+      heightMm: number;
+      spineWidthMm: number;
+      panels?: readonly { readonly widthMm: number }[];
+    };
+    modules: readonly { side?: string }[];
+  };
   templateId: TemplateId;
   name: string;
 }): JSX.Element {
-  const halfW = project.base.widthMm;
-  const spine = project.base.spineWidthMm || 0;
-  const w = halfW + spine + halfW;
+  // Panelbasierte Vorlagen: `widthMm` ist bereits die Gesamtbreite der
+  // Flächen-Kette (der Bund steckt als eigene Fläche darin) — dann darf nicht
+  // noch einmal verdoppelt werden. Ohne Panels gilt weiter das alte
+  // Halbierungsmodell (2 × Fläche + Bund).
+  const panels = project.base.panels ?? [];
+  const w =
+    panels.length > 0
+      ? panels.reduce((a, p) => a + p.widthMm, 0)
+      : project.base.widthMm + (project.base.spineWidthMm || 0) + project.base.widthMm;
   const perSide = (side: 'left' | 'right'): readonly { side?: string }[] =>
     project.modules.filter((m) => (m.side ?? 'left') === side);
   const leftMods = perSide('left');
