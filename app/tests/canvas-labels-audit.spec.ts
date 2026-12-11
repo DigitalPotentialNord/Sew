@@ -1,12 +1,13 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
   test(`Canvas-Beschriftungen bei ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/');
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+    await openProjectFixture(page, 'blank');
     await page.getByRole('tab', { name: /Projekt/ }).click();
-    await page.getByRole('button', { name: /Stricknadel-Organizer/ }).first().click();
+    await openProjectFixture(page, 'strick');
     await page.getByRole('tab', { name: /Designen/ }).click();
     await page.locator('.canvas-tools').getByRole('button', { name: 'Erweitert' }).click();
     const pills = await page.locator('.design-chrome > *').evaluateAll((els) => els.map((el) => {

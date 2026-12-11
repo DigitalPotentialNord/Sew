@@ -1410,8 +1410,8 @@ const COMPARTMENT: BaseFormDef = {
  *
  * Sie sind keine Produkte, sondern Konstruktions-Grundformen („Buch“,
  * „Zylinder“ …). `BASE_FORMS` ist die kanonische Liste; `FORMS` hängt die
- * Produktformen an und wird überall dort gelesen, wo der Nutzer eine Form
- * wählen kann.
+ * Produktformen für bestehende Projekte an. Neue Formwahlen verwenden
+ * ausschließlich `DESIGN_FORMS` bzw. `editableForms`.
  */
 export const BASE_FORMS: readonly BaseFormDef[] = [
   BOOK,
@@ -1433,6 +1433,15 @@ export const PRODUCT_FORMS_ALL: readonly BaseFormDef[] = [...PRODUCT_FORMS, ...P
 
 /** Alle Formen: erst Bauformen, dann Produkte (Reihenfolge = Registrierung). */
 export const FORMS: readonly BaseFormDef[] = [...BASE_FORMS, ...PRODUCT_FORMS_ALL];
+
+/** Neue Entwürfe: nur die beiden linearen Etui-Bauarten. Altformen bleiben im Register. */
+export const DESIGN_FORMS: readonly BaseFormDef[] = [
+  { ...BOOK, nameKey: 'collection.form.fold.name', descKey: 'collection.form.fold.desc' },
+  { ...ROLL_UP, nameKey: 'collection.form.roll.name', descKey: 'collection.form.roll.desc' },
+];
+export function editableForms(current: BaseFormId): readonly BaseFormDef[] {
+  return DESIGN_FORMS.some(f => f.id === current) ? DESIGN_FORMS : [...DESIGN_FORMS, formDef(current)];
+}
 
 const BY_ID = new Map<string, BaseFormDef>(FORMS.map((f) => [f.id, f]));
 

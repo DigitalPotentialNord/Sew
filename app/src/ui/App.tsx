@@ -276,7 +276,7 @@ function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: 
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="brand-mark">OS</span>
+        <span className="brand-mark" aria-hidden="true">S</span>
         <span className="brand-name">{t('app.name')}</span>
       </div>
       <div className="topbar-sep" />

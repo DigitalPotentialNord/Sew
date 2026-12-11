@@ -1,8 +1,8 @@
-# SEW — Organizer Studio
+# SEW — Roll- und Faltetuis gestalten
 
-**Organizer planen, individuell gestalten und Schnittmuster für das eigene Nähprojekt erzeugen — direkt im Browser.**
+**Individuelle Roll- und Faltetuis entwerfen, ihre Flächen und Innenaufteilung konfigurieren und Schnittmuster vorbereiten — direkt im Browser.**
 
-Organizer Studio ist die Anwendung im Repository SEW. Sie verbindet Grundformen und Maße mit einer modularen Innenausstattung und leitet daraus Schnittteile, Materialbedarf und Arbeitsschritte ab. Die Oberfläche ist deutsch; ein Konto oder ein eigener Server ist nicht nötig.
+SEW konzentriert sich auf zwei Bauarten: eine rechteckige Rollfläche oder zwei bis fünf linear verbundene Faltflächen. Fünf kuratierte Ausgangsprojekte demonstrieren unterschiedliche Proportionen, Flächenanzahlen und modulare Innenaufteilungen. Daraus entstehen Schnittteile, Materialbedarf und Arbeitsschritte. Die Oberfläche ist deutsch; ein Konto oder ein eigener Server ist nicht nötig.
 
 [Anwendung ausprobieren](https://digitalpotentialnord.github.io/Sew/) · [Lokal starten](#lokal-starten) · [Technische Dokumentation](docs/engineering/README.md)
 
@@ -11,24 +11,24 @@ Organizer Studio ist die Anwendung im Repository SEW. Sie verbindet Grundformen 
 
 ## Von der Idee zum Nähprojekt
 
-Wer einen Organizer selbst näht, muss Fächer, Halter und Verschlüsse auf die Grundform abstimmen und die benötigten Teile und Materialien planen. SEW unterstützt diesen Ablauf: Eine Vorlage oder Grundform dient als Ausgangspunkt; im Editor werden Maße und Module angepasst. Die Anwendung berechnet daraus eine Konstruktion mit Hinweisen, Schnittteilen und einer Nähreihenfolge.
+Wer ein Etui selbst näht, muss Fächer, Halter und Verschlüsse auf die Flächen abstimmen und die benötigten Teile und Materialien planen. SEW unterstützt diesen Ablauf: Ein Roll- oder Faltetui dient als Ausgangspunkt; im Editor werden Maße und Module angepasst. Die Anwendung berechnet daraus eine Konstruktion mit Hinweisen, Schnittteilen und einer Nähreihenfolge.
 
 **So geht es los:**
 
-1. In der [Demo](https://digitalpotentialnord.github.io/Sew/) ein fertiges Projekt oder eine leere Grundform auswählen.
+1. In der [Demo](https://digitalpotentialnord.github.io/Sew/) eines der fünf Roll- und Faltetuis auswählen.
 2. Im Editor Maße und Ausstattung anpassen und die angezeigten Hinweise prüfen.
 3. Schnittmuster, Material und Anleitung ansehen und die benötigten Unterlagen exportieren oder drucken.
 4. Vor dem Zuschnitt das Kontrollquadrat bei 100 % Druckgröße messen und Maße, Materialbedarf und Verarbeitung für das eigene Vorhaben prüfen.
 
 ## Funktionen
 
-- **Projekte:** Drei befüllte Projektvorlagen für Schmuck, Make-up und Stricknadeln sowie zwölf leere Grundformen als Ausgangspunkt. Der Startassistent bietet außerdem leere Projekte und eigene Maße. Projekte lassen sich lokal speichern, öffnen, duplizieren und als JSON importieren oder exportieren.
+- **Projekte:** Roll-Etui Kompakt, Roll-Etui Lang sowie Falt-Etui Duo, Trio und Atelier als bearbeitbare Ausgangspunkte. Der Startassistent bietet außerdem leere Projekte und eigene Maße. Projekte lassen sich lokal speichern, öffnen, duplizieren und als JSON importieren oder exportieren.
 - **Gestaltung:** Maße und Eigenschaften der Grundform einstellen und Module im Editor anordnen. Der Katalog enthält 27 Modultypen, darunter Taschen, Nadelkanäle, Schlaufen und Verschlüsse. Die verfügbaren Platzierungen und Parameter hängen von Form und Modul ab.
 - **Konstruktion:** Aus dem Projekt entstehen Schnittteile mit Nahtzugaben und Markierungen. Prüfregeln weisen auf Konflikte hin; für manche Befunde gibt es Korrekturvorschläge. Fehler und nicht platzierbare Stoffpläne können den Fertigungsexport blockieren.
 - **Material und Zuschnitt:** Materialliste mit Berechnungsgrundlagen und geschätzten Mengen sowie Zuschnittpläne für Stoffbahnen. Die Platzierung verwendet eine Heuristik und beansprucht keine optimale Ausnutzung.
 - **Herstellung und Ausgabe:** Generierte Nähschritte, Schnittmusteransicht, SVG-Export, PDF mit A4-Kacheln und Druckansicht. Eine Einkaufsliste kann als Text ausgegeben werden.
 
-Die drei Projektvorlagen sind keine Synonyme für die zwölf Grundformen: Letztere starten ohne Innenmodule. Eine separate Anwendung namens „Produktplaner“ ist nicht erforderlich; die Planung findet in Startauswahl und Editor statt.
+Die Kollektion verwendet ausschließlich das bestehende lineare Panel-Modell. Historische Projekt- und Formformate bleiben ladbar und bearbeitbar, werden aber nicht mehr als neue allgemeine Taschenprodukte angeboten. Die Einzelentscheidungen zu sämtlichen 48 bisherigen Einstiegskacheln stehen im [Produktaudit](docs/product/sew-etui-realignment.md); Testergebnisse und Grenzen im [QA-Protokoll](docs/quality/sew-etui-qa.md).
 
 ## Projektstatus und Grenzen
 
@@ -40,7 +40,7 @@ Projekte liegen im Browser-Speicher des jeweiligen Browsers und Geräts. Dieser 
 
 ### Einblicke
 
-Im Repository liegen [ältere Screenshots](app/docs-shots/) und [Beispielausgaben](docs/quality/phase4-samples/). Sie dokumentieren frühere Entwicklungsstände und werden hier nicht als aktuelle Oberfläche eingebunden. Für eine spätere Aktualisierung eignen sich echte Aufnahmen der heutigen Startauswahl mit Grundformen, des Editors sowie der Schnittmuster- und Materialansicht.
+Die [aktuelle Kollektion](app/docs-shots/21-sew-complete-collection.png), der [Smartphone-Einstieg](app/docs-shots/19-sew-phone-intro.png) und das [Fünfflächen-Etui im Editor](app/docs-shots/22-sew-desktop-atelier.png) sind echte Browseraufnahmen. Weitere [ältere Screenshots](app/docs-shots/) und [Beispielausgaben](docs/quality/phase4-samples/) dokumentieren frühere Entwicklungsstände.
 
 ## Lokal starten
 

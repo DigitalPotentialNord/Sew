@@ -1,3 +1,4 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }]) {
@@ -7,7 +8,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto('/');
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+    await openProjectFixture(page, 'blank');
     const inside = async (selector: string): Promise<void> => {
       const rect = await page.locator(selector).boundingBox();
       expect(rect).not.toBeNull();

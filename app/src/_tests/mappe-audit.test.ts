@@ -16,7 +16,7 @@ import { applyFix } from '../core/fixes';
 import { heightFieldKey, moduleDef, widthFieldKey } from '../core/modules';
 import { buildPdf, type PdfStrings } from '../core/pdf';
 import { PRACTICE } from '../core/practice';
-import { blankProject, buildTemplate, makeInstance, TEMPLATES } from '../core/project';
+import { blankProject, buildTemplate, makeInstance, LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 import { chooseContextBarPlacement } from '../ui/contextBar';
 
 const strings: PrintStrings = {

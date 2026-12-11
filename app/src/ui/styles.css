@@ -2895,3 +2895,49 @@ table.data tbody tr:hover { background: var(--surface-2); }
    Tabliste sind. Optisch unverändert. */
 .tabbar-tabs { display: flex; align-items: stretch; gap: 0; min-width: max-content; flex: 1 0 auto; }
 .tabbar > .tab:not(.tab-alert) { flex: 0 0 auto; }
+
+/* SEW: eine kleine Produktkollektion statt eines allgemeinen Produktkatalogs. */
+.landing-intro { max-width: none; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding-block: 48px; }
+.landing-intro-copy { min-width: 0; }
+.landing-title { max-width: 12ch; font-size: clamp(36px, 4.8vw, 66px); line-height: 1.06; font-weight: 500; letter-spacing: -0.045em; }
+.landing-sub { max-width: 49ch; margin-block: 20px; font-size: 16px; line-height: 1.65; }
+.collection-cta { display: inline-flex; align-items: center; gap: 20px; padding: 14px 22px; background: var(--accent); color: var(--accent-ink); border-radius: 4px; font-weight: 600; text-decoration: none; }
+.collection-cta:hover { background: var(--accent-deep); }
+.collection-local { margin-top: 16px; color: var(--ink-3); font-size: 12px; }
+.collection-hero { margin: 0; padding: 28px 16px 18px; background: #f8f1e3; border: 1px solid var(--line); border-radius: 6px; }
+.collection-hero .tpl-illu { width: 100%; display: block; }
+.collection-hero figcaption { padding-inline: 12px; font-size: 12px; line-height: 1.6; color: var(--ink-2); }
+.collection-steps { list-style: none; padding: 24px 0; margin: 0 0 48px; border-block: 1px solid var(--line-strong); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px; }
+.collection-steps li { display: flex; gap: 16px; }
+.collection-steps li > span { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 13px; }
+.collection-steps h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.collection-steps p { font-size: 13px; color: var(--ink-2); margin: 0; line-height: 1.55; }
+.landing-catalog { scroll-margin-top: 24px; }
+.landing-tile { border-radius: 6px; }
+.landing-grid { align-items: stretch; }
+.tpl-card-illu { height: 210px; border-radius: 3px; }
+.tpl-card-body { gap: 10px; }
+.tpl-card-action { min-height: 44px; border-radius: 4px; width: 100%; justify-content: space-between; }
+.landing-section-hint { max-width: 57ch; }
+.start-type-thumb .tpl-illu { width: 100%; height: 90px; }
+@media (max-width: 999px) {
+  .landing-intro { gap: 24px; padding-block: 32px; }
+  .landing-title { font-size: 42px; }
+  .tpl-card-illu { height: 190px; }
+}
+@media (max-width: 719px) {
+  .landing-intro { grid-template-columns: 1fr; padding-block: 24px; gap: 28px; }
+  .landing-title { font-size: 44px; }
+  .landing-sub { font-size: 15px; }
+  .collection-hero { padding: 12px; }
+  .collection-hero .tpl-illu { max-height: 230px; }
+  .collection-steps { grid-template-columns: 1fr; gap: 20px; margin-bottom: 32px; }
+  .tpl-card-illu { height: 210px; }
+}
+
+/* Die verschachtelte Tabliste darf auf Telefonen nicht ihre intrinsische
+   Textbreite erzwingen: sonst liegt „Projekt“ außerhalb der Navigationsleiste. */
+@media (max-width: 560px) {
+  .tabbar-tabs { min-width: 0; flex: 1 1 0; }
+  .tabbar .tab:not(.tab-alert) { flex: 1 1 0; padding-inline: 2px; }
+}
