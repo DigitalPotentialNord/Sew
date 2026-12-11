@@ -65,6 +65,13 @@ for (const width of [390, 768, 1440]) for (const template of templates) {
     await expect(page.locator('.canvas-svg g.mod')).toHaveCount(template.modules);
     const edges = page.locator('.canvas-svg rect.atelier-edge');
     await expect(edges).toHaveCount(template.widths.length);
+    await expect.poll(() => page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-wrap')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.canvas-svg rect.atelier-edge')].every(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= canvas.left && r.right <= canvas.right && r.top >= canvas.top && r.bottom <= canvas.bottom;
+      });
+    }), { message: 'Alle tatsächlichen Flächen sind vollständig eingepasst' }).toBe(true);
     await expect(page.locator('.fold-line-group')).toHaveCount(template.widths.length - 1);
     for (let i = 0; i < template.widths.length; i++) {
       await expect(edges.nth(i)).toHaveAttribute('width', String(template.widths[i]));

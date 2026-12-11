@@ -719,6 +719,7 @@ export const de = {
   'collection.form.fold.desc': 'Zwei bis fünf rechteckige Flächen, linear über gemeinsame Faltkanten verbunden.',
   'collection.form.roll.name': 'Roll-Etui',
   'collection.form.roll.desc': 'Eine rechteckige Fläche zum Aufrollen – ohne zusätzliche Körperteile.',
+  'collection.faceIndex': 'Fläche {n}',
   'collection.previewMeta': '{n} Flächen · {m} Module',
   'collection.roll': 'Roll-Etuis',
   'collection.fold': 'Falt-Etuis',

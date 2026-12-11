@@ -145,6 +145,7 @@ Vier Flächen wären eine sinnvolle Nutzerkonfiguration, aber kein zusätzlicher
 - `LandingPage.tsx`: Produktkommunikation, neuer Einstieg, kleine Kollektion, Bauartfilter und direkte Projektauswahl.
 - `TemplateIllustration.tsx`: tatsächliche Rechteckkonturen/Faltkanten; schematische Wickel-/Lagenansicht; Platz für Beschriftung ohne Überlagerung.
 - `ProjectView.tsx`, `Properties.tsx`, `StartScreen.tsx`: dieselben Vorlagen und produktkonforme Formwahl, historische aktive Form weiter editierbar.
+- `Canvas.tsx`: kleine Bildschirmränder und kurze Flächenlabels, damit Atelier auch auf dem Telefon vollständig sichtbar bleibt; keine Maß-/Geometrieänderung.
 - `App.tsx`, `i18n/de.ts`, `index.html`, `ui/styles.css`: Marke, Texte, Metadaten und responsive Präsentation.
 
 ### Tests

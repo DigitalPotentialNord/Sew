@@ -195,7 +195,9 @@ export function Canvas(): JSX.Element {
     (user = false) => {
       const margin = 76;
       // Links brauchen Maßlinie und Zeilennamen auch bei eingepasster Ansicht Platz.
-      const leftMargin = Math.min(150, size.w * 0.4);
+      // Auf Telefonen würde die Desktop-Reserve zusammen mit dem bisherigen
+      // Mindestzoom eine gültige Fünfflächen-Vorlage rechts abschneiden.
+      const leftMargin = size.w <= 560 ? Math.min(40, size.w * 0.1) : Math.min(150, size.w * 0.4);
       const rightMargin = 24;
       let minX = 0;
       let minY = normBaseLocalTop(project.base, c.design);
@@ -1005,22 +1007,16 @@ export function Canvas(): JSX.Element {
             ? faceRects.map((fr, i) => (
                 <text
                   key={`ft-${fr.key}`}
+                  aria-label={`${fr.label} · ${faceFillByKey.get(fr.key) ?? 0} %`}
                   x={fr.x + fr.w / 2}
                   y={-10}
                   textAnchor="middle"
                   className="face-title"
                   style={{ fontSize: 10.5 / session.zoom }}
                 >
-                  {size.w <= 560
-                    ? panelList.length === 1
-                      ? t('side.left')
-                      : i === 0
-                        ? t('side.left')
-                        : i === faceRects.length - 1
-                          ? t('side.right')
-                          : fr.label
-                    : fr.label}
-                  {` · ${faceFillByKey.get(fr.key) ?? 0} %`}
+                  {fr.w * session.zoom < 100
+                    ? t('collection.faceIndex', { n: i + 1 })
+                    : `${fr.label} · ${faceFillByKey.get(fr.key) ?? 0} %`}
                 </text>
               ))
             : (
