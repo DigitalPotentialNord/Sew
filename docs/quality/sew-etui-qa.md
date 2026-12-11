@@ -23,8 +23,10 @@ Produktentscheidung und Einzelbewertung **aller 48 bisherigen Einstiege**: [Prod
 | Neue Bibliotheksreise | alle fünf Vorlagen bei 390, 768 und 1440 px erfolgreich: öffnen, Flächenmaß ändern, speichern, Reload, gespeicherten Stand tatsächlich öffnen |
 | Responsive Katalog | 390 / 430 / 768 / 1024 / 1440 px: keine horizontalen Überläufe, keine abgeschnittenen Kartenbeschreibungen oder Vorschauen, mindestens 44 px Auswahlziel |
 | Assistent | 390 und 1440 px erfolgreich: gleiche fünf Vorlagen + eigener Entwurf; Trio öffnet mit drei Flächen und zwei Faltkanten |
-| Komplette Browserregression | abschließender Lauf mit allen 139 Tests gestartet; Ergebnis wird nachgetragen |
-| GitHub CI | wird mit dem PR gestartet; Ergebnis wird nachgetragen |
+| Komplette Browserregression | **139 / 139 erfolgreich**, kompletter serieller Lauf in 7,4 Minuten; kein Skip, kein Retry erforderlich |
+| GitHub CI | **alle drei Gates erfolgreich**: Typecheck/Lint/Test/Build, Playwright und Ruleset-/Gate-Integrität ([Run](https://github.com/DigitalPotentialNord/Sew/actions/runs/48745155187), geprüfter Code `8bd4d9b`, Dokumentationsstand `783d013`) |
+
+PR: [#150](https://github.com/DigitalPotentialNord/Sew/pull/150). Die Checks am PR zeigen auch den aktuellen Status nach reinen Dokumentationsnachträgen.
 
 ## Einzelabnahme der neuen Vorlagen
 
@@ -60,7 +62,7 @@ Geprüft: Wiedererkennbarkeit der beiden Bauarten, einheitliche zurückhaltende 
 3. **Mobile Hauptnavigation:** Der bestehende verschachtelte Flex-Container erzwang seine intrinsische Textbreite. Bei 390 px lag „Projekt“ teilweise außerhalb der Tabbar. Nur die mobile Flex-Basis/Minimalbreite wurde korrigiert; der unveränderte Responsive-Regressionstest ist danach erfolgreich. Keine Geometrie-/Store-Änderung.
 4. **Fünfflächenansicht auf dem Telefon:** Die große Desktop-Randreserve führte zusammen mit dem bestehenden Mindestzoom zu rechts abgeschnittenen Flächen. Kleinere Bildschirmränder im einfachen Modus und kurze Flächenlabels lösen das ohne Änderung an Geometrie oder Zoom-Vertrag. Der Expertenmodus behält ausdrücklich die große Reserve für Maßlinien und Reihennamen; die unveränderten Beschriftungsregressionen bei 375/390/768/1440 px bestehen. Zusätzlich wird nun je Vorlage und Viewport die tatsächliche Sichtbarkeit aller Panelrechtecke geprüft. Der Tabbar-Abstandshalter wird mobil ausgeblendet, statt die Tabfläche zu halbieren.
 5. **E2E-Fixtures:** Nach Entfernung der alten Angebote dürfen historische Editorregressionen diese Karten nicht mehr anklicken. Sie laden die unveränderten Projekte als Browserbestand und prüfen weiterhin ihre ursprünglichen Maße. Direkte Browser-Store-Imports wurden wegen Vite-HMR-Doppelinstanzen durch gespeicherte Projektdaten + echten Reload ersetzt.
-6. **Lokaler Artefaktkonflikt:** Ein nebenläufig gestarteter fokussierter Playwright-Lauf löschte das gemeinsame `test-results`-Verzeichnis während eines Volltests. Ergebnis war `browserContext.close: ENOENT` bei ansonsten erfolgreicher Reise (138 weitere Tests erfolgreich). Der finale Lauf erfolgt allein; kein Testcode oder Retry wurde dafür gelockert.
+6. **Lokaler Artefaktkonflikt:** Ein nebenläufig gestarteter fokussierter Playwright-Lauf löschte das gemeinsame `test-results`-Verzeichnis während eines Volltests. Ergebnis war `browserContext.close: ENOENT` bei ansonsten erfolgreicher Reise (138 weitere Tests erfolgreich). Der finale erfolgreiche Lauf erfolgte allein; kein Testcode oder Retry wurde dafür gelockert.
 7. **Ressourcenkonkurrenz:** Bei gleichzeitigem vollständigem Browserlauf, Screenshots und Unit-Lauf überschritt der vorhandene 40-ms-Performance-Test einmal das Budget (rund 60 ms). Keine Änderung am Testbudget oder an der Engine. Ein abschließender serieller Lauf dient der Kontrolle ohne konkurrierenden Browserprozess.
 
 ## Testumgebung und Grenzen
