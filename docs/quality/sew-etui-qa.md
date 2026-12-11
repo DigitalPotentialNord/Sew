@@ -18,8 +18,8 @@ Produktentscheidung und Einzelbewertung **aller 48 bisherigen Einstiege**: [Prod
 | Ausgangsstand, `npm test` | 1.179 Tests / 51 Dateien erfolgreich |
 | `npm run typecheck` | erfolgreich |
 | `npm run lint` | erfolgreich |
-| `npm test` nach Umsetzung | 1.195 Tests / 52 Dateien erfolgreich; abschließender serieller Kontrolllauf folgt |
-| `npm run build:check` | Production Build und Bundle-Budget erfolgreich; finaler Kontrollbuild folgt |
+| `npm test` nach Umsetzung | 1.195 Tests / 52 Dateien erfolgreich, einschließlich abschließendem seriellen Kontrolllauf |
+| `npm run build:check` | abschließender Production Build und Bundle-Budget erfolgreich (index: 367,5 kB / gzip 103,5; PDF: 446,8 kB / gzip 182,4) |
 | Neue Bibliotheksreise | alle fünf Vorlagen bei 390, 768 und 1440 px erfolgreich: öffnen, Flächenmaß ändern, speichern, Reload, gespeicherten Stand tatsächlich öffnen |
 | Responsive Katalog | 390 / 430 / 768 / 1024 / 1440 px: keine horizontalen Überläufe, keine abgeschnittenen Kartenbeschreibungen oder Vorschauen, mindestens 44 px Auswahlziel |
 | Assistent | 390 und 1440 px erfolgreich: gleiche fünf Vorlagen + eigener Entwurf; Trio öffnet mit drei Flächen und zwei Faltkanten |
@@ -58,9 +58,10 @@ Geprüft: Wiedererkennbarkeit der beiden Bauarten, einheitliche zurückhaltende 
 1. **M12-Feldgrenzen:** Ein zunächst zu breiter Halter mit sieben Unterteilungen zeichnete fehlerfrei, war aber nicht streng reimportierbar. Gelöst mit zwei echten Modulen innerhalb der Feldgrenzen. Der neue strenge Roundtrip-Test hält das fest.
 2. **Offene Vorschau vs. Beschriftung:** Hohe Rollflächen reichten in den Beschriftungsbereich. Der SVG-Inhaltsbereich beginnt nun unter den Labels; keine künstliche Geometrieverkleinerung einzelner Module.
 3. **Mobile Hauptnavigation:** Der bestehende verschachtelte Flex-Container erzwang seine intrinsische Textbreite. Bei 390 px lag „Projekt“ teilweise außerhalb der Tabbar. Nur die mobile Flex-Basis/Minimalbreite wurde korrigiert; der unveränderte Responsive-Regressionstest ist danach erfolgreich. Keine Geometrie-/Store-Änderung.
-4. **Fünfflächenansicht auf dem Telefon:** Die große Desktop-Randreserve führte zusammen mit dem bestehenden Mindestzoom zu rechts abgeschnittenen Flächen. Kleinere Bildschirmränder und kurze Flächenlabels lösen das ohne Änderung an Geometrie oder Zoom-Vertrag. Zusätzlich wird nun je Vorlage und Viewport die tatsächliche Sichtbarkeit aller Panelrechtecke geprüft. Der Tabbar-Abstandshalter wird mobil ausgeblendet, statt die Tabfläche zu halbieren.
+4. **Fünfflächenansicht auf dem Telefon:** Die große Desktop-Randreserve führte zusammen mit dem bestehenden Mindestzoom zu rechts abgeschnittenen Flächen. Kleinere Bildschirmränder im einfachen Modus und kurze Flächenlabels lösen das ohne Änderung an Geometrie oder Zoom-Vertrag. Der Expertenmodus behält ausdrücklich die große Reserve für Maßlinien und Reihennamen; die unveränderten Beschriftungsregressionen bei 375/390/768/1440 px bestehen. Zusätzlich wird nun je Vorlage und Viewport die tatsächliche Sichtbarkeit aller Panelrechtecke geprüft. Der Tabbar-Abstandshalter wird mobil ausgeblendet, statt die Tabfläche zu halbieren.
 5. **E2E-Fixtures:** Nach Entfernung der alten Angebote dürfen historische Editorregressionen diese Karten nicht mehr anklicken. Sie laden die unveränderten Projekte als Browserbestand und prüfen weiterhin ihre ursprünglichen Maße. Direkte Browser-Store-Imports wurden wegen Vite-HMR-Doppelinstanzen durch gespeicherte Projektdaten + echten Reload ersetzt.
-6. **Ressourcenkonkurrenz:** Bei gleichzeitigem vollständigem Browserlauf, Screenshots und Unit-Lauf überschritt der vorhandene 40-ms-Performance-Test einmal das Budget (rund 60 ms). Keine Änderung am Testbudget oder an der Engine. Ein abschließender serieller Lauf dient der Kontrolle ohne konkurrierenden Browserprozess.
+6. **Lokaler Artefaktkonflikt:** Ein nebenläufig gestarteter fokussierter Playwright-Lauf löschte das gemeinsame `test-results`-Verzeichnis während eines Volltests. Ergebnis war `browserContext.close: ENOENT` bei ansonsten erfolgreicher Reise (138 weitere Tests erfolgreich). Der finale Lauf erfolgt allein; kein Testcode oder Retry wurde dafür gelockert.
+7. **Ressourcenkonkurrenz:** Bei gleichzeitigem vollständigem Browserlauf, Screenshots und Unit-Lauf überschritt der vorhandene 40-ms-Performance-Test einmal das Budget (rund 60 ms). Keine Änderung am Testbudget oder an der Engine. Ein abschließender serieller Lauf dient der Kontrolle ohne konkurrierenden Browserprozess.
 
 ## Testumgebung und Grenzen
 
