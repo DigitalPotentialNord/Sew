@@ -2940,4 +2940,5 @@ table.data tbody tr:hover { background: var(--surface-2); }
 @media (max-width: 560px) {
   .tabbar-tabs { min-width: 0; flex: 1 1 0; }
   .tabbar .tab:not(.tab-alert) { flex: 1 1 0; padding-inline: 2px; }
+  .tabbar .tab:not(.tab-alert) span { overflow: hidden; text-overflow: ellipsis; }
 }

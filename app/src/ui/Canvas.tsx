@@ -1012,9 +1012,9 @@ export function Canvas(): JSX.Element {
                   y={-10}
                   textAnchor="middle"
                   className="face-title"
-                  style={{ fontSize: 10.5 / session.zoom }}
+                  style={{ fontSize: (size.w <= 560 ? 9 : 10.5) / session.zoom }}
                 >
-                  {fr.w * session.zoom < 100
+                  {size.w <= 560 && fr.w * session.zoom < 100
                     ? t('collection.faceIndex', { n: i + 1 })
                     : `${fr.label} · ${faceFillByKey.get(fr.key) ?? 0} %`}
                 </text>
