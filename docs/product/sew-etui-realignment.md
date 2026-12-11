@@ -185,3 +185,57 @@ Visuelle Nachweise unter `app/docs-shots/19-sew-*-intro.png` und `20-sew-*-colle
 - Der bestehende direkte Sandbox-Fallback bleibt für Kompatibilität das bisherige gültige Schmuck-Buchprojekt. Der reguläre Einstieg ist die kuratierte Landingpage; kein öffentliches Angebot der 23 Altvorlagen. Ein Wechsel dieses Start-Fallbacks wäre eine separate Änderung des bestehenden Initialisierungs-/Recovery-Vertrags.
 - Historische technische Dokumente zu breiteren Produktformen dokumentieren den früheren Stand; dieses Dokument ist die aktuelle Produktentscheidung, kein Anlass zur Löschung funktionierender Altformat-Unterstützung.
 - `npm ci` meldet bereits im Ausgangs-Lockfile zwei Sicherheitsbefunde (cross-spawn: kritisch; minimatch: niedrig). Kein Dependency-Update in diesem Produktauftrag. Separat behandeln; Details im QA-Protokoll.
+
+## Abschlussprüfung: alle 27 Module und Einstiegspfade
+
+Die folgende Einzelprüfung bewertet eine **Ergänzung der fünf bestehenden, bereits
+belegten Entwürfe**, nicht die generelle Verwendbarkeit im Editor. Ergänzende
+isolierte Konstruktionsproben benutzen Roll Lang, Falt Trio und Falt Atelier,
+ein Modul je Projekt, 10 mm Rand und bei M09 vier statt sechs Ringe. Sie prüfen
+harte Invarianten, Flächenzuordnung, Zuschnitt, Materialherkunft und Anleitung;
+sie beweisen weder das freie Zusammenpassen mehrerer Module noch textile Praxis.
+Außenmodule werden an Kantenankern statt einem Innenpanel platziert.
+
+| Modul | Einzelfallentscheidung |
+| --- | --- |
+| M01 Stofftasche | Geeignet und in Duo/Atelier bereits vertreten. |
+| M02 Geteiltes Fach | Geeignet; unterteilte Aufnahme wird durch M12 demonstriert. |
+| M03 Reißverschlussfach | Geeignet und in Duo/Trio/Atelier vertreten. |
+| M04 Elastikschlaufen | Geeignet und in beiden Rollen und zwei Faltetuis vertreten. |
+| M05 Einzelschlaufe | Geeignet, aber zusätzlicher einfacher Halter ist neben M04 kein überzeugender neuer Anwendungsfall. |
+| M06 Nadelkanal | Für lange Nadeln geeignet (Standard 18 × 214 mm); der individuelle Kanal ist ein echter Spezialfall. In den bestehenden langen Rollen liegen die Stifthalter und die Schlaufenreihe bereits über die nutzbare Fläche verteilt. Ein sinnvoller Kanal erfordert neue Belegung statt einer kleinen Ergänzung; die vorhandenen Halter demonstrieren die Werkzeugaufnahme. |
+| M07 Befestigungslasche | Geeignet an passendem Außenanker und in allen Faltetuis vertreten. |
+| M08 Knopfverschluss | An Faltetuis mit passendem Anker möglich; Roll-Lang-Probe meldet V-G-35. Verschlussfunktion bereits durch M07/M19 abgedeckt. |
+| M09 Ringhalter | Spezialanwendung mit eigenem Nutzen; sechs Standardringe benötigen 163 mm und passen nicht in Trio/Atelier mit 160/150 mm nutzbarer Feldbreite. Vier passen isoliert. Keine der fünf Vorlagen ist ein Schmuck-Etui; Umwidmung oder Verdrängen der bestehenden Nutzung wäre keine kleine Ergänzung. |
+| M10 Ohrringhalter | Geometrisch isoliert möglich, jedoch Schmuck-Spezialfall ohne passenden Zweck der fünf Entwürfe. |
+| M11 Kettenhalter | Geometrisch isoliert möglich, jedoch Schmuck-Spezialfall ohne passenden Zweck. |
+| M12 Pinselhalter | Geeignet und bereits in beiden Rollen, Trio und Atelier vertreten. |
+| M13 Abdeckklappe | Isoliert möglich; muss über vorhandenen Inhalten konstruktiv abgestimmt werden. Keine freie Zusatzfläche bzw. kein nachgewiesener Bedarf in den fertigen Entwürfen. |
+| M14 Zubehörfach | Geeignet; Kleinteilaufbewahrung ist durch M01/M03 demonstriert. |
+| M15 Maßbandhalter | Isoliert möglich, jedoch spezieller Nähbedarf ohne ausgewiesenes Maßband im Entwurf; kein freies sinnvolles Feld. |
+| M16 Scherenhalter | Isoliert möglich, aber 180 mm hoch und nicht zusätzlich auf bereits belegten Flächen nachgewiesen; spezifische Bestückung wäre eine Umgestaltung. |
+| M17 Sicht-RV-Fach | Geeignet; Zugriffsprinzip bereits durch M03 vertreten, Sichtfenster allein begründet keine zusätzliche Belegung. |
+| M18 Stufenfach | Geeignet für Rundstricknadeln/Kabel, aber kein entsprechender Zweck in der Kollektion; geteilte Fächer bereits durch M12 demonstriert. |
+| M19 Bindeband | Geeignet und in beiden Rollen vertreten. |
+| M20 Tragegriff | In Faltproben möglich, Roll-Lang-Anker wird mit V-G-35 abgelehnt; Griffbedarf bei diesen Etuis nicht belegt. |
+| M21 Herausnehmbarer Einsatz | Isoliert berechenbar, benötigt aber reale Befestigung und freie Bewegungsräume; würde die einfache Etui-Belegung konzeptionell verändern. |
+| M22 Druckknopf-Lasche | Faltanker möglich, Roll-Lang-Probe V-G-35; alternative Verschlussart, M07 erfüllt bereits die Aufgabe. |
+| M23 Magnetverschluss | Faltanker möglich, Roll-Lang-Probe V-G-35; kein nachgewiesener Zusatznutzen gegenüber M07. |
+| M24 Steckverschluss | Faltanker möglich, Roll-Lang-Probe V-G-35; keine begründete zusätzliche Hardware. |
+| M25 Schnallenriemen | Faltanker möglich, Roll-Lang-Probe V-G-35; keine begründete zusätzliche Hardware. |
+| M26 RV-Endlasche | In den drei getesteten Etui-Konfigurationen V-G-35: kein geeigneter Reißverschluss-Endanker für dieses Zubehör. |
+| M27 Außentasche | Isoliert konstruktiv möglich; die bestehende Taschenfunktion ist vertreten, zusätzlicher Außenbereich benötigt eine bewusst neue Platzierung und Zweck. |
+
+**Entscheidung:** keine Modulergänzung. M06 und M09 haben echte Spezialnutzen,
+aber nicht ohne Verdrängung oder Änderung des Zwecks bzw. der Belegung einer
+bestehenden Vorlage. Die getestete isolierte Eignung ist ausdrücklich keine
+Zusicherung für die vollständigen, schon bestückten Vorlagen.
+
+**Einstieg:** Landing und Projektverwaltung laden explizit gewählte aktuelle
+Vorlagen; deren bewusst leere Karte bleibt ein leeres Faltetui. Der Assistent
+wählt jetzt Roll-Etui Kompakt und Vorlagenstart vor. Ohne Storage, bei fehlendem
+oder ungültigem Current und beim Zurücksetzen ohne gespeicherten Current wurde
+fälschlich der historische Schmuck-Organizer erzeugt; alle drei Pfade verwenden
+nun denselben aktuellen Standard. Gültiger Current bzw. wiederherstellbarer Draft
+behält Vorrang. Bewusst geöffnete historische Projekte und deren IDs, Inhalte,
+Speicherformat und Import bleiben unverändert.

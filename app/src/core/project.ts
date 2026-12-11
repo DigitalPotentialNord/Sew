@@ -1139,6 +1139,9 @@ export type TemplateId =
   | 'travel-wallet'
   | 'lunch-bag';
 
+/** Aktueller Produktstandard nur für neue/fehlende Arbeitsstände, nie Migration. */
+export const DEFAULT_TEMPLATE_ID: TemplateId = 'roll-kompakt';
+
 interface TemplateDef {
   readonly id: TemplateId;
   readonly nameKey: string;

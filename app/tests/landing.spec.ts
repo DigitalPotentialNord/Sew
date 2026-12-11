@@ -176,3 +176,24 @@ for (const width of [390, 1440]) test(`${width}px: Assistent bietet dieselben fÃ
   await expect(page.locator('.canvas-svg rect.atelier-edge')).toHaveCount(3);
   await expect(page.locator('.fold-line-group')).toHaveCount(2);
 });
+
+test('direkte Sandbox ohne gespeicherten Stand verwendet den aktuellen Etui-Standard', async ({ page }) => {
+  await page.goto('/#/sandbox');
+  await expect(page.locator('.topbar .project-name')).toHaveValue('Roll-Etui Kompakt');
+  await expect(page.locator('.canvas-svg rect.atelier-edge')).toHaveCount(1);
+  await expect(page.locator('.canvas-svg g.mod')).toHaveCount(3);
+});
+
+test('Assistent startet ohne weitere Auswahl mit der aktuellen Standardvorlage', async ({ page }) => {
+  await page.goto('/#/sandbox');
+  await tab(page, 'Projekt').click();
+  await page.getByRole('button', { name: 'Assistent', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.start-type').filter({ hasText: 'Roll-Etui Kompakt' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.locator('.start-option').first()).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Beginnen', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.topbar .project-name')).toHaveValue('Roll-Etui Kompakt');
+  await tab(page, 'Designen').click();
+  await expect(page.locator('.canvas-svg g.mod')).toHaveCount(3);
+});

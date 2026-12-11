@@ -8,6 +8,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_TEMPLATE_ID,
+  LEGACY_TEMPLATES,
+  TEMPLATES,
   STORAGE_KEYS,
   buildTemplate,
   loadQuarantine,
@@ -135,6 +138,7 @@ describe('Start mit defektem Speicher (#86)', () => {
     expect(s.storage.currentIssues.length).toBeGreaterThan(0);
     // Der Arbeitsbereich bleibt mit einer gültigen Vorlage bedienbar.
     expect(s.project.modules.length).toBeGreaterThan(0);
+    expect(s.project.name).toBe('Roll-Etui Kompakt');
     // Rohdaten sind für den Export aufbewahrt — nichts wurde überschrieben.
     const quarantine = loadQuarantine();
     expect(quarantine).toHaveLength(1);
@@ -150,6 +154,7 @@ describe('Start mit defektem Speicher (#86)', () => {
     expect(s.storage.current).toBe('invalid');
     expect(s.storage.currentRaw).toBe('{kaputt');
     expect(s.project.modules.length).toBeGreaterThan(0);
+    expect(s.project.name).toBe('Roll-Etui Kompakt');
   });
 
   it('defekter Current + gültiger Draft → der Arbeitsstand gewinnt', async () => {
@@ -223,4 +228,85 @@ describe('Recovery-Bestätigung und Verwerfen', () => {
     expect([...storage.map.keys()]).not.toContain(STORAGE_KEYS.current);
     expect(loadQuarantine()).toHaveLength(1);
   });
+});
+
+
+describe('Produktstandard bei fehlendem Arbeitsstand', () => {
+  beforeEach(() => reset());
+
+  it('leerer Speicher startet mit der aktuellen Rollvorlage, ohne Bestandsdaten zu schreiben', async () => {
+    const { useStore } = await boot();
+    const s = useStore.getState();
+    expect(TEMPLATES.some(t => t.id === DEFAULT_TEMPLATE_ID)).toBe(true);
+    expect(s.project.name).toBe('Roll-Etui Kompakt');
+    expect(s.project.base.constructionMode).toBe('roll');
+    expect(s.project.base.panels).toHaveLength(1);
+    expect(s.project.modules.map(m => m.typeId)).toEqual(['M12', 'M04', 'M19']);
+    expect(s.construction.findings).toEqual([]);
+    expect(s.dirty).toBe(false);
+    expect(s.saved).toBe(false);
+    expect(storage.snapshot()).toEqual({});
+  });
+
+  it('auch ohne verfügbare Storage-API startet die aktuelle Rollvorlage', async () => {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: undefined });
+    try {
+      const { useStore } = await boot();
+      expect(useStore.getState().project.name).toBe('Roll-Etui Kompakt');
+    } finally {
+      reset();
+    }
+  });
+
+  it('gesperrtes Storage fällt auf die aktuelle Vorlage zurück', async () => {
+    storage.setReadError(true);
+    const { useStore } = await boot();
+    expect(useStore.getState().project.name).toBe('Roll-Etui Kompakt');
+    storage.setReadError(false);
+  });
+
+  it('defekter Current UND defekter Draft führen nicht in eine Altvorlage', async () => {
+    storage.map.set(STORAGE_KEYS.current, '{broken current');
+    storage.map.set(STORAGE_KEYS.draft, '{broken draft');
+    const { useStore } = await boot();
+    expect(useStore.getState().project.name).toBe('Roll-Etui Kompakt');
+    expect(useStore.getState().storage.recoveredDraft).toBe(false);
+    expect(loadQuarantine()[0]!.raw).toBe('{broken current');
+  });
+
+  it('eine nicht aktive historische Bibliothek wird weder als neuer Standard verwendet noch verändert', async () => {
+    saveToLibrary(buildTemplate('schmuck'));
+    const before = storage.snapshot();
+    const { useStore } = await boot();
+    expect(useStore.getState().project.name).toBe('Roll-Etui Kompakt');
+    expect(storage.snapshot()).toEqual(before);
+  });
+
+  it('Neues Projekt bleibt ein wirklich leerer Faltentwurf und übernimmt keine Ausstattung des bisherigen Projekts', async () => {
+    const { useStore } = await boot();
+    useStore.getState().loadTemplate('schmuck', { force: true });
+    const oldId = useStore.getState().project.id;
+    useStore.getState().newProject({ force: true });
+    const s = useStore.getState();
+    expect(s.project.id).not.toBe(oldId);
+    expect(s.project.name).toBe('Neues Etui');
+    expect(s.project.base.form).toBe('book');
+    expect(s.project.modules).toEqual([]);
+    expect(s.construction.findings.filter(f => f.severity === 'error')).toEqual([]);
+  });
+
+  for (const legacy of LEGACY_TEMPLATES) {
+    it(`${legacy.id}: bewusst aktivierter historischer Stand bleibt vollständig und bytegleich erhalten`, async () => {
+      const p = legacy.build();
+      seedSavedProject(p);
+      const before = storage.snapshot();
+      const { useStore } = await boot();
+      expect(projectFingerprint(useStore.getState().project)).toBe(projectFingerprint(p));
+      expect(useStore.getState().project.id).toBe(p.id);
+      expect(useStore.getState().saved).toBe(true);
+      expect(storage.snapshot()).toEqual(before);
+      useStore.getState().resetToSaved({ force: true });
+      expect(projectFingerprint(useStore.getState().project)).toBe(projectFingerprint(p));
+    });
+  }
 });
