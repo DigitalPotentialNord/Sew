@@ -1,6 +1,6 @@
 /** dm²-Kohärenz der Materialbasis — #22-Selbstprüfung: `flaeche` war 10× zu groß. */
 import { describe, expect, it } from 'vitest';
-import { TEMPLATES } from '../core/project';
+import { LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 import { construct } from '../core/construction';
 
 describe('Materialbasis: dm²-Anzeige', () => {

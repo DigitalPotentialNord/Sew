@@ -53,6 +53,7 @@ import {
 import { LIMITS, PRACTICE } from '../core/practice';
 import { fmtMm, t } from '../i18n/de';
 import {
+  DEFAULT_TEMPLATE_ID,
   MAX_LIBRARY_PROJECTS,
   addRow,
   blankProject,
@@ -409,7 +410,7 @@ interface Bootstrap {
 
 function bootstrap(): Bootstrap {
   if (typeof localStorage === 'undefined') {
-    const project = buildTemplate('schmuck');
+    const project = buildTemplate(DEFAULT_TEMPLATE_ID);
     return {
       project,
       persistedBaseline: projectFingerprint(project),
@@ -439,7 +440,7 @@ function bootstrap(): Bootstrap {
   const draft = readDraft();
   const draftDiffers =
     draft !== null && (currentProject === null || projectFingerprint(draft.project) !== projectFingerprint(currentProject));
-  const project = draftDiffers ? draft!.project : (currentProject ?? buildTemplate('schmuck'));
+  const project = draftDiffers ? draft!.project : (currentProject ?? buildTemplate(DEFAULT_TEMPLATE_ID));
   const fingerprint = projectFingerprint(project);
   // Baseline = was ein Reload ohne Draft liefern würde. Existiert kein
   // ladbarer Current-Stand, ist der wiederhergestellte Arbeitsstand nicht
@@ -1888,7 +1889,7 @@ export const useStore = create<StoreState>((set, get) => {
         return;
       }
       const stored = loadCurrent();
-      const p = stored ?? buildTemplate('schmuck');
+      const p = stored ?? buildTemplate(DEFAULT_TEMPLATE_ID);
       clearCurrent();
       dropScheduledDraft();
       clearDraft();

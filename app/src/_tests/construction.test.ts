@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { construct, SCHEMA_VERSION, type Project, type Instance } from '../core/construction';
 import { applyFix } from '../core/fixes';
-import { buildTemplate, TEMPLATES, blankProject, makeInstance, validateProject, migrate, fromFile, toFile } from '../core/project';
+import { buildTemplate, LEGACY_TEMPLATES as TEMPLATES, blankProject, makeInstance, validateProject, migrate, fromFile, toFile } from '../core/project';
 import { channelHeight, channelWidth, moduleDef, MODULES } from '../core/modules';
 import { PRACTICE } from '../core/practice';
 import { hashString } from '../core/geometry';

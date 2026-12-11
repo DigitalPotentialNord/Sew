@@ -20,7 +20,7 @@ import {
   renameRow,
   saveCurrent,
   saveToLibrary,
-  TEMPLATES,
+  LEGACY_TEMPLATES as TEMPLATES,
   toFile,
   updateParams,
   validateProject,

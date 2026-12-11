@@ -1,3 +1,4 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test } from '@playwright/test';
 
 for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
@@ -7,7 +8,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 390, height: 844 }
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto('/');
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+    await openProjectFixture(page, 'blank');
     const toolbar = page.locator('.canvas-tools');
     for (const mode of ['Einfach', 'Erweitert']) {
       await toolbar.getByRole('button', { name: new RegExp(mode) }).click();

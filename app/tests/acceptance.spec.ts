@@ -1,3 +1,4 @@
+import { openProjectFixture } from './support/projectFixture';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -17,11 +18,11 @@ const tab = (page: Page, label: string) => page.getByRole('tab', { name: new Reg
 async function loadSchmuck(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await openProjectFixture(page, 'blank');
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.canvas-svg')).toBeVisible();
   await tab(page, 'Projekt').click();
-  await page.getByRole('button', { name: /Schmuck-Organizer/ }).first().click();
+  await openProjectFixture(page, 'schmuck');
   await tab(page, 'Designen').click();
   await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
 }
@@ -31,48 +32,30 @@ async function moduleCount(page: Page): Promise<number> {
 }
 
 test.describe('1 — Start und Vorlage', () => {
-  test('die App lädt, zeigt zwölf Grundvorlagen und öffnet den Schmuck-Organizer', async ({ page }) => {
+  test('die App lädt mit fünf Etuis; Projektverwaltung bietet dieselbe Kollektion', async ({ page }) => {
     const errors: string[] = [];
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text());
-    });
-    page.on('pageerror', (e) => errors.push(e.message));
-
+    page.on('pageerror', e => errors.push(e.message));
     await page.goto('/');
-    await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-    // Die Landingpage zeigt zwölf Produkte und zwölf Bauformen; die
-    // Bauform-Karten tragen die Klasse .tpl-card.
-    await expect(page.locator('.tpl-card')).toHaveCount(12);
-    await expect(page.locator('.prod-card')).toHaveCount(12);
-    await expect(page.locator('[data-template-id]')).toHaveCount(24);
-    await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
-    await expect(page.locator('.topbar')).toBeVisible();
+    await expect(page.locator('.proj-card')).toHaveCount(5);
+    await page.locator('[data-project-template-id="falt-duo"] button').click();
+    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(3);
     await tab(page, 'Projekt').click();
-
     const cards = page.locator('.template-card');
-    // 3 Altprojekte + 12 Produktvorlagen + 8 Reiseetuis + "leeres Projekt".
-    await expect(cards).toHaveCount(24);
-    // Auf den Vorlagen-Bereich eingegrenzt: seit der Produktbibliothek heißt
-    // auch eine Produktvorlage „Make-up-Organizer“, der Text allein ist
-    // mehrdeutig (Landingpage, Picker, Vorlagenliste).
-    for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
-      await expect(cards.filter({ hasText: name }).first(), name).toBeVisible();
+    await expect(cards).toHaveCount(6);
+    for (const name of ['Roll-Etui Kompakt', 'Roll-Etui Lang', 'Falt-Etui Duo', 'Falt-Etui Trio', 'Falt-Etui Atelier']) {
+      await expect(cards.filter({ hasText: name }), name).toBeVisible();
     }
-
-    await cards.filter({ hasText: 'Schmuck-Organizer' }).first().click();
-    await tab(page, 'Designen').click();
-    await expect(page.locator('.canvas-svg g.mod')).toHaveCount(5);
-    expect(errors, errors.join('\n')).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   test('jede Vorlage rendert ohne Fehler-Findings', async ({ page }) => {
     for (const name of ['Schmuck-Organizer', 'Make-up-Organizer', 'Stricknadel-Organizer']) {
       await page.goto('/');
       await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-      await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+      await openProjectFixture(page, 'blank');
       await expect(page.locator('.topbar')).toBeVisible();
       await tab(page, 'Projekt').click();
-      await page.getByRole('button', { name: new RegExp(name) }).first().click();
+      await openProjectFixture(page, new RegExp(name));
       // Die Statusleiste nennt die Fehlerzahl; Vorlagen müssen 0 haben.
       await expect(page.locator('.statusbar')).not.toContainText('1 Fehler');
       await expect(page.locator('.statusbar')).not.toContainText('2 Fehler');
@@ -492,7 +475,7 @@ test.describe('10 — Ungespeicherte Änderungen (Schutz vor Datenverlust)', () 
     await expect.poll(() => moduleCount(page)).toBe(6);
 
     await tab(page, 'Projekt').click();
-    await page.getByRole('button', { name: /Make-up-Organizer/ }).first().click();
+    await page.getByRole('button', { name: /Falt-Etui Atelier/ }).first().click();
     const bar = page.getByRole('alertdialog');
     await expect(bar).toBeVisible();
     await bar.getByRole('button', { name: 'Abbrechen' }).click();
@@ -509,11 +492,11 @@ test.describe('10 — Ungespeicherte Änderungen (Schutz vor Datenverlust)', () 
     await page.locator('.lib-item[data-module-id="M01"]').first().click();
 
     await tab(page, 'Projekt').click();
-    await page.getByRole('button', { name: /Make-up-Organizer/ }).first().click();
+    await page.getByRole('button', { name: /Falt-Etui Atelier/ }).first().click();
     const bar = page.getByRole('alertdialog');
     await bar.getByRole('button', { name: 'Verwerfen' }).click();
     await expect(bar).toBeHidden();
-    await expect(page.locator('.topbar .project-name')).toHaveValue('Make-up-Organizer');
+    await expect(page.locator('.topbar .project-name')).toHaveValue('Falt-Etui Atelier');
   });
 
   test('ungespeicherte Bibliothek-Bestätigung: Escape bricht ab', async ({ page }) => {

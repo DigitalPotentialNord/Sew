@@ -1,3 +1,4 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -17,13 +18,13 @@ const tab = (page: Page, label: string) => page.getByRole('tab', { name: new Reg
 async function openSandboxWithBook(page: Page): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await openProjectFixture(page, 'blank');
   await expect(page.locator('.topbar')).toBeVisible();
 }
 
 async function loadProjectTemplate(page: Page, name: RegExp): Promise<void> {
   await tab(page, 'Projekt').click();
-  await page.getByRole('button', { name }).first().click();
+  await openProjectFixture(page, name);
   await tab(page, 'Designen').click();
   await expect(page.locator('.canvas-svg')).toBeVisible();
 }

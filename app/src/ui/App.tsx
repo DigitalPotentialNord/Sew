@@ -276,7 +276,7 @@ function Topbar({ errors, warns, saved, planBlocked }: { errors: number; warns: 
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="brand-mark">OS</span>
+        <span className="brand-mark" aria-hidden="true">S</span>
         <span className="brand-name">{t('app.name')}</span>
       </div>
       <div className="topbar-sep" />
@@ -498,15 +498,15 @@ function Tabbar({
       counts={{ editor: modules, pattern: pieces }}
       footer={
         <>
-          <span style={{ flex: 1 }} />
+          <span className="tab-spacer" style={{ flex: 1 }} />
           {errors > 0 ? (
-            <button className="tab" type="button" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+            <button className="tab tab-alert" type="button" style={{ color: 'var(--error)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
               <Icon name="error" size={13} />
               {errors}
             </button>
           ) : null}
           {warns > 0 ? (
-            <button className="tab" type="button" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
+            <button className="tab tab-alert" type="button" style={{ color: 'var(--warn)' }} onClick={() => useStore.getState().setWarnOpen(true)}>
               <Icon name="alert" size={13} />
               {warns}
             </button>
@@ -668,7 +668,7 @@ function Statusbar(): JSX.Element {
       <span className="desktop-only">
         {project.base.widthMm} × {project.base.heightMm} mm · NZ {project.settings.seamAllowanceMm} mm
       </span>
-      <span style={{ flex: 1 }} />
+      <span className="tab-spacer" style={{ flex: 1 }} />
       <span className="mono desktop-only" title="Konstruktions-Hash (deterministisch)">
         {t('top.status.hash')} {c.projectHash}
       </span>

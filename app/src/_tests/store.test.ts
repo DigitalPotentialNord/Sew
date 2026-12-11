@@ -189,10 +189,12 @@ describe('Store: Persistenz', () => {
     expect(useStore.getState().project.name).toBe('Ohne Namen');
   });
 
-  it('resetToSaved ohne gespeichertes Projekt fällt auf die Vorlage zurück', () => {
+  it('resetToSaved ohne gespeichertes Projekt fällt auf den aktuellen Etui-Standard zurück', () => {
     useStore.getState().resetToSaved();
     const s = useStore.getState();
-    expect(s.project.name).toBe('Schmuck-Organizer');
+    expect(s.project.name).toBe('Roll-Etui Kompakt');
+    expect(s.project.base.panels).toHaveLength(1);
+    expect(s.project.modules.map(m => m.typeId)).toEqual(['M12', 'M04', 'M19']);
     // „saved“ heißt seit Phase 3: identisch mit dem Bibliothekseintrag (#118).
     // Ein frisch zurückgesetzter Stand ohne Bibliothekseintrag ist sauber
     // (dirty=false) aber nicht gespeichert (saved=false).
@@ -231,6 +233,7 @@ describe('Store: Import/Export und Findings', () => {
   });
 
   it('applyFindingFix ohne Wirkung (identisches toMm) meldet Fehler statt Erfolg', () => {
+    useStore.getState().loadTemplate('schmuck', { force: true });
     const p = useStore.getState().project;
     const finding = {
       ruleId: 'V-G-05',

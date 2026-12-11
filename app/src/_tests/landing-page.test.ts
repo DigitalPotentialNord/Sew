@@ -145,15 +145,14 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
     expect(new Set(FORMS.map((f) => t(f.nameKey))).size).toBe(24);
   });
 
-  it('zeigt alle 24 Formen (12 Produkte + 12 Bauformen) mit Name und Beschreibung aus den Vorlagendaten', () => {
+  it('zeigt ausschließlich die fünf kuratierten Projekte mit Originaltexten', () => {
     const html = render(createElement(LandingPage));
-    const cards = html.match(/data-template-id="([^"]+)"/g) ?? [];
-    expect(cards).toHaveLength(24);
-    for (const form of FORMS) {
-      expect(html).toContain(`data-template-id="${form.id}"`);
-      expect(html).toContain(`data-form-id="${form.id}"`);
-      expect(unescapeHtml(html)).toContain(t(form.nameKey));
-      expect(unescapeHtml(html)).toContain(t(form.descKey));
+    expect(html.match(/data-project-template-id="/g)).toHaveLength(5);
+    expect(html).not.toContain('data-form-id=');
+    for (const tpl of TEMPLATES) {
+      expect(html).toContain(`data-project-template-id="${tpl.id}"`);
+      expect(unescapeHtml(html)).toContain(t(tpl.nameKey));
+      expect(unescapeHtml(html)).toContain(t(tpl.descKey));
     }
   });
 
@@ -214,10 +213,10 @@ describe('Landingpage: eine Wahrheit für Vorlagen', () => {
   it('keine doppelten Namen/Beschreibungen: der Katalog liest die vorhandenen Register', () => {
     const src = read('ui/templateCatalog.ts');
     expect(src).toContain('TEMPLATES.map');
-    expect(src).toContain('PRODUCT_FORMS_ALL.map');
-    expect(src).toContain('BASE_FORMS.map');
-    expect(src).toContain('form.nameKey');
-    expect(src).toContain('form.descKey');
+    expect(src).not.toContain('PRODUCT_FORMS_ALL');
+    expect(src).not.toContain('BASE_FORMS');
+    expect(src).toContain('template.nameKey');
+    expect(src).toContain('template.descKey');
     for (const form of FORMS) {
       expect(src).not.toContain(t(form.nameKey));
     }
@@ -262,26 +261,20 @@ describe('Auswahl: jede der 24 Karten ist anklickbar und übergibt ihre echte ID
   });
   afterEach(() => vi.useRealTimers());
 
-  it('jede Karte besitzt genau einen Auswahlknopf mit dem Namen ihrer Vorlage', () => {
+  it('jede Karte besitzt genau einen Auswahlknopf mit ihrem Namen', () => {
     const html = render(createElement(LandingPage));
-    const ids = [...html.matchAll(/data-template-id="([^"]+)"/g)].map((m) => m[1]);
-    const labels = [...html.matchAll(/aria-label="(?:Vorlage verwenden|Produkt öffnen) – ([^"]+)"/g)].map((m) => unescapeHtml(m[1] ?? ''));
-    // Die Seite zeigt erst die Produkte, dann die Bauformen — die Reihenfolge
-    // auf dem Schirm, nicht die Reihenfolge der Registrierung.
-    const shown = [...PRODUCT_FORMS_ALL, ...BASE_FORMS];
-    expect(ids).toEqual(shown.map((f) => f.id));
-    expect(labels).toEqual(shown.map((f) => t(f.nameKey)));
-    // 15 Projektvorlagen + 12 Produkte + 12 Bauformen + eigene Mappe.
-    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g) ?? []).toHaveLength(TEMPLATE_CARDS.length + 1);
+    const ids = [...html.matchAll(/data-project-template-id="([^"]+)"/g)].map(m => m[1]);
+    expect(ids).toEqual(TEMPLATES.map(tpl => tpl.id));
+    for (const tpl of TEMPLATES) expect(unescapeHtml(html)).toContain(`aria-label="Etui gestalten – ${t(tpl.nameKey)}"`);
+    expect(html.match(/class="[^"]*tpl-card-action[^"]*"/g)).toHaveLength(5);
   });
 
-  it('die eigene Mappe ist dauerhaft die erste Kachel, auch wenn Filter nichts finden', () => {
-    const html = render(createElement(LandingPage));
-    expect(html.indexOf('data-custom-template="folder"')).toBeGreaterThanOrEqual(0);
-    expect(html.indexOf('data-custom-template="folder"')).toBeLessThan(html.indexOf('data-project-template-id='));
-    expect(TEMPLATE_CARDS).toHaveLength(TEMPLATES.length + FORMS.length);
-    expect(filterTemplateCards('base', 'all', 'nicht-vorhanden')).toEqual([]);
-    expect(filterTemplateCards('base', 'all', 'Rundes').map((card) => card.id)).toEqual(['round']);
+  it('Bauartfilter und Suche zeigen nur passende Panel-Projekte', () => {
+    expect(TEMPLATE_CARDS).toHaveLength(5);
+    expect(filterTemplateCards('roll', '')).toHaveLength(2);
+    expect(filterTemplateCards('fold', '')).toHaveLength(3);
+    expect(filterTemplateCards('fold', 'Atelier').map(card => card.id)).toEqual(['falt-atelier']);
+    expect(filterTemplateCards('all', 'nicht-vorhanden')).toEqual([]);
   });
 
   it('die Primärnavigation beginnt in beiden Ansichten mit Vorlagen und erhält das Projekt', () => {
