@@ -197,7 +197,7 @@ export function Canvas(): JSX.Element {
       // Links brauchen Maßlinie und Zeilennamen auch bei eingepasster Ansicht Platz.
       // Auf Telefonen würde die Desktop-Reserve zusammen mit dem bisherigen
       // Mindestzoom eine gültige Fünfflächen-Vorlage rechts abschneiden.
-      const leftMargin = size.w <= 560 ? Math.min(40, size.w * 0.1) : Math.min(150, size.w * 0.4);
+      const leftMargin = size.w <= 560 && !expert ? Math.min(40, size.w * 0.1) : Math.min(150, size.w * 0.4);
       const rightMargin = 24;
       let minX = 0;
       let minY = normBaseLocalTop(project.base, c.design);
@@ -217,7 +217,7 @@ export function Canvas(): JSX.Element {
       setZoom(z, { user });
       setPan(leftMargin + (size.w - leftMargin - rightMargin - spanW * z) / 2 - minX * z, (size.h - spanH * z) / 2 - minY * z);
     },
-    [size, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
+    [size, expert, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
   );
 
   // Automatisches Einpassen — aber nur, solange der Nutzer den Zoom noch nicht selbst verstellt hat.
