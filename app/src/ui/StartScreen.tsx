@@ -5,17 +5,18 @@
  * Die Wahl baut ein echtes Projekt (Vorlage / leer / eigene Größe) — kein Mockup.
  */
 import { useRef, useState } from 'react';
-import { FORMS, defaultDimsFor, formDef } from '../core/forms';
+import { DESIGN_FORMS, defaultDimsFor, formDef } from '../core/forms';
 import { LIMITS } from '../core/practice';
 import type { BaseFormId } from '../core/types';
 import { useStore } from '../state/store';
 import { t } from '../i18n/de';
-import type { TemplateId } from '../core/project';
+import { DEFAULT_TEMPLATE_ID, TEMPLATES, type TemplateId } from '../core/project';
 import { Icon, ModuleIcon } from './icons';
+import { TemplateIllustration } from './TemplateIllustration';
 import { Button } from './parts/primitives';
 import { useFocusTrap } from './parts/focusTrap';
 
-type OrgType = 'schmuck' | 'makeup' | 'strick' | 'feder' | 'eigen';
+type OrgType = TemplateId | 'eigen';
 type How = 'template' | 'blank' | 'custom';
 
 interface TypeDef {
@@ -28,11 +29,8 @@ interface TypeDef {
 }
 
 const TYPES: readonly TypeDef[] = [
-  { id: 'schmuck', labelKey: 'start.type.schmuck', descKey: 'start.type.schmuck.desc', icon: 'ring', template: 'schmuck', base: { w: 240, h: 200 } },
-  { id: 'makeup', labelKey: 'start.type.makeup', descKey: 'start.type.makeup.desc', icon: 'brush', template: 'makeup', base: { w: 280, h: 240 } },
-  { id: 'strick', labelKey: 'start.type.strick', descKey: 'start.type.strick.desc', icon: 'channel', template: 'strick', base: { w: 240, h: 330 } },
-  { id: 'feder', labelKey: 'start.type.feder', descKey: 'start.type.feder.desc', icon: 'loops', base: { w: 110, h: 220 } },
-  { id: 'eigen', labelKey: 'start.type.eigen', descKey: 'start.type.eigen.desc', icon: 'pencil', base: { w: 240, h: 200 } },
+  ...TEMPLATES.map(tpl => ({ id: tpl.id, labelKey: tpl.nameKey, descKey: tpl.descKey, icon: 'book', template: tpl.id })),
+  { id: 'eigen', labelKey: 'start.type.eigen', descKey: 'start.type.eigen.desc', icon: 'pencil' },
 ];
 
 export function StartScreen(): JSX.Element {
@@ -46,13 +44,13 @@ export function StartScreen(): JSX.Element {
   // beim Schließen zum auslösenden Topbar-Knopf zurück (#79).
   useFocusTrap(overlayRef, { onEscape: () => setStartOpen(false) });
 
-  const [type, setType] = useState<OrgType | null>(null);
-  const [how, setHow] = useState<How | null>(null);
+  const [type, setType] = useState<OrgType | null>(DEFAULT_TEMPLATE_ID);
+  const [how, setHow] = useState<How | null>('template');
   // Eingabefelder als String-Entwürfe — erst bei blur/Enter/„Beginnen“ klemmen,
   // sonst springt „300“ beim Tippen auf 80 zurück.
-  const [form, setForm] = useState<BaseFormId>('book');
-  const [wDraft, setWDraft] = useState('240');
-  const [hDraft, setHDraft] = useState('200');
+  const [form, setForm] = useState<BaseFormId>('roll-up');
+  const [wDraft, setWDraft] = useState(String(defaultDimsFor('roll-up').widthMm));
+  const [hDraft, setHDraft] = useState(String(defaultDimsFor('roll-up').heightMm));
 
   const typeDef = TYPES.find((x) => x.id === type) ?? null;
   // Für Typen ohne Vorlage ist „Mit Vorlage" nicht verfügbar.
@@ -140,7 +138,7 @@ export function StartScreen(): JSX.Element {
               onClick={() => {
                 setType(td.id);
                 setHow(null);
-                const defForm: BaseFormId = td.id === 'feder' ? 'rect-zip' : 'book';
+                const defForm: BaseFormId = td.id.startsWith('roll-') ? 'roll-up' : 'book';
                 setForm(defForm);
                 if (td.base) {
                   setWDraft(String(td.base.w));
@@ -149,7 +147,7 @@ export function StartScreen(): JSX.Element {
               }}
             >
               <span className="start-type-thumb">
-                <ModuleIcon icon={td.icon} size={26} />
+                {td.template ? <TemplateIllustration templateId={td.template} name={t(td.labelKey)} variant="thumb" showLabels={false} /> : <ModuleIcon icon={td.icon} size={26} />}
               </span>
               <span className="start-type-name">{t(td.labelKey)}</span>
               <span className="start-type-desc">{t(td.descKey)}</span>
@@ -196,7 +194,7 @@ export function StartScreen(): JSX.Element {
                     setHDraft(String(defDims.heightMm));
                   }}
                 >
-                  {FORMS.map((f) => (
+                  {DESIGN_FORMS.map((f) => (
                     <option key={f.id} value={f.id}>
                       {t(f.nameKey)}
                     </option>

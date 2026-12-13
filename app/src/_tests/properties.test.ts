@@ -8,7 +8,7 @@ import fc from 'fast-check';
 import { construct, SCHEMA_VERSION, type Project, type Instance } from '../core/construction';
 import { MODULES, moduleDef } from '../core/modules';
 import { applyFix } from '../core/fixes';
-import { fromFile, makeInstance, toFile, TEMPLATES } from '../core/project';
+import { fromFile, makeInstance, toFile, LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 import { LIMITS } from '../core/practice';
 import type { ModuleTypeId, Params } from '../core/types';
 

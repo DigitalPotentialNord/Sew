@@ -1,6 +1,6 @@
 /** Projektverwaltung: neu, Vorlagen, speichern, öffnen, duplizieren, import, export. */
 import { useEffect, useRef, useState } from 'react';
-import { FORMS } from '../core/forms';
+import { editableForms } from '../core/forms';
 import { MAX_LIBRARY_PROJECTS, TEMPLATES, type TemplateId } from '../core/project';
 import { LIMITS, PRACTICE } from '../core/practice';
 import { useStore } from '../state/store';
@@ -138,7 +138,7 @@ export function ProjectView(): JSX.Element {
 
         <Panel title={t('form.section')}>
           <div className="form-picker-grid" data-testid="form-picker-grid">
-            {FORMS.map((f) => {
+            {editableForms(project.base.form).map((f) => {
               const active = project.base.form === f.id;
               return (
                 <button
@@ -410,7 +410,7 @@ function TemplateThumb({
       data-open-size={`${w}×${project.base.heightMm}`}
       data-modules-left={leftMods.length}
       data-modules-right={rightMods.length}
-      title={`${leftMods.length} links / ${rightMods.length} rechts`}
+      title={panels.length ? t('collection.previewMeta', { n: panels.length, m: project.modules.length }) : `${leftMods.length} links / ${rightMods.length} rechts`}
     >
       <TemplateIllustration templateId={templateId} name={name} variant="thumb" showLabels={false} />
     </div>

@@ -49,22 +49,22 @@ function renderLive(el: ReactElement): string {
 }
 
 describe('UI-Render-Verträge: 24 Formen, Maßsteuerung, Snap-on & Zuschnitt', () => {
-  it('ProjectView rendert alle 15 Projektvorlagen als .template-card und alle 24 .form-picker-card', () => {
+  it('ProjectView bietet fünf Etuis und nur die zwei produktkonformen Bauarten an', () => {
     useStore.getState().loadTemplate('schmuck', { force: true });
     const html = renderLive(createElement(ProjectView));
     const templateCards = html.match(/class="[^"]*\btemplate-card\b[^"]*"/g) ?? [];
     const formCards = html.match(/class="[^"]*\bform-picker-card\b[^"]*"/g) ?? [];
     // 3 klassische + 8 Reiseetui- + 12 Produktvorlagen + 1 leere Karte.
-    expect(templateCards).toHaveLength(24);
+    expect(templateCards).toHaveLength(6);
     // 12 Bauformen + 12 Produktformen im Formwähler.
-    expect(formCards).toHaveLength(24);
+    expect(formCards).toHaveLength(2);
   });
 
   it('StartScreen rendert den Einstiegs-Dialog und bindet FORMS für den Bauart-Schritt ein', () => {
     const html = renderLive(createElement(StartScreen, { onDismiss: () => {} }));
     expect(html).toContain('start-overlay');
     expect(html).toContain('start-card');
-    expect(STARTSCREEN_SRC).toContain('FORMS.map');
+    expect(STARTSCREEN_SRC).toContain('DESIGN_FORMS.map');
   });
 
   it('Properties rendert Formwahl, dynamische Maßfelder, Bauart-Optionen und Fertigmaß-Zeile', () => {

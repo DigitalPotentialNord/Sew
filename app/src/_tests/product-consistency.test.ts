@@ -104,6 +104,6 @@ describe('Der Vorlagen-Bereich beschreibt sich selbst ehrlich', () => {
     const hint = t('proj.templatesHint', { n: TEMPLATES.length });
     expect(hint).toContain(String(TEMPLATES.length));
     expect(hint).not.toMatch(/Drei /);
-    expect(TEMPLATES.length + 1).toBe(24);
+    expect(TEMPLATES.length + 1).toBe(6);
   });
 });

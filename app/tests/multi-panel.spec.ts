@@ -1,3 +1,4 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -23,10 +24,10 @@ async function openTemplate(page: Page, name: RegExp): Promise<void> {
   await page.goto('/');
   await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
   // Grundform wählen (Buch) und damit in den Editor wechseln.
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await openProjectFixture(page, 'blank');
   await expect(page.locator('.topbar')).toBeVisible();
   await tab(page, 'Projekt').click();
-  await page.locator('.template-card').filter({ hasText: name }).first().click();
+  await openProjectFixture(page, name);
   await tab(page, 'Designen').click();
   await expect(page.locator('.canvas-svg')).toBeVisible();
 }
@@ -382,7 +383,8 @@ test.describe('Querschnitt — Formwechsel und Flächen-Sektion', () => {
     await expect(panelSection(page)).toBeVisible();
     // Auf eine Bauform ohne Flächen-Kette wechseln (z. B. Kosmetik-Tasche).
     const formSelect = page.locator('.pane.right select').first();
-    await formSelect.selectOption('cosmetic');
+    await expect(formSelect.locator('option[value="cosmetic"]')).toHaveCount(0);
+    await openProjectFixture(page, 'blank', 'cosmetic');
     await expect(panelSection(page)).toHaveCount(0);
     // Kein halber Flächen-Zustand im Modell: gespeichert wird eine Basis ohne
     // Flächen-Liste (sonst widersprächen sich Form und Geometrie).

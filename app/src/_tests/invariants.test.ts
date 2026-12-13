@@ -10,7 +10,7 @@ import { construct, type Instance, type Project } from '../core/construction';
 import { mm } from '../core/geometry';
 import { assertConstructionInvariants, checkConstructionInvariants } from '../core/invariants';
 import { MODULES } from '../core/modules';
-import { blankProject, buildTemplate, TEMPLATES } from '../core/project';
+import { blankProject, buildTemplate, LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 import type { Side } from '../core/types';
 
 type Rot = 0 | 90 | 180 | 270;

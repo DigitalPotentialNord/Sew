@@ -1,10 +1,11 @@
+import { openProjectFixture } from './support/projectFixture';
 import { expect, test } from '@playwright/test';
 
 test('Nadelkanal und Schalter haben lesbare Beschriftungen und Abstand', async ({ page }) => {
   await page.goto('/');
-  await page.locator('.tpl-card[data-form-id="book"] .tpl-card-action').click();
+  await openProjectFixture(page, 'blank');
   await page.getByRole('tab', { name: /Projekt/ }).click();
-  await page.getByRole('button', { name: /Stricknadel-Organizer/ }).first().click();
+  await openProjectFixture(page, 'strick');
   await page.getByRole('tab', { name: /Designen/ }).click();
   await page.locator('.canvas-svg g.mod').first().click();
   await expect(page.locator('.param-summary').first()).toContainText('1 Kanal für');

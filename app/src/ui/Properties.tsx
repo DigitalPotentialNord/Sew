@@ -9,7 +9,7 @@
  */
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { computeSpineBulk } from '../core/evaluation';
-import { FORMS, designView, formDef, formSupportsPanels, normalizeBase } from '../core/forms';
+import { editableForms, designView, formDef, formSupportsPanels, normalizeBase } from '../core/forms';
 import { mm } from '../core/geometry';
 import { industrialSpec } from '../core/industrial';
 import { derivedDimension, moduleDef } from '../core/modules';
@@ -1013,8 +1013,8 @@ export function BaseFormFields({ showPresets = true }: { readonly showPresets?: 
       <SelectField
         label={t('form.section')}
         value={norm.form}
-        help={t(fDef.descKey)}
-        options={FORMS.map((f) => ({ value: f.id, label: t(f.nameKey) }))}
+        help={t(editableForms(norm.form).find(f => f.id === norm.form)!.descKey)}
+        options={editableForms(norm.form).map((f) => ({ value: f.id, label: t(f.nameKey) }))}
         onChange={(v) => setBaseForm(v as BaseFormId)}
       />
       <div className="form-closed-readout" data-testid="closed-size-readout">

@@ -1,6 +1,6 @@
 /** Einmal-Audit: keine offenen Platzhalter in dynamischen Texten (über ALLE Templates). */
 import { describe, it, expect } from 'vitest';
-import { TEMPLATES } from '../core/project';
+import { LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 import { construct } from '../core/construction';
 import { t } from '../i18n/de';
 

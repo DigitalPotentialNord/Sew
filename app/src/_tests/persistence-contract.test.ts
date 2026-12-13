@@ -11,7 +11,7 @@ import { construct } from '../core/construction';
 import {
   MAX_LIBRARY_PROJECTS,
   STORAGE_KEYS,
-  TEMPLATES,
+  LEGACY_TEMPLATES as TEMPLATES,
   blankProject,
   clearDraft,
   clearQuarantine,

@@ -195,7 +195,9 @@ export function Canvas(): JSX.Element {
     (user = false) => {
       const margin = 76;
       // Links brauchen Maßlinie und Zeilennamen auch bei eingepasster Ansicht Platz.
-      const leftMargin = Math.min(150, size.w * 0.4);
+      // Auf Telefonen würde die Desktop-Reserve zusammen mit dem bisherigen
+      // Mindestzoom eine gültige Fünfflächen-Vorlage rechts abschneiden.
+      const leftMargin = size.w <= 560 && !expert ? Math.min(40, size.w * 0.1) : Math.min(150, size.w * 0.4);
       const rightMargin = 24;
       let minX = 0;
       let minY = normBaseLocalTop(project.base, c.design);
@@ -215,7 +217,7 @@ export function Canvas(): JSX.Element {
       setZoom(z, { user });
       setPan(leftMargin + (size.w - leftMargin - rightMargin - spanW * z) / 2 - minX * z, (size.h - spanH * z) / 2 - minY * z);
     },
-    [size, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
+    [size, expert, project.base, c.design, c.book.w, c.book.h, c.modules, setZoom, setPan],
   );
 
   // Automatisches Einpassen — aber nur, solange der Nutzer den Zoom noch nicht selbst verstellt hat.
@@ -1005,22 +1007,16 @@ export function Canvas(): JSX.Element {
             ? faceRects.map((fr, i) => (
                 <text
                   key={`ft-${fr.key}`}
+                  aria-label={`${fr.label} · ${faceFillByKey.get(fr.key) ?? 0} %`}
                   x={fr.x + fr.w / 2}
                   y={-10}
                   textAnchor="middle"
                   className="face-title"
-                  style={{ fontSize: 10.5 / session.zoom }}
+                  style={{ fontSize: (size.w <= 560 ? 9 : 10.5) / session.zoom }}
                 >
-                  {size.w <= 560
-                    ? panelList.length === 1
-                      ? t('side.left')
-                      : i === 0
-                        ? t('side.left')
-                        : i === faceRects.length - 1
-                          ? t('side.right')
-                          : fr.label
-                    : fr.label}
-                  {` · ${faceFillByKey.get(fr.key) ?? 0} %`}
+                  {size.w <= 560 && fr.w * session.zoom < 100
+                    ? t('collection.faceIndex', { n: i + 1 })
+                    : `${fr.label} · ${faceFillByKey.get(fr.key) ?? 0} %`}
                 </text>
               ))
             : (

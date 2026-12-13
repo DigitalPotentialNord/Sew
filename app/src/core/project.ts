@@ -1110,6 +1110,11 @@ export function clearQuarantine(): StorageWriteResult {
  * werden aus den Maßen abgeleitet, nicht fest eingetragen.
  */
 export type TemplateId =
+  | 'roll-kompakt'
+  | 'roll-lang'
+  | 'falt-duo'
+  | 'falt-trio'
+  | 'falt-atelier'
   | 'schmuck'
   | 'makeup'
   | 'strick'
@@ -1133,6 +1138,9 @@ export type TemplateId =
   | 'craft-case'
   | 'travel-wallet'
   | 'lunch-bag';
+
+/** Aktueller Produktstandard nur für neue/fehlende Arbeitsstände, nie Migration. */
+export const DEFAULT_TEMPLATE_ID: TemplateId = 'roll-kompakt';
 
 interface TemplateDef {
   readonly id: TemplateId;
@@ -1441,7 +1449,8 @@ const REISE_TEMPLATES: readonly TemplateDef[] = [
   ),
 ];
 
-export const TEMPLATES: readonly TemplateDef[] = [
+/** Nicht mehr angeboten; unveränderte Fixtures für Altprojekte und Regressionen. */
+export const LEGACY_TEMPLATES: readonly TemplateDef[] = [
   {
     id: 'schmuck',
     nameKey: 'tpl.schmuck',
@@ -1524,8 +1533,71 @@ export const TEMPLATES: readonly TemplateDef[] = [
   ...PRODUCT_TEMPLATES,
 ];
 
+const ETUI_PROJECT_NAMES: Partial<Record<TemplateId, string>> = {
+  'roll-kompakt': 'Roll-Etui Kompakt', 'roll-lang': 'Roll-Etui Lang',
+  'falt-duo': 'Falt-Etui Duo', 'falt-trio': 'Falt-Etui Trio', 'falt-atelier': 'Falt-Etui Atelier',
+};
+
+/** Kuratierte Kollektion: ausschließlich explizite, lineare Panel-Projekte.
+ * Keine zweite Geometrie: Breite und Höhe werden aus den Panels abgeleitet.
+ * Module erhalten auch auf mittleren Flächen eine eindeutige Zuordnung.
+ */
+function etuiTemplate(
+  id: TemplateId, widths: readonly number[], height: number,
+  contents: readonly { readonly type: ModuleTypeId; readonly panel: number; readonly row?: number; readonly params: Params }[],
+): TemplateDef {
+  return {
+    id, nameKey: `collection.${id}.name`, descKey: `collection.${id}.desc`,
+    build: () => ({
+      schemaVersion: SCHEMA_VERSION, id: newId('p'), name: ETUI_PROJECT_NAMES[id] ?? id,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      base: {
+        form: widths.length === 1 ? 'roll-up' : 'book',
+        widthMm: widths.reduce((sum, w) => sum + w, 0), heightMm: height,
+        spineWidthMm: widths.length === 1 ? 0 : 40, cornerRadiusMm: 0, hasLining: true,
+        constructionMode: widths.length === 1 ? 'roll' : 'fold',
+        panels: widths.map((w, i) => ({ id: `panel-${i + 1}`, name: `Fläche ${i + 1}`, widthMm: w, heightMm: height })),
+      },
+      rows: rows(...Array.from({ length: Math.max(...contents.map(m => m.row ?? 1)) }, (_, i) => `Reihe ${i + 1}`)),
+      modules: [...contents.map(m => ({
+        ...mk(m.type, `r${m.row ?? 1}`, m.params, m.panel === widths.length && widths.length > 1 ? 'right' : 'left'),
+        panelId: `panel-${m.panel}`,
+      })), { ...makeInstance(widths.length === 1 ? 'M19' : 'M07', 'r1'), side: 'right' as const, panelId: `panel-${widths.length}` }],
+      settings: { seamAllowanceMm: 10, fabricWidthMm: 1400, unit: 'mm' },
+    }),
+  };
+}
+
+export const TEMPLATES: readonly TemplateDef[] = [
+  etuiTemplate('roll-kompakt', [280], 220, [
+    { type: 'M12', panel: 1, params: { breite: 150, hoehe: 130, sections: 4, schraeg: false } },
+    { type: 'M04', panel: 1, params: { breite: 90, loops: 3, gegenstandBreite: 14, gegenstandDicke: 10, bandbreite: 12, zug: 6 } },
+  ]),
+  etuiTemplate('roll-lang', [360], 340, [
+    { type: 'M12', panel: 1, params: { breite: 150, hoehe: 240, sections: 3, schraeg: false } },
+    { type: 'M12', panel: 1, params: { breite: 150, hoehe: 240, sections: 4, schraeg: false } },
+    { type: 'M04', panel: 1, row: 2, params: { breite: 280, loops: 7, gegenstandBreite: 16, gegenstandDicke: 10, bandbreite: 12, zug: 6 } },
+  ]),
+  etuiTemplate('falt-duo', [160, 160], 210, [
+    { type: 'M01', panel: 1, params: { breite: 120, hoehe: 140, saum: 'saum', saumbreite: 10 } },
+    { type: 'M03', panel: 2, params: { breite: 120, hoehe: 100, ziptype: 'endlos' } },
+  ]),
+  etuiTemplate('falt-trio', [180, 180, 180], 280, [
+    { type: 'M12', panel: 1, params: { breite: 140, hoehe: 160, sections: 4, schraeg: false } },
+    { type: 'M04', panel: 2, params: { breite: 140, loops: 4, gegenstandBreite: 16, gegenstandDicke: 10, bandbreite: 12, zug: 6 } },
+    { type: 'M03', panel: 3, params: { breite: 140, hoehe: 100, ziptype: 'endlos' } },
+  ]),
+  etuiTemplate('falt-atelier', [170, 170, 170, 170, 170], 260, [
+    { type: 'M01', panel: 1, params: { breite: 110, hoehe: 180, saum: 'saum', saumbreite: 10 } },
+    { type: 'M04', panel: 2, params: { breite: 130, loops: 4, gegenstandBreite: 16, gegenstandDicke: 10, bandbreite: 12, zug: 6 } },
+    { type: 'M12', panel: 3, params: { breite: 140, hoehe: 180, sections: 4, schraeg: false } },
+    { type: 'M03', panel: 4, params: { breite: 130, hoehe: 110, ziptype: 'endlos' } },
+    { type: 'M01', panel: 5, params: { breite: 110, hoehe: 140, saum: 'saum', saumbreite: 10 } },
+  ]),
+];
+
 export function templateById(id: TemplateId): TemplateDef | undefined {
-  return TEMPLATES.find((t) => t.id === id);
+  return [...TEMPLATES, ...LEGACY_TEMPLATES].find((t) => t.id === id);
 }
 
 export function buildTemplate(id: TemplateId): Project {

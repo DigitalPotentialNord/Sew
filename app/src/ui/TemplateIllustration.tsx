@@ -1,19 +1,9 @@
 /**
- * Schematische Vorlagen-Illustration: geschlossenes Etui + aufgeklapptes Etui.
- *
- * Kein willkürliches Symbol und kein Stockbild: beide Zustände entstehen aus
- * derselben konstruierten Vorlage (`construct(buildTemplate(id))`):
- *
- *  - Geschlossen: `design.closedW/H/D` und `design.silhouette` der Grundform.
- *  - Geöffnet: die echte `book`-Fläche (2 × Innenfläche + Bund) und die
- *    tatsächlich platzierten Module (`PlacedModule.rect/prims`). Die
- *    Innenaufteilung ist damit exakt die des späteren Editors.
- *  - Innenaufbau: die Modul-Primitive aus `modules.ts` (`prims`) — dieselbe
- *    Darstellung, die auch der Canvas zeichnet (Taschen, Fächer, Kanäle,
- *    Ringpolster, Reißverschluss, Schlaufen, Werkzeugtaschen, Klappen).
- *
- * Die Grafik ist reines SVG, ohne externe Assets; Farben kommen aus den
- * Design-Tokens und bleiben damit konsistent zum übrigen Atelier-Stil.
+ * Datenbasierte Produktzeichnung: echte Panel-Konturen, Faltkanten und
+ * Modulprimitive aus construct(buildTemplate(id)). Keine erfundene Innenaufteilung.
+ * Die geschlossene Ansicht erklärt nur das Roll-/Faltprinzip; sie ist keine
+ * Material- oder Falt-Simulation und verspricht kein exaktes Fertigmaß.
+ * Altprojekte behalten ihre formspezifische Silhouette.
  */
 import { useMemo, type JSX } from 'react';
 import { construct, type Construction, type PlacedModule } from '../core/construction';
@@ -21,6 +11,7 @@ import { designView, normalizeBase, type DesignView } from '../core/forms';
 import { buildTemplate, type TemplateId } from '../core/project';
 import type { ModuleTypeId, Prim } from '../core/types';
 import { t } from '../i18n/de';
+import { computeLinearPanelLayout, type PanelSpec } from '../core/panels';
 
 const INK = '#6f6555';
 const INK_SOFT = '#a89a82';
@@ -304,14 +295,11 @@ function ClosedSilhouette({
     case 'roll':
       return (
         <g>
-          {body}
-          <ellipse cx={x + w - 1} cy={y + h / 2} rx={spineW * 0.42} ry={h / 2 - 1} fill={FABRIC_EDGE} stroke={INK} strokeWidth={STROKE} />
-          <path
-            d={`M ${x + 3} ${y + h * 0.28} H ${x + w * 0.72} M ${x + 3} ${y + h * 0.5} H ${x + w * 0.72} M ${x + 3} ${y + h * 0.72} H ${x + w * 0.72}`}
-            stroke={STITCH}
-            strokeWidth={0.9}
-            strokeDasharray="3 2"
-          />
+          <rect x={x} y={y} width={w} height={h} rx={h / 2} fill={FABRIC} stroke={INK} strokeWidth={STROKE} />
+          <path d={`M${x + h / 2} ${y + 3} H${x + w - h / 3}`} stroke={STITCH} fill="none" />
+          <ellipse cx={x + w - h / 4} cy={y + h / 2} rx={h / 4} ry={h / 2} fill={FABRIC_EDGE} stroke={INK} strokeWidth={STROKE} />
+          <ellipse cx={x + w - h / 4} cy={y + h / 2} rx={h / 6} ry={h / 3} fill={LINING} stroke={INK_SOFT} strokeWidth={0.8} />
+          <ellipse cx={x + w - h / 4} cy={y + h / 2} rx={h / 12} ry={h / 6} fill={FABRIC_EDGE} stroke={INK_SOFT} strokeWidth={0.8} />
         </g>
       );
     default:
@@ -321,12 +309,14 @@ function ClosedSilhouette({
 
 function OpenView({
   construction,
+  panels,
   x,
   y,
   w,
   h,
 }: {
   readonly construction: Construction;
+  readonly panels?: readonly PanelSpec[];
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -354,8 +344,15 @@ function OpenView({
       data-open-modules={interiors.length}
       data-exterior-modules={exteriors.length}
     >
-      {/* Grundfläche / Futter */}
-      <rect x={0} y={0} width={bookW} height={bookH} rx={Math.min(6, bookH * 0.02)} fill={LINING} stroke={INK} strokeWidth={STROKE} />
+      {/* Dieselben Panel-Konturen und gemeinsamen Kanten wie im Editor. */}
+      {panels ? computeLinearPanelLayout(panels).panels.map(panel => (
+        <rect key={panel.id} data-preview-panel={panel.id} x={panel.rect.x} y={panel.rect.y}
+          width={panel.widthMm} height={panel.heightMm} fill={LINING} stroke={INK} strokeWidth={STROKE} />
+      )) : <rect x={0} y={0} width={bookW} height={bookH} rx={Math.min(6, bookH * 0.02)} fill={LINING} stroke={INK} strokeWidth={STROKE} />}
+      {panels ? computeLinearPanelLayout(panels).foldLines.map(fold => (
+        <line key={fold.index} data-preview-fold={fold.index} x1={fold.xMm} x2={fold.xMm} y1={0} y2={fold.heightMm}
+          stroke={ACCENT} strokeWidth={2} strokeDasharray="6 4" />
+      )) : null}
       {/* Bund / Falz in der Mitte */}
       {d.spineW > 0 ? (
         <>
@@ -423,13 +420,13 @@ export function TemplateIllustration({
 }): JSX.Element {
   // construct() ist rein, aber nicht ganz billig; Karten rendern oft
   // (Hover/State), die Vorlage ändert sich dabei nie.
-  const { construction, d } = useMemo(() => {
+  const { construction, d, panels } = useMemo(() => {
     const project = buildTemplate(templateId);
-    return { construction: construct(project), d: designView(normalizeBase(project.base)) };
+    return { construction: construct(project), d: designView(normalizeBase(project.base)), panels: project.base.panels };
   }, [templateId]);
   const vb = variant === 'card' ? { w: 340, h: 188 } : { w: 240, h: 118 };
   const closedBox = variant === 'card' ? { x: 12, y: 30, w: 112, h: 132 } : { x: 8, y: 24, w: 86, h: 84 };
-  const openBox = variant === 'card' ? { x: 150, y: 12, w: 178, h: 164 } : { x: 110, y: 8, w: 122, h: 102 };
+  const openBox = variant === 'card' ? { x: 150, y: 30, w: 178, h: 140 } : { x: 110, y: 24, w: 122, h: 84 };
 
   // Geschlossene Form proportional in die linke Box einpassen.
   const closedScale = Math.min(closedBox.w / Math.max(1, d.closedW), closedBox.h / Math.max(1, d.closedH));
@@ -456,7 +453,7 @@ export function TemplateIllustration({
       {showLabels ? (
         <>
           <text x={closedBox.x + closedBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#6f6555" fontWeight={600} letterSpacing="0.06em">
-            {t('landing.illu.closed').toUpperCase()}
+            {t(panels ? 'collection.closedPrinciple' : 'landing.illu.closed').toUpperCase()}
           </text>
           <text x={openBox.x + openBox.w / 2} y={variant === 'card' ? 17 : 14} textAnchor="middle" fontSize={captionSize} fill="#6f6555" fontWeight={600} letterSpacing="0.06em">
             {t('landing.illu.open').toUpperCase()}
@@ -464,16 +461,24 @@ export function TemplateIllustration({
         </>
       ) : null}
       <g transform={`translate(${cx} ${cy})`} data-view="closed" data-silhouette={d.silhouette}>
-        <ClosedSilhouette
+        {panels && panels.length > 1 ? (
+          <g data-folded-panels={panels.length}>
+            {panels.map((panel, i) => {
+              const offset = (panels.length - i - 1) * 2;
+              return <rect key={panel.id} x={offset} y={offset} width={cw - panels.length * 2} height={ch - panels.length * 2}
+                fill={i === panels.length - 1 ? FABRIC : FABRIC_EDGE} stroke={INK} strokeWidth={STROKE} />;
+            })}
+          </g>
+        ) : <ClosedSilhouette
           d={d}
           x={0}
           y={0}
           w={cw}
           h={ch}
           closureTypeIds={construction.modules.filter((m) => m.exterior).map((m) => m.typeId)}
-        />
+        />}
       </g>
-      <OpenView construction={construction} x={openBox.x} y={openBox.y} w={openBox.w} h={openBox.h} />
+      <OpenView panels={panels} construction={construction} x={openBox.x} y={openBox.y} w={openBox.w} h={openBox.h} />
       {showLabels && showCaption ? (
         <text x={vb.w / 2} y={labelY} textAnchor="middle" fontSize={variant === 'card' ? 9 : 7.5} fill="#7a6f5c">
           {d.closedD > 0

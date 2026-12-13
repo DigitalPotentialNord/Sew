@@ -1,3 +1,5 @@
+import { openProjectFixture } from './support/projectFixture';
+import type { TemplateId } from '../src/core/project';
 import { expect, test } from '@playwright/test';
 
 const templates = [
@@ -12,14 +14,10 @@ const templates = [
 ] as const;
 
 for (const template of templates) {
-  test(`Reisevorlage ${template.name} ist dargestellt und öffnet das richtige Projekt`, async ({ page }) => {
+  test(`Reisevorlage ${template.name} bleibt als Altprojekt ladbar und bearbeitbar`, async ({ page }) => {
     await page.goto('/');
-    const card = page.locator(`.proj-card[data-project-template-id="${template.id}"]`);
-    await expect(card).toHaveCount(1);
-    await expect(card.locator('.tpl-card-name')).toHaveText(template.name);
-    await expect(card.locator('.tpl-card-desc')).not.toBeEmpty();
-    await expect(card.locator(`svg[data-template-illustration="${template.id}"]`)).toBeVisible();
-    await card.getByRole('button').click();
+    await expect(page.locator(`[data-project-template-id="${template.id}"]`)).toHaveCount(0);
+    await openProjectFixture(page, template.id as TemplateId);
     await expect(page).toHaveURL(/#\/sandbox$/);
     await expect(page.locator('.topbar .project-name')).toHaveValue(template.name);
     await expect(page.locator('.canvas-svg g.mod').first()).toBeVisible();

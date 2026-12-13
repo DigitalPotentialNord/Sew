@@ -9,7 +9,7 @@ import { computeSpineBulk } from '../core/evaluation';
 import { canExport } from '../core/export';
 import { applyFix } from '../core/fixes';
 import { mm } from '../core/geometry';
-import { blankProject, buildTemplate, TEMPLATES } from '../core/project';
+import { blankProject, buildTemplate, LEGACY_TEMPLATES as TEMPLATES } from '../core/project';
 
 describe('Bewertungs-Engine: Vorlagen & Grundstruktur', () => {
   it.each(TEMPLATES)('Vorlage "$id" ist fehlerfrei, exportbereit und erreicht Note A+/A/B', (tpl) => {
