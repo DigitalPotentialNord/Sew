@@ -2172,7 +2172,9 @@ function buildMaterials(
       for (const em of def.extraMaterials(m.params, ctx0)) {
         const mkKey = `${m.id}:${em.kind}`;
         coveredByExtra.add(mkKey);
-        extra.push({ ...em, sources: modLengthSources.get(mkKey) ?? [] });
+        // Zusatzmaterial ist nicht zwingend durch ein Zuschnittteil repräsentiert
+        // (z. B. Klett). Dann ist die Modulinstanz selbst die belastbare Herkunft.
+        extra.push({ ...em, sources: modLengthSources.get(mkKey) ?? [m.id] });
       }
     }
   }
@@ -2260,7 +2262,7 @@ function buildMaterials(
     }
   }
   for (const [, e] of [...extraGroups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const partial = e.parts > 1 && e.unit === 'mm';
+    const aggregated = e.parts > 1;
     const amount = e.unit === 'mm' ? Math.round(e.amount) : e.amount;
     lines.push({
       kind: e.kind,
@@ -2269,9 +2271,9 @@ function buildMaterials(
       amount,
       unit: e.unit,
       certainty: e.certainty,
-      basisKey: partial ? 'basis.summe' : e.basisKey === 'basis.druckknopf' && e.amount !== 1 ? 'basis.druckknopfMany' : e.basisKey,
-      basisValues: partial
-        ? { teile: e.parts, summe: amount }
+      basisKey: aggregated ? 'basis.summe' : e.basisKey === 'basis.druckknopf' && e.amount !== 1 ? 'basis.druckknopfMany' : e.basisKey,
+      basisValues: aggregated
+        ? { teile: e.parts, summe: amount, einheit: e.unit === 'stk' ? 'Stk' : e.unit }
         : e.basisKey === 'basis.druckknopf'
           ? { ...e.basisValues, anzahl: e.amount }
           : e.basisValues,

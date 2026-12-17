@@ -119,7 +119,7 @@ export function MaterialsView(): JSX.Element {
         const src = m.sources.length > 0 ? ` · ${t('mat.tab.sources')}: ${m.sources.map(sourceLabel).join(', ')}` : '';
         const parts =
           m.parts && m.parts.length > 0
-            ? ` · ${t('mat.tab.partsLabel')}: ${m.parts.map((pp) => `${formatAmount(pp.amount, pp.unit)} (${pp.sources.map(sourceLabel).join(', ')})`).join(' + ')}`
+            ? ` · ${t('mat.tab.partsLabel')}: ${m.parts.map((pp) => `${formatAmount(pp.amount, pp.unit)}${pp.certainty === 'estimated' ? ` (${t('mat.tab.certaintyEstimatedShort')})` : ''} — ${t(pp.basisKey, pp.basisValues)} (${pp.sources.map(sourceLabel).join(', ')})`).join(' + ')}`
             : '';
         const hint = m.purchaseHintKey ? ` · ${t(m.purchaseHintKey)}` : '';
         return `${mark} ${labelOf(m)} (${materialSpec(m.spec, m.labelKey)}): ${amt}${cert}${length} — ${basis}${src}${parts}${hint}`;
@@ -242,7 +242,9 @@ export function MaterialsView(): JSX.Element {
                             {m.parts.map((pp, pi) => (
                               <span key={pi}>
                                 {pi > 0 ? ' + ' : ''}
-                                {formatAmount(pp.amount, pp.unit)} ({pp.sources.map(sourceLabel).join(', ')})
+                                {formatAmount(pp.amount, pp.unit)}
+                                {pp.certainty === 'estimated' ? ` (${t('mat.tab.certaintyEstimatedShort')})` : ''}
+                                {' — '}{t(pp.basisKey, pp.basisValues)} ({pp.sources.map(sourceLabel).join(', ')})
                               </span>
                             ))}
                           </div>
@@ -272,6 +274,7 @@ export function MaterialsView(): JSX.Element {
 
         {plan && plan.pieces.length > 0 ? (
           <Panel title={t('mat.tab.plan')}>
+            <p className="hint">{t('mat.tab.planHint', { breite: plan.fabricWidthMm, verschnitt: plan.wastePct })}</p>
             <FabricPlanDiagram
               plan={plan}
               allPlans={c.fabricPlans}
