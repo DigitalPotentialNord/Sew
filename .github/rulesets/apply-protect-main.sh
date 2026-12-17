@@ -51,7 +51,7 @@ fi
 # --- GitHub-Zugriff (mit Stub-Umschaltung) -----------------------------------
 _gh() { # $1=ro|rw, Rest=Argumente
   local dir="$STUB_DIR" _ro="$1"; shift
-  if [[ -z "$dir" ]]; then gh "$@"; return $?; fi
+  if [[ -z "$dir" ]]; then gh api "$@"; return $?; fi
   _stub_gh "$_ro" "$@"
 }
 
@@ -110,7 +110,8 @@ jq -e '[.rules[].type] | index("pull_request") and index("required_status_checks
 
 # --- Ist-Zustand lesen -------------------------------------------------------
 EXISTING_ID="$(_gh ro "repos/$REPO/rulesets" --jq \
-  ".[] | select(.name == \"$RULESET_NAME\") | .id" 2>/dev/null || true)"
+  ".[] | select(.name == \"$RULESET_NAME\") | .id")" \
+  || die "Rulesets konnten nicht gelesen werden; es wird nichts geändert"
 
 if [[ "$MODE" != "--verify" ]]; then
   if [[ -z "$EXISTING_ID" ]]; then

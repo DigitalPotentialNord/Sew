@@ -65,6 +65,34 @@ expect_bad() {
   fi
 }
 
+# Auch den echten gh-Aufruf prüfen: der interne Stub überspringt gh komplett.
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_CALL_LOG"
+exit 1
+EOF
+chmod +x "$WORK/bin/gh"
+GH_CALL_LOG="$WORK/gh-calls" PATH="$WORK/bin:$PATH" "$SCRIPT" --verify >"$WORK/out" 2>&1 || true
+if grep -q '^api repos/.*/rulesets' "$WORK/gh-calls"; then
+  ok "echter GitHub-Aufruf verwendet gh api"
+else
+  nope "GitHub-Aufruf ohne gh api"
+fi
+
+# Ein fehlgeschlagener Lesezugriff darf nicht als leere Liste gelten.
+: > "$WORK/gh-calls"
+if GH_CALL_LOG="$WORK/gh-calls" PATH="$WORK/bin:$PATH" "$SCRIPT" >"$WORK/out" 2>&1; then
+  nope "fehlgeschlagener API-Lesezugriff wurde akzeptiert"
+elif grep -q -- '--method POST' "$WORK/gh-calls"; then
+  nope "fehlgeschlagener API-Lesezugriff führte zu einem Schreibversuch"
+elif grep -q 'Rulesets konnten nicht gelesen werden' "$WORK/out"; then
+  ok "fehlgeschlagener API-Lesezugriff verhindert Schreibversuch"
+else
+  nope "fehlgeschlagener API-Lesezugriff nicht nachvollziehbar gemeldet"
+fi
+
+echo
 echo "1) Soll-Zustand muss durchgehen"
 make_stub "$WORK/good" '.'
 expect_ok "unveraenderter Soll-Zustand ist OK" "$WORK/good"
