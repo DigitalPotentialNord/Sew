@@ -574,6 +574,12 @@ describe('2D-Nesting-Engine: Determinismus & Property-Fuzzing aller 10 Invariant
           expect(violations).toEqual([]);
           expect(plan.valid).toBe(true);
           expect(plan.fitsInUsableWidth).toBe(true);
+          // Garantie für den berechneten Plan: Zuschlag einmalig auf belegte
+          // Höhe, danach auf volle Zentimeter aufrunden. Keine Aussage über
+          // global optimales oder monoton steigendes Nesting.
+          expect(plan.rawMeters).toBe(Math.ceil(plan.usedHeightMm / 10) / 100);
+          expect(plan.meters).toBe(Math.ceil((plan.usedHeightMm * (1 + plan.wastePct / 100)) / 10) / 100);
+          expect(plan.reserveMeters).toBeCloseTo(plan.meters - plan.rawMeters, 10);
         },
       ),
       { numRuns: 100, seed: 20261129 },

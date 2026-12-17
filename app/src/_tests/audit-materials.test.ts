@@ -17,6 +17,15 @@ describe('Issue #45: Materialangaben', () => {
     const straps = p.modules.filter((m) => m.typeId === 'M07');
     const length = straps.reduce((sum, m) => sum + Number(m.params.anzahl) * 2 * Number(m.params.ueberlappung), 0);
     expect(velcro.totalLengthMm).toBe(length);
+    // Auch Material ohne eigenes Schnittteil braucht Herkunft: der Klettposten
+    // muss auf jede verursachende Modulinstanz zurückführbar sein.
+    expect(velcro.sources).toEqual(expect.arrayContaining(straps.map((m) => m.id)));
+    if (straps.length > 1) {
+      expect(velcro.basisKey).toBe('basis.summe');
+      expect(velcro.basisValues).toMatchObject({ teile: straps.length, summe: velcro.amount });
+      expect(velcro.parts).toHaveLength(straps.length);
+      expect(velcro.parts?.reduce((sum, part) => sum + part.amount, 0)).toBe(velcro.amount);
+    }
     for (const snap of materials.filter((m) => m.kind === 'snap')) {
       expect(snap.basisValues.anzahl).toBe(snap.amount);
       expect(t(snap.basisKey, snap.basisValues)).toContain(snap.amount === 1 ? 'Druckknopf' : 'Druckknöpfe');
