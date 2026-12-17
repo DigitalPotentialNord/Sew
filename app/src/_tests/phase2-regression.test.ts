@@ -157,7 +157,8 @@ describe('#63/R-03: Vier Stoffbreiten-Fälle und verbindliches Export-Gate', () 
     expect(v20).toBeDefined();
     expect(v20!.severity).toBe('error');
     expect(v20!.values.breite).toBe(895);
-    expect(v20!.values.einlage).toBe(900);
+    expect(v20!.values.einlage).toBe(c.fabricPlans.interfacing?.fabricWidthMm);
+    expect(v20!.values.nutz).toBe(c.fabricPlans.interfacing?.usableWidthMm);
     expect(canExport(c).ok).toBe(false);
   });
 

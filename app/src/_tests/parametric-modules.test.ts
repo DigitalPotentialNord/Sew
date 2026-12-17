@@ -350,6 +350,25 @@ describe('M09 Ringgrößen-Katalog (ISO 8653) & Zuschnitt', () => {
   });
 });
 
+describe('#90 M21 prüft dieselbe physische Achse wie das gedrehte Layout', () => {
+  it.each([0, 90, 180, 270] as const)('Rotation %d°: belegtes Rechteck und Grenzprüfung stimmen überein', (rotation) => {
+    const inst = instWith('M21', 'r1', { breite: 180, hoehe: 120, passformSpielMm: 8 }, { rotation });
+    const c = construct(makeProj([inst], { widthMm: 260, heightMm: 360 }));
+    const placed = c.modules.find((m) => m.instanceId === inst.id)!;
+    const expectedW = rotation % 180 === 90 ? 120 : 180;
+    const expectedH = rotation % 180 === 90 ? 180 : 120;
+    expect(placed.rect.w).toBe(expectedW);
+    expect(placed.rect.h).toBe(expectedH);
+    expect(c.findings.some((f) => f.ruleId === 'V-M21-03' || f.ruleId === 'V-M21-04')).toBe(false);
+
+    // 300 mm ist in der 260-mm-Breite unzulässig, aber zulässig an der 360-mm-Höhenachse.
+    const wide = instWith('M21', 'r1', { breite: 300, hoehe: 100, passformSpielMm: 8 }, { rotation });
+    const constrained = construct(makeProj([wide], { widthMm: 260, heightMm: 360 }));
+    const shouldOverflow = rotation % 180 === 0;
+    expect(constrained.findings.some((f) => f.ruleId === 'V-M21-03')).toBe(shouldOverflow);
+  });
+});
+
 describe('Neue Module M17–M21 & globale Regeln V-G-25 / V-G-26', () => {
   it('M17 Sicht-RV-Fach: erzeugt Vinyl-Material, Blenden und meldet zu schmales Sichtfenster (V-M17-04)', () => {
     const ok = makeInstance('M17', 'r1');
@@ -610,5 +629,31 @@ describe('#111 Griff-Freiraum ist parameterabhängig', () => {
       const e = evaluateModuleParametrics('M20', { griffArt: art, bandbreite: 22, bogenLaenge: 175 }, ctx);
       expect(e.compatibility.accessClearanceTopMm, art).toBeGreaterThanOrEqual(PRACTICE.minInsertClearanceMm);
     }
+  });
+});
+
+// ─── #71: Externe Modulregeln müssen sowohl erreichbar als auch trennscharf sein ─
+describe('#71 Außenmodul-Breitenregeln sind erreichbar', () => {
+  it.each([
+    ['M07', 'V-M07-03'],
+    ['M08', 'V-M08-02'],
+    ['M19', 'V-M19-02'],
+    ['M20', 'V-M20-01'],
+  ] as const)('%s: meldet nur bei einer tatsächlich zu schmalen Außenkante (%s)', (typeId, ruleId) => {
+    const def = moduleDef(typeId);
+    const params = { ...def.defaults };
+    const wideContext: LayoutContext = {
+      ...layoutCtx(500, 500, 30),
+      channelFreeMm: mm(480),
+    };
+    const footprint = def.width(params, wideContext);
+    const validContext = { ...wideContext, channelFreeMm: mm(footprint) };
+    const invalidContext = { ...wideContext, channelFreeMm: mm(footprint - 1) };
+    const validate = def.validate;
+    expect(validate, `${typeId} needs validation`).toBeDefined();
+    const findingsFor = (ctx: LayoutContext) => validate!(params, ctx, `reg-${typeId}`);
+
+    expect(findingsFor(validContext).some((finding) => finding.ruleId === ruleId)).toBe(false);
+    expect(findingsFor(invalidContext).some((finding) => finding.ruleId === ruleId)).toBe(true);
   });
 });

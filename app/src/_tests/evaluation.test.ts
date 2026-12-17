@@ -86,6 +86,23 @@ describe('Bewertungs-Engine: Harte Fehler-Schranke & Spine-Physik', () => {
     expect(cFixed.evaluation.score).toBeGreaterThan(c.evaluation.score);
   });
 
+  it('#108: ein geometrisch zu großer Radius bleibt als Wunsch erhalten, wird sichtbar gemeldet und die finale Kontur ist begrenzt', () => {
+    const base = blankProject('radius-boundary');
+    const requestedRadius = 60;
+    const project = {
+      ...base,
+      base: { ...base.base, form: 'book' as const, widthMm: 140, heightMm: 120, spineWidthMm: 20, cornerRadiusMm: requestedRadius },
+    };
+    const c = construct(project);
+    const correction = c.findings.find((f) => f.ruleId === 'V-G-05b');
+    expect(correction).toBeDefined();
+    expect(correction!.values.radius).toBe(requestedRadius);
+    expect(project.base.cornerRadiusMm).toBe(requestedRadius);
+    for (const piece of c.pieces.filter((pc) => pc.role === 'panel' || pc.role === 'lining')) {
+      expect(piece.radius ?? 0).toBeLessThanOrEqual(Math.min(piece.w, piece.h) / 2);
+    }
+  });
+
   it('Ecken-Radius-Kollision löst V-G-15 exakt aus und der Fix korrigiert cornerRadiusMm', () => {
     const base = buildTemplate('schmuck');
     const hugeCorner = { ...base, base: { ...base.base, cornerRadiusMm: mm(50) } };
