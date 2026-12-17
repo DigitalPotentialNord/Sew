@@ -24,8 +24,10 @@
 #   3. Wirksam  — GET /rules/branches/main (effektive Regeln, ohne Schreibrechte)
 #
 # Wichtig: PUT /rulesets/{id} ersetzt das komplette Objekt. Die Soll-Datei ist
-# daher die einzige Wahrheit; vorhandene Regeln werden nicht blind
-# überschrieben, sondern vorher gelesen und gemeldet (--verify).
+# daher die einzige Wahrheit. Der vorhandene Payload wird vor dem Schreiben
+# gelesen und kanonisch verglichen; ein PUT erfolgt nur bei tatsächlichem Drift.
+# Nach jedem Schreibaufruf werden gespeicherter und wirksamer Zustand frisch
+# gelesen. Ein API-Fehler wird nie als erfolgreiche Änderung gewertet.
 
 set -uo pipefail
 
@@ -43,6 +45,11 @@ die() { printf 'FEHLER: %s\n' "$*" >&2; exit 2; }
 ok()  { printf 'OK         %s\n' "$*"; }
 bad() { printf 'ABWEICHUNG %s\n' "$*" >&2; FAILED=1; }
 
+case "$MODE" in
+  apply|--verify) ;;
+  *) die "Aufruf: $0 [apply|--verify]" ;;
+esac
+
 command -v jq >/dev/null || die "jq nicht gefunden"
 if [[ -z "$STUB_DIR" ]]; then
   command -v gh >/dev/null || die "gh (GitHub CLI) nicht gefunden"
@@ -51,7 +58,7 @@ fi
 # --- GitHub-Zugriff (mit Stub-Umschaltung) -----------------------------------
 _gh() { # $1=ro|rw, Rest=Argumente
   local dir="$STUB_DIR" _ro="$1"; shift
-  if [[ -z "$dir" ]]; then gh "$@"; return $?; fi
+  if [[ -z "$dir" ]]; then gh api "$@"; return $?; fi
   _stub_gh "$_ro" "$@"
 }
 
@@ -72,11 +79,26 @@ _stub_gh() {
   case "$method" in
     POST|PUT|PATCH)
       [[ -n "$input" ]] || { printf 'STUB: %s ohne --input\n' "$method" >&2; return 1; }
+      if [[ -f "$STUB_DIR/fail-write" ]]; then
+        printf 'HTTP 403: Resource not accessible by integration\n' >&2
+        return 1
+      fi
       mkdir -p "$STUB_DIR"
+      local id
+      if [[ "$method" == "POST" ]]; then
+        id=4242
+      else
+        id="${path##*/}"
+      fi
+      [[ "$id" =~ ^[0-9]+$ ]] || { printf 'STUB: ungueltige Ruleset-ID %s\n' "$id" >&2; return 1; }
+      echo "$method $path" >> "$STUB_DIR/writes.log"
       cp "$input" "$STUB_DIR/posted.json"
-      [[ -f "$STUB_DIR/rulesets.json" ]] || echo '[]' > "$STUB_DIR/rulesets.json"
-      echo '{"id":4242}' > "$STUB_DIR/created.json"
-      jq "$jqf" "$STUB_DIR/created.json" ;;
+      jq --argjson id "$id" '. + {id:$id}' "$input" > "$STUB_DIR/ruleset.json"
+      jq -n --argjson id "$id" --slurpfile p "$input" '[{id:$id,name:$p[0].name}]' > "$STUB_DIR/rulesets.json"
+      jq --arg source "DigitalPotentialNord/Sew" --argjson id "$id" \
+        '[.rules[] | . + {ruleset_source_type:"Repository", ruleset_source:$source, ruleset_id:$id}]' \
+        "$input" > "$STUB_DIR/branch-rules.json"
+      jq "$jqf" "$STUB_DIR/ruleset.json" ;;
     *)
       case "$path" in
         repos/*/rules/branches/*) file="$STUB_DIR/branch-rules.json" ;;
@@ -99,37 +121,100 @@ jq -e . "$DESIRED_FILE" >/dev/null 2>&1 || die "Soll-Datei ist kein gültiges JS
 WANT="$(jq -S . "$DESIRED_FILE")"
 
 # Strukturelle Plausibilität der Soll-Datei, bevor irgendetwas geschrieben wird.
+[[ "$(jq -r .target <<<"$WANT")" == "branch" ]] || die "Soll-Datei: target muss 'branch' sein"
 [[ "$(jq -r .enforcement <<<"$WANT")" == "active" ]] || die "Soll-Datei: enforcement muss 'active' sein"
-[[ "$(jq -c '.conditions.ref_name.include' <<<"$WANT")" == '["refs/heads/main"]' ]] \
-  || die "Soll-Datei: include muss exakt [\"refs/heads/main\"] sein"
-jq -e '[.rules[].type] | index("pull_request") and index("required_status_checks")
-       and index("non_fast_forward") and index("deletion")' <<<"$WANT" >/dev/null \
-  || die "Soll-Datei: eine der Regeln pull_request/required_status_checks/non_fast_forward/deletion fehlt"
-[[ "$(jq -c '[.bypass_actors[] | "\(.actor_type):\(.actor_id)"]' <<<"$WANT")" == '["RepositoryRole:5"]' ]] \
-  || die "Soll-Datei: Bypass muss ausschließlich RepositoryRole 5 (Admin) sein"
+[[ "$(jq -c '.conditions.ref_name.include' <<<"$WANT")" == '["refs/heads/main"]' ]] || die "Soll-Datei: include muss exakt [\"refs/heads/main\"] sein"
+[[ "$(jq -c '.conditions.ref_name.exclude // []' <<<"$WANT")" == '[]' ]] || die "Soll-Datei: exclude muss leer sein"
+RULE_TYPES="$(jq -c '[.rules[].type] | sort' <<<"$WANT")"
+[[ "$RULE_TYPES" == '["deletion","non_fast_forward","pull_request","required_status_checks"]' ]] || die "Soll-Datei: Regeln muessen exakt einmal pull_request, required_status_checks, non_fast_forward und deletion enthalten"
+PR_COUNT="$(jq '[.rules[] | select(.type=="pull_request")] | length' <<<"$WANT")"
+[[ "$PR_COUNT" == "1" ]] || die "Soll-Datei: genau eine pull_request-Regel ist erforderlich"
+DESIRED_METHODS="$(jq -c '[.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods] | .[0] // "FEHLT"' <<<"$WANT")"
+[[ "$DESIRED_METHODS" == '["squash"]' ]] || die "Soll-Datei: allowed_merge_methods muss exakt [\"squash\"] sein"
+[[ "$(jq '[.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | length] | .[0] // 0' <<<"$WANT")" -gt 0 ]] || die "Soll-Datei: mindestens ein Pflicht-Check muss enthalten sein"
+[[ "$(jq -c '[.bypass_actors[] | "\(.actor_type):\(.actor_id)"]' <<<"$WANT")" == '["RepositoryRole:5"]' ]] || die "Soll-Datei: Bypass muss ausschließlich RepositoryRole 5 (Admin) sein"
 
 # --- Ist-Zustand lesen -------------------------------------------------------
-EXISTING_ID="$(_gh ro "repos/$REPO/rulesets" --jq \
-  ".[] | select(.name == \"$RULESET_NAME\") | .id" 2>/dev/null || true)"
+# API-Fehler nicht als "Ruleset fehlt" fehlinterpretieren; sonst könnte ein
+# fehlender Lesezugriff ein dupliziertes Ruleset erzeugen.
+if ! RULESET_IDS_TEXT="$(_gh ro "repos/$REPO/rulesets" --paginate --jq '.[] | select(.name == "Protect main") | .id')"; then
+  die "Ruleset-Liste konnte nicht gelesen werden; kein Schreibzugriff versucht"
+fi
+mapfile -t RULESET_IDS < <(printf '%s\n' "$RULESET_IDS_TEXT" | sed '/^[[:space:]]*$/d')
+if [[ "${#RULESET_IDS[@]}" -gt 1 ]]; then
+  die "Mehrere Rulesets mit dem Namen '$RULESET_NAME' gefunden; sicherheitshalber nicht aktualisiert"
+fi
+EXISTING_ID="${RULESET_IDS[0]:-}"
 
-if [[ "$MODE" != "--verify" ]]; then
+if [[ "$MODE" == "--verify" && -z "$EXISTING_ID" ]]; then
+  die "Ruleset '$RULESET_NAME' existiert nicht (Modus $MODE)"
+fi
+
+canonical_ruleset() {
+  jq -S '
+    .rules |= map(
+      if .type == "pull_request" then
+        .parameters.allowed_merge_methods |= sort
+      elif .type == "required_status_checks" then
+        .parameters.required_status_checks |= sort_by(.context, .integration_id)
+      else . end
+    ) | .rules |= sort_by(.type) |
+    {name, target, enforcement, conditions, bypass_actors, rules}
+  ' <<<"$1"
+}
+
+check_required_checks_on_main() {
+  local main_sha seen ctx
+  if ! main_sha="$(_gh ro "repos/$REPO/commits/main" --jq .sha)" || [[ -z "$main_sha" ]]; then
+    die "main-Commit nicht lesbar; sichere Apply-Vorbedingung fuer Pflicht-Checks nicht pruefbar"
+  fi
+  if ! seen="$(_gh ro "repos/$REPO/commits/$main_sha/check-runs" --jq '[.check_runs[].name]')"; then
+    die "Check-Run-Historie von main nicht lesbar; kein Ruleset-Schreibzugriff versucht"
+  fi
+  jq -e 'type == "array"' <<<"$seen" >/dev/null || die "Check-Run-Antwort von main ist ungueltig"
+
+  while IFS= read -r ctx; do
+    [[ -n "$ctx" ]] || continue
+    if ! jq -e --arg ctx "$ctx" 'index($ctx) != null' <<<"$seen" >/dev/null; then
+      die "Pflicht-Check '$ctx' ist auf main nicht nachgewiesen; Apply abgebrochen, bevor GitHub geschrieben wurde"
+    fi
+  done < <(jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context' <<<"$WANT")
+}
+
+if [[ "$MODE" == "apply" ]]; then
   if [[ -z "$EXISTING_ID" ]]; then
+    check_required_checks_on_main
     printf 'Lege Ruleset "%s" an ...\n' "$RULESET_NAME"
-    _gh rw --method POST "repos/$REPO/rulesets" --input "$DESIRED_FILE" \
-      --jq '"Angelegt: id=\(.id) name=\(.name) enforcement=\(.enforcement)"' \
-      || die "Anlegen fehlgeschlagen (fehlt Administration: write?)"
-    EXISTING_ID="$(_gh ro "repos/$REPO/rulesets" --jq \
-      ".[] | select(.name == \"$RULESET_NAME\") | .id")"
+    if ! CREATE_ID="$(_gh rw --method POST "repos/$REPO/rulesets" --input "$DESIRED_FILE" --jq '.id')"; then
+      die "Anlegen nicht bestaetigt; kein Erfolg behauptet. Administration: write ist erforderlich; apply andernfalls als Repository-Admin und danach --verify ausfuehren."
+    fi
+    [[ "$CREATE_ID" =~ ^[0-9]+$ ]] || die "POST lieferte keine gueltige Ruleset-ID; Zustand bitte mit --verify pruefen"
+    EXISTING_ID="$CREATE_ID"
+    printf 'Angelegt: id=%s\n' "$EXISTING_ID"
   else
-    printf 'Ruleset "%s" existiert (id=%s) — aktualisiere ...\n' "$RULESET_NAME" "$EXISTING_ID"
-    _gh rw --method PUT "repos/$REPO/rulesets/$EXISTING_ID" --input "$DESIRED_FILE" \
-      --jq '"Aktualisiert: id=\(.id) enforcement=\(.enforcement)"' \
-      || die "Aktualisieren fehlgeschlagen"
+    printf 'Ruleset "%s" existiert (id=%s) — prüfe auf Drift ...\n' "$RULESET_NAME" "$EXISTING_ID"
+    if ! CURRENT="$(_gh ro "repos/$REPO/rulesets/$EXISTING_ID")"; then
+      die "Ruleset $EXISTING_ID nicht lesbar; kein Update versucht"
+    fi
+    if [[ "$(canonical_ruleset "$CURRENT")" == "$(canonical_ruleset "$WANT")" ]]; then
+      ok "Gespeicherte Ruleset-Konfiguration ist bereits identisch; kein PUT nötig"
+    else
+      check_required_checks_on_main
+      printf 'Gespeicherte Konfiguration weicht ab — ersetze Ruleset mit Soll-Payload ...\n'
+      if ! _gh rw --method PUT "repos/$REPO/rulesets/$EXISTING_ID" --input "$DESIRED_FILE" --jq '.id' >/dev/null; then
+        die "Aktualisieren nicht bestaetigt; kein Erfolg behauptet. Administration: write ist erforderlich; lasse andernfalls den Repository-Admin den Payload anwenden und fuehre danach --verify aus."
+      fi
+      printf 'Update-Request von GitHub akzeptiert; lese gespeicherten und wirksamen Zustand frisch ein ...\n'
+    fi
   fi
 fi
 
-[[ -n "$EXISTING_ID" ]] || die "Ruleset \"$RULESET_NAME\" existiert nicht (Modus $MODE)"
-LIVE="$(_gh ro "repos/$REPO/rulesets/$EXISTING_ID")" || die "Ruleset $EXISTING_ID nicht lesbar"
+if [[ -z "$EXISTING_ID" ]]; then
+  die "Ruleset '$RULESET_NAME' existiert nicht (Modus $MODE)"
+fi
+if ! LIVE="$(_gh ro "repos/$REPO/rulesets/$EXISTING_ID")"; then
+  die "Ruleset $EXISTING_ID nicht lesbar"
+fi
 
 echo
 echo "--- Ruleset \"$RULESET_NAME\" (id=$EXISTING_ID) ---"
@@ -148,9 +233,10 @@ echo "--- Ruleset \"$RULESET_NAME\" (id=$EXISTING_ID) ---"
 [[ "$(jq -c '.conditions.ref_name.exclude // []' <<<"$LIVE")" == '[]' ]] \
   && ok "Keine Ausnahmen (exclude leer)" || bad "Exclude = $(jq -c '.conditions.ref_name.exclude // []' <<<"$LIVE")"
 
-# 3. Pull-Request-Pflicht
-if ! jq -e '.rules[] | select(.type=="pull_request")' <<<"$LIVE" >/dev/null; then
-  bad "Regel pull_request fehlt — direkte Pushes auf main waeren erlaubt"
+# 3. Pull-Request-Pflicht und gespeicherte Merge-Methoden.
+PR_RULE_COUNT="$(jq '[.rules[] | select(.type=="pull_request")] | length' <<<"$LIVE")"
+if [[ "$PR_RULE_COUNT" != "1" ]]; then
+  bad "pull_request-Regeln = $PR_RULE_COUNT (soll exakt 1 sein)"
 else
   ok "Pull Request für jede Aenderung an main erforderlich"
   PR="$(jq -c '.rules[] | select(.type=="pull_request") | .parameters' <<<"$LIVE")"
@@ -167,11 +253,16 @@ else
   [[ "$(jq -r '.required_review_thread_resolution' <<<"$PR")" == "true" ]] \
     && ok "Conversation resolution erforderlich" \
     || bad "Conversation resolution = $(jq -r '.required_review_thread_resolution' <<<"$PR") (soll true)"
+  [[ "$(jq -r '.require_extra_approval_for_unattributed_changes // "FEHLT"' <<<"$PR")" == "true" ]] \
+    && ok "Unattributed-change setting bleibt unveraendert (true)" \
+    || bad "require_extra_approval_for_unattributed_changes = $(jq -r '.require_extra_approval_for_unattributed_changes // "FEHLT"' <<<"$PR") (soll true)"
+  [[ "$(jq -c '.required_reviewers // "FEHLT"' <<<"$PR")" == '[]' ]] \
+    && ok "Keine zusaetzlichen Required Reviewers" \
+    || bad "required_reviewers = $(jq -c '.required_reviewers // "FEHLT"' <<<"$PR") (soll [])"
 
-  # 4. Nur Squash
   [[ "$(jq -c '.allowed_merge_methods // "FEHLT"' <<<"$PR")" == '["squash"]' ]] \
-    && ok "Erlaubte Merge-Verfahren = [squash]" \
-    || bad "allowed_merge_methods = $(jq -c '.allowed_merge_methods // "FEHLT"' <<<"$PR") (soll [\"squash\"])"
+    && ok "Gespeichert erlaubte Merge-Verfahren = [squash]" \
+    || bad "GESPEICHERT allowed_merge_methods = $(jq -c '.allowed_merge_methods // "FEHLT"' <<<"$PR") (soll [\"squash\"])"
 fi
 
 # 5. Pflicht-Prüfungen — exakt die echten Check-Namen aus ci.yml
@@ -220,11 +311,17 @@ else
       && ok "wirksame Pflicht-Checks = $(jq -r 'join(" | ")' <<<"$eff_checks")" \
       || bad "wirksame Pflicht-Checks = $eff_checks (erwartet $want_checks)"
 
-    # Nur Squash? (Feld fehlt, wenn GitHub die Voreinstellung nicht mitschickt.)
-    eff_merge="$(jq -c '[.[] | select(.type=="pull_request") | .parameters.allowed_merge_methods // ["alle"]] | .[0]' <<<"$EFFECTIVE")"
-    [[ "$eff_merge" == '["squash"]' ]] \
-      && ok "wirksam erlaubte Merge-Verfahren = [squash]" \
-      || bad "wirksam erlaubte Merge-Verfahren = $eff_merge (erwartet [\"squash\"])"
+    # Genau eine wirksame pull_request-Regel erwarten; nicht nur den ersten
+    # Eintrag prüfen, damit eine abweichende zusätzliche Regel nicht durchrutscht.
+    eff_pr_count="$(jq '[.[] | select(.type=="pull_request")] | length' <<<"$EFFECTIVE")"
+    if [[ "$eff_pr_count" != "1" ]]; then
+      bad "wirksame pull_request-Regeln = $eff_pr_count (soll exakt 1 sein)"
+    else
+      eff_merge="$(jq -c '[.[] | select(.type=="pull_request") | .parameters.allowed_merge_methods // ["alle"]] | .[0]' <<<"$EFFECTIVE")"
+      [[ "$eff_merge" == '["squash"]' ]] \
+        && ok "wirksam erlaubte Merge-Verfahren = [squash]" \
+        || bad "WIRKSAM allowed_merge_methods = $eff_merge (erwartet [\"squash\"])"
+    fi
 
     # 0 Freigaben wirksam?
     eff_appr="$(jq -r '[.[] | select(.type=="pull_request") | .parameters.required_approving_review_count] | .[0] // "FEHLT"' <<<"$EFFECTIVE")"
@@ -262,13 +359,12 @@ else
 fi
 
 # 7. Bypass — ausschließlich die Admin-Rolle, als Notfallausnahme.
-#    Achtung: GitHub liefert das Feld "bypass_actors" nur an Aufrufer mit
-#    Schreibrechten auf das Ruleset. Fehlt der Schlüssel ganz, ist das eine
-#    Sichtbarkeitsgrenze des Tokens (z. B. GITHUB_TOKEN im CI), kein Fehler —
-#    sonst würde der Wächter im CI fälschlich jeden PR blockieren.
-#    Vorhanden, aber leer ([]), ist dagegen ein echter Mangel: kein Notausgang.
+#    GitHub-Antworten können bypass_actors je nach Sichtbarkeit des Aufrufers
+#    auslassen. Ein fehlender Schlüssel ist deshalb ein Hinweis, kein Beweis
+#    dafür, dass die Liste leer ist. Vorhanden, aber leer ([]), ist dagegen ein
+#    echter Mangel: Es gäbe keinen Notausgang.
 if ! jq -e 'has("bypass_actors")' <<<"$LIVE" >/dev/null; then
-  printf 'HINWEIS    bypass_actors nicht sichtbar (Token ohne Schreibrechte) — Bypass-Pruefung uebersprungen\n'
+  printf 'HINWEIS    bypass_actors nicht sichtbar — Bypass-Pruefung uebersprungen\n'
 else
   # Vergleich über normalisierte Strings ("Rolle:ID", sortiert): weder die
   # Feldreihenfolge der API-Antwort noch die Reihenfolge der Einträge darf
@@ -296,20 +392,34 @@ SETTINGS="$(_gh ro "repos/$REPO" --jq '{squash:.allow_squash_merge, merge:.allow
 [[ "$(jq -r .rebase <<<"$SETTINGS")" == "false" ]] && ok "Rebase Merge deaktiviert" \
   || bad "Rebase Merge noch erlaubt (Repository-Einstellung)"
 
-# 9. Drift-Wächter: Die Pflicht-Check-Namen müssen in ci.yml noch existieren.
-#    Wird ein Job umbenannt, blockiert das Ruleset sonst jeden PR dauerhaft.
-if [[ -z "$STUB_DIR" && -f "$REPO_ROOT/.github/workflows/ci.yml" ]]; then
+# 9. Drift-Wächter: Pflicht-Check-Jobnamen können aus jedem Workflow stammen
+#    (der Integritäts-Check selbst steht in guard-branch-protection.yml).
+if [[ -z "$STUB_DIR" ]]; then
   echo
-  echo "--- Abgleich mit .github/workflows/ci.yml ---"
-  while IFS= read -r ctx; do
-    [[ -n "$ctx" ]] || continue
-    if grep -qF "name: $ctx" "$REPO_ROOT/.github/workflows/ci.yml"; then
-      ok "Job '$ctx' existiert in ci.yml"
-    else
-      bad "Job '$ctx' fehlt in ci.yml — Pflicht-Check wuerde nie erfuellt"
-    fi
-  done < <(jq -r '.rules[] | select(.type=="required_status_checks")
-                  | .parameters.required_status_checks[].context' <<<"$WANT")
+  echo "--- Abgleich mit allen GitHub-Workflows ---"
+  workflow_files=()
+  shopt -s nullglob
+  workflow_files=("$REPO_ROOT"/.github/workflows/*.yml "$REPO_ROOT"/.github/workflows/*.yaml)
+  shopt -u nullglob
+  if [[ "${#workflow_files[@]}" -eq 0 ]]; then
+    bad "keine Workflow-Dateien unter .github/workflows gefunden"
+  else
+    while IFS= read -r ctx; do
+      [[ -n "$ctx" ]] || continue
+      found_in=()
+      for workflow_file in "${workflow_files[@]}"; do
+        if grep -qF -- "name: $ctx" "$workflow_file"; then
+          found_in+=("$(basename "$workflow_file")")
+        fi
+      done
+      if [[ "${#found_in[@]}" -gt 0 ]]; then
+        ok "Job '$ctx' existiert in ${found_in[*]}"
+      else
+        bad "Job '$ctx' fehlt in allen Workflows — Pflicht-Check wuerde nie erfuellt"
+      fi
+    done < <(jq -r '.rules[] | select(.type=="required_status_checks")
+                    | .parameters.required_status_checks[].context' <<<"$WANT")
+  fi
 fi
 
 echo

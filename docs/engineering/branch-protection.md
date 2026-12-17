@@ -1,6 +1,6 @@
 # Branch-Schutz `main` — Soll-Konfiguration, Umsetzung, Prüfung
 
-Stand: 27.11.2026 · Repository: `DigitalPotentialNord/Sew` · Ziel-Branch: `main`
+Stand: 17.12.2026 · Repository: `DigitalPotentialNord/Sew` · Ziel-Branch: `main`
 
 Dieses Dokument ist die verbindliche Beschreibung des Schutzes für `main`. Es hält
 fest, **was** geschützt werden soll, **warum** genau diese Prüfungen Pflicht sind,
@@ -12,7 +12,7 @@ Der Soll-Zustand ist versioniert und in drei Stufen abgesichert:
 | --- | --- |
 | [`.github/rulesets/protect-main.json`](../../.github/rulesets/protect-main.json) | Soll-Zustand des Rulesets `Protect main` |
 | [`.github/rulesets/apply-protect-main.sh`](../../.github/rulesets/apply-protect-main.sh) | anwenden (`apply`) bzw. prüfen (`--verify`), idempotent |
-| [`.github/rulesets/selftest.sh`](../../.github/rulesets/selftest.sh) | 35 Prüfungen der Prüflogik, ohne GitHub (Stub) |
+| [`.github/rulesets/selftest.sh`](../../.github/rulesets/selftest.sh) | 48 Regressionstests der Prüflogik, Apply-Pfade und Live-API-Dispatch, ohne GitHub-Schreibzugriffe |
 | [`.github/rulesets/schema-check.py`](../../.github/rulesets/schema-check.py) | Payload gegen das **offizielle GitHub-Schema**, 9 Negativ-Kontrollen |
 | [`.github/rulesets/ruleset-schema.json`](../../.github/rulesets/ruleset-schema.json) | der geprüfte Schema-Auszug (dereferenziert, mit Herkunftsangabe) |
 | [`.github/workflows/guard-branch-protection.yml`](../../.github/workflows/guard-branch-protection.yml) | Wächter im CI, selbst Pflicht-Check |
@@ -38,6 +38,51 @@ Berechtigung). Ein fehlendes Ruleset ist damit **kein** stiller Erfolg.
 `main` war **vollständig ungeschützt**: direkte Pushes, Force-Pushes und Löschen
 waren ohne Prüfung möglich. Es gab keine bestehende Regel, die hätte erhalten
 oder zusammengeführt werden müssen.
+
+### 1.1 Nachkontrolle am 17.12.2026 — Ursache des Integritätsfehlers
+
+Die Versionierung und die GitHub-Wirkung waren auseinander gelaufen:
+
+| Nachweis | Befund vor der Korrektur |
+| --- | --- |
+| Versionierte Soll-Datei | `allowed_merge_methods: ["squash"]` (seit Commit `9c344547dd1f3e5ffc3613393ed7cfaa61618bcb`, 27.11.2026) |
+| Gespeichertes Ruleset `Protect main` (`id=29802772`) | `["merge","squash","rebase"]` (`updated_at: 2026-12-17T13:08:43.158Z`) |
+| Wirksame `pull_request`-Regel auf `main` | `["merge","squash","rebase"]` |
+| Repository-weite Merge-Einstellungen | Squash an, Merge-Commit aus, Rebase aus — bereits korrekt |
+
+Damit lag der Fehler im gespeicherten Ruleset, nicht in `protect-main.json` oder
+den Repository-weiten Schaltern. PR #160 meldete die wirksame Abweichung korrekt.
+
+Die Anwendungshistorie dokumentiert bereits beim ursprünglichen Ruleset-Commit,
+dass das damalige Agenten-Token **kein `Administration:write`** hatte und GitHub
+Schreibzugriffe mit HTTP 403 abwies. Zusätzlich enthielt das Apply-Skript am
+Ausgangs-Commit einen unabhängigen Dispatch-Fehler: Der echte API-Zweig rief
+`gh <endpoint>` statt `gh api <endpoint>` auf. Ein Live-`--verify` reproduzierte
+`unknown command "repos/.../rulesets"`; damit konnte das Skript weder den
+Zustand lesen noch anwenden, selbst wenn ein Token Schreibrechte gehabt hätte.
+Die Stub-Tests umgingen genau diesen Zweig und deckten den Fehler nicht auf.
+
+Das erklärt die unvollständige Automatisierung unmittelbar: Es gab sowohl eine
+Berechtigungsgrenze als auch einen nicht funktionsfähigen Live-API-Aufruf. Der
+aktuelle Code korrigiert den Aufruf und testet ihn mit einem `gh`-Mock. Ein
+anschließender echter Apply-Versuch am 17.12.2026 wurde von GitHub mit
+`HTTP 403 — Resource not accessible by integration` abgewiesen. Die erneuten
+GET-Prüfungen danach zeigen unverändert `["merge","squash","rebase"]` im
+gespeicherten und wirksamen Ruleset; der Versuch wird ausdrücklich **nicht** als
+erfolgreiche Änderung gewertet. Obwohl die Repository-Rollenabfrage für den
+angemeldeten Principal `admin: true` meldet, fehlt dem verwendeten Integration-
+Token effektiv `Administration:write` — Rollenstatus und Token-Berechtigung sind
+nicht dasselbe.
+
+Ob und welche manuelle UI-Aktion vor diesem Versuch erfolgte, lässt sich mit den
+verfügbaren API-Daten nicht rekonstruieren: Die gespeicherte API-Antwort beweist
+den falschen Endzustand; ein Audit-Ereignis war über den Organisations-Audit-
+Endpunkt für dieses Repository nicht abrufbar (HTTP 404). Eine konkrete manuelle
+Einzelaktion wird deshalb nicht behauptet.
+
+Der Wächter prüfte zuvor nur die **erste** wirksame `pull_request`-Regel und nicht
+den gespeicherten Wert. Die Korrektur prüft jetzt gespeicherte und wirksame
+Merge-Verfahren getrennt und lehnt mehrere `pull_request`-Einträge ab.
 
 ---
 
@@ -146,7 +191,14 @@ Zwei Ebenen, beide nötig:
 Das Token braucht **`Administration: write`** auf dem Repository. Ein
 GitHub-App-Installationstoken ohne diese Berechtigung wird mit
 `HTTP 403 — Resource not accessible by integration` abgewiesen
-(Header `x-accepted-github-permissions: administration=write`).
+(Header `x-accepted-github-permissions: administration=write`). Das Apply-Skript
+beendet sich dann mit einem Fehler und behauptet keine erfolgreiche Änderung;
+anschließend ist `--verify` erneut auszuführen, weil bei einem unterbrochenen
+Netzwerkaufruf der Serverzustand separat geklärt werden muss.
+
+Der Wächter bekommt ausschließlich `contents: read` und `checks: read`. Diese
+Rechte dienen der Prüfung, nicht der Anwendung; `administration: write` wird
+weder angefordert noch in CI gesetzt.
 
 ```bash
 ./.github/rulesets/apply-protect-main.sh          # anlegen/aktualisieren
@@ -154,9 +206,24 @@ GitHub-App-Installationstoken ohne diese Berechtigung wird mit
 ```
 
 Das Skript ist idempotent. Bevor es **irgendetwas** schreibt, validiert es die
-Soll-Datei (aktiv, nur `main`, alle vier Regeln vorhanden, Bypass ausschließlich
-`RepositoryRole 5`). Eine versehentlich abgeschwächte Soll-Datei kann damit kein
-schwächeres Ruleset anwenden.
+Soll-Datei (aktiv, nur `main`, exakt die vier Regeln, genau eine PR-Regel,
+`allowed_merge_methods` exakt `["squash"]`, Pflicht-Checks vorhanden und Bypass
+ausschließlich `RepositoryRole 5`). Ein API-Lesefehler wird nicht als fehlendes
+Ruleset fehlinterpretiert; doppelte Ruleset-Namen werden nicht automatisch
+überschrieben. Ein `PUT` erfolgt nur bei tatsächlichem Drift. Danach liest das
+Skript sowohl `GET /rulesets/{id}` als auch `GET /rules/branches/main` erneut
+und meldet nur dann Erfolg, wenn der gespeicherte und der wirksame Zustand
+stimmen. Ein erneuter Apply bei identischem Zustand führt keinen Schreibaufruf
+aus. Vor einem nötigen `POST`/`PUT` weist das Skript außerdem nach, dass alle
+Pflicht-Checks auf dem aktuellen `main`-Commit bereits gelaufen sind; fehlt einer
+oder ist die Check-Run-Historie nicht lesbar, wird vor dem Schreibzugriff
+abgebrochen.
+
+GitHub ergänzt in der gespeicherten Antwort außerdem
+`require_extra_approval_for_unattributed_changes: true` und
+`required_reviewers: []`. Diese Werte sind jetzt ausdrücklich in der Soll-Datei
+enthalten; beim vollständigen `PUT` bleiben damit auch die bestehenden
+Pull-Request-Parameter erhalten.
 
 Repository-Einstellungen (Squash/Merge/Rebase) separat:
 
@@ -244,6 +311,8 @@ durch eine falsche Pflichtangabe jeden PR blockiert. Beides fängt
 | `npm run size` (Bundle-Budget) wird aus `ci.yml` entfernt | Wächter prüft die sechs Gate-Schritte auf Existenz → rot |
 | Ein Job in den Workflows wird umbenannt | Wächter vergleicht Job-Namen über **alle** Workflow-Dateien → rot |
 | Ruleset im UI abgeschwächt (Regel aus, Bypass erweitert) | `--verify` und Wirkungsprüfung → rot, sobald das Ruleset aktiv ist |
+| Gespeichertes Ruleset stimmt nicht mit der Wirkung überein | Wächter prüft `GET /rulesets/{id}` und `GET /rules/branches/main` separat → rot |
+| Ruleset existiert, aber keine Regel wirkt auf `main` | Wächter meldet Drift; nur der Bootstrap-Fall ohne gespeichertes Ruleset **und** ohne wirksame Regeln bleibt grün |
 | Ein Pflicht-Check ist auf `main` noch nie gelaufen | `apply-protect-main.sh` meldet das, **bevor** es eingetragen wird (§4.4) |
 
 Seine Prüflogik ist mit `selftest.sh` selbst getestet — inklusive der
@@ -309,10 +378,15 @@ geschlossen) werden müssen. Alle übrigen offenen PRs sind grün.
 
 Ehrlich benannt, weil sie den Aussagewert begrenzen:
 
-1. **Das Anwenden selbst ist nicht automatisierbar.** Dem Agenten-Token fehlt
-   `Administration: write`; GitHub antwortet mit HTTP 403. Deshalb ist die
-   Kette so gebaut, dass jeder andere Schritt ohne diese Berechtigung prüfbar
-   ist und der eine fehlende Schritt eine einzelne Zeile bleibt.
+1. **Anwenden setzt extern `Administration: write` voraus.** Das ist ein
+   Repository-Administrationsrecht und wird nicht durch den CI-Token oder eine
+   Branch-Regel umgangen. Auch der korrigierte Apply-Aufruf am 17.12.2026 erhielt
+   HTTP 403; der Integration-Token hat trotz `admin: true` in der Rollenabfrage
+   kein effektives `Administration:write`. Bis ein Repository-Owner die
+   dokumentierte UI oder ein passend berechtigtes Token verwendet, bleibt dies
+   eine externe Voraussetzung. Ein 403 wird als Fehler behandelt, nie als
+   erfolgreiche Änderung. Lesende CI-Prüfungen benötigen ausschließlich
+   `contents: read` und `checks: read`.
 2. **Ein „Trockenlauf" gegen die echte GitHub-API existiert nicht.** Der
    Schema-Check prüft Struktur und Enums gegen die offizielle Spezifikation
    (Auszug eingecheckt, gepinnt auf `rest-api-description@d560905`, vollständig
@@ -321,6 +395,8 @@ Ehrlich benannt, weil sie den Aussagewert begrenzen:
    annimmt, zeigt erst der Schreibzugriff — deshalb prüft `--verify` danach die
    **Wirkung** statt der Absicht (§4.1, Ebene 3).
 3. **Die Wirkungsprüfung sieht keine Bypass-Akteure.** `GET /rules/branches/main`
-   liefert Regeln, nicht die Bypass-Liste. Diese bleibt an `GET /rulesets/{id}`
-   mit Schreibrechten gebunden; ohne sie meldet das Skript das ausdrücklich als
-   HINWEIS statt es zu verschweigen.
+   liefert Regeln, nicht die Bypass-Liste. Die gespeicherte Antwort kann
+   `bypass_actors` je nach Sichtbarkeit des Aufrufers enthalten oder auslassen.
+   Das Skript behandelt einen fehlenden Schlüssel als HINWEIS (nicht als leere
+   Liste); ist er vorhanden, wird er exakt gegen `RepositoryRole 5` geprüft.
+   Die API-Antwort allein beweist daher bei ausgelassenem Feld keinen Bypass.
