@@ -1553,21 +1553,23 @@ export const useStore = create<StoreState>((set, get) => {
         get().toast(t('toast.fixNoEffect'), 'error');
         return;
       }
-      get().setPar(() => ({ ...step.project, updatedAt: nowIso() }));
-      const after = get().construction;
+      const after = compute(step.project);
       if (after.projectHash === c0.projectHash) {
         get().toast(t('toast.fixNoEffect'), 'error');
         return;
       }
+      // Teilweise wirksame Korrekturen dürfen als Projektänderung bestehen
+      // bleiben (und sind vollständig undo-/redo-fähig), aber nie als Erfolg
+      // erscheinen oder das ungelöste Finding quittieren.
+      get().setPar(() => ({ ...step.project, updatedAt: nowIso() }));
       if (step.addedId) {
         set({ session: { ...pruneSessionIds(get().session, get().project), selection: [step.addedId], folded: false } });
       } else {
         set({ session: pruneSessionIds(get().session, get().project) });
       }
-      // Nachvalidierung (#66/#70): Der Fix wurde auf das Projekt geschrieben,
-      // aber das ZIELPROBLEM meldet sich nach dem Neuaufbau weiter. Dann ist
-      // es kein Erfolg — und das Finding darf schon gar nicht ausgeblendet
-      // werden (sonst fehlt es nur in der UI, während der Kern es noch meldet).
+      // Nachvalidierung (#66/#70): Teilweise wirksame Änderungen bleiben
+      // undo-/redo-fähig, werden aber ausdrücklich als ungelöst gemeldet und
+      // das Finding bleibt sichtbar.
       if (fixTargetRemains(after.findings, f)) {
         get().toast(t('toast.fixRemains', { titel: t(`rule.${f.ruleId}.title`) }), 'error');
         return;
@@ -1593,7 +1595,7 @@ export const useStore = create<StoreState>((set, get) => {
           const step = applyFixStep(cur, f.fix!, c);
           if (step.blockedByLock || step.project === cur) continue;
           const nextC = construct(step.project);
-          if (nextC.projectHash === c.projectHash) continue;
+          if (nextC.projectHash === c.projectHash || fixTargetRemains(nextC.findings, f)) continue;
           chosen = { key: dismissKey(f), next: step.project };
           break;
         }

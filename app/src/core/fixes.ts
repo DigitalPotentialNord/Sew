@@ -3,9 +3,9 @@
  * `applyFix` ist die EINZIGE Stelle, an der ein Finding das Projekt verändert.
  */
 import { clamp } from './geometry';
-import { defaultDimsFor, dimSpec, moduleChannelKey, normalizeBase, panelChannels } from './forms';
+import { defaultDimsFor, designView, dimSpec, moduleChannelKey, normalizeBase, panelChannels } from './forms';
 import { moduleDef } from './modules';
-import { resizeLinearPanelInBase } from './panels';
+import { PANEL_LIMITS, resizeLinearPanelInBase } from './panels';
 import { LIMITS } from './practice';
 import type { Finding, FixKind, Side } from './types';
 import type { Instance, Project } from './construction';
@@ -122,7 +122,12 @@ export function isSameFixTarget(original: Finding, candidate: Finding): boolean 
   if (original.subject.kind === 'module' && candidate.subject.kind === 'module' && original.subject.id !== candidate.subject.id) {
     return false;
   }
-  const keys = FIX_TARGET_VALUE_KEYS.filter((k) => k in original.values);
+  // Numerische Werte wie `teil` (M02: aktuelle Fachbreite), `mass` und
+  // `dim` sind Messwerte, keine Identität. Sie ändern sich gerade bei einer
+  // erfolgreichen Korrektur und dürfen deshalb das fortbestehende Ziel nicht
+  // fälschlich als behoben erscheinen lassen. Textuelle Namen/IDs bleiben
+  // brauchbare Diskriminatoren für mehrere Findings derselben Regel.
+  const keys = FIX_TARGET_VALUE_KEYS.filter((k) => k in original.values && typeof original.values[k] !== 'number');
   return keys.every((k) => candidate.values[k] === original.values[k]);
 }
 
@@ -133,6 +138,76 @@ export function isSameFixTarget(original: Finding, candidate: Finding): boolean 
  */
 export function fixTargetRemains(findings: readonly Finding[], original: Finding): boolean {
   return findings.some((f) => isSameFixTarget(original, f));
+}
+
+/** True when applyFix silently clamps a requested target to a different value. */
+export function fixIsClamped(project: Project, fix: FixKind): boolean {
+  // Prüfe die Werte direkt, ohne eine ganze Project-Kopie zu bauen. `construct`
+  // läuft auch während Drag-Bewertungen; eine billige Grenzprüfung verhindert
+  // dort unnötige Allocations für jedes einzelne Finding.
+  switch (fix.kind) {
+    case 'widenBase': {
+      const current = fix.panelId
+        ? project.base.panels?.find((panel) => panel.id === fix.panelId)?.widthMm
+        : designView(normalizeBase(project.base)).faceW;
+      if (current === undefined || fix.toMm <= current) return true;
+      if (fix.panelId) return fix.toMm > PANEL_LIMITS.maxWidthMm;
+      if (project.base.form === 'round') {
+        const maxDepth = dimSpec('round', 'depthMm')?.max ?? 140;
+        return fix.toMm > (Math.PI * maxDepth) / 2;
+      }
+      if (project.base.form === 'triangle') {
+        const maxDepth = dimSpec('triangle', 'depthMm')?.max ?? 120;
+        return fix.toMm > Math.sqrt(maxDepth ** 2 + (project.base.spineWidthMm / 2) ** 2);
+      }
+      return fix.toMm > (dimSpec(project.base.form, 'widthMm')?.max ?? LIMITS.baseWidthMm.max);
+    }
+    case 'growHeight': {
+      const current = designView(normalizeBase(project.base)).faceH;
+      if (fix.toMm <= current) return true;
+      const maxHeight = project.base.panels?.length
+        ? PANEL_LIMITS.maxHeightMm
+        : dimSpec(project.base.form, 'heightMm')?.max ?? LIMITS.baseHeightMm.max;
+      return fix.toMm > maxHeight;
+    }
+    case 'setParam': {
+      const instance = project.modules.find((module) => module.id === fix.moduleId);
+      if (!instance) return true;
+      const current = instance.params[fix.key];
+      const field = moduleDef(instance.typeId).fields.find((item) => item.key === fix.key);
+      if (typeof fix.value === 'number') {
+        const requested = Math.round(fix.value);
+        if (current === requested) return true;
+        return field?.min !== undefined && requested < field.min ||
+          field?.max !== undefined && requested > field.max;
+      }
+      return current === fix.value;
+    }
+    case 'setBaseDim': {
+      const requested = Math.round(fix.toMm);
+      const spec = dimSpec(project.base.form, fix.key);
+      return project.base[fix.key] === requested ||
+        (spec?.min !== undefined && requested < spec.min) ||
+        (spec?.max !== undefined && requested > spec.max);
+    }
+    case 'setFabricWidth':
+      return project.settings.fabricWidthMm === Math.round(fix.toMm) ||
+        fix.toMm < LIMITS.fabricWidthMm.min || fix.toMm > LIMITS.fabricWidthMm.max;
+    case 'setCornerRadius': {
+      const spec = dimSpec(project.base.form, 'cornerRadiusMm');
+      return project.base.cornerRadiusMm === Math.round(fix.toMm) ||
+        (spec?.min !== undefined && fix.toMm < spec.min) ||
+        (spec?.max !== undefined && fix.toMm > spec.max);
+    }
+    case 'setSpineWidth': {
+      const spec = dimSpec(project.base.form, 'spineWidthMm');
+      return project.base.spineWidthMm === Math.round(fix.toMm) ||
+        (spec?.min !== undefined && fix.toMm < spec.min) ||
+        (spec?.max !== undefined && fix.toMm > spec.max);
+    }
+    default:
+      return false;
+  }
 }
 
 /**

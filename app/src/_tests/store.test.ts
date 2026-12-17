@@ -560,6 +560,14 @@ describe('Phase 2: Fix-Nachvalidierung & ehrliche Toasts (#66/#70/#64)', () => {
     // Das Finding bleibt sichtbar — weder im Kern noch in der UI „weg“.
     expect(s.session.dismissed).not.toContain(findingKey(real!));
     expect(s.construction.findings.some((f) => f.ruleId === 'V-G-12')).toBe(true);
+    // Teilwirkung ist eine echte, einzelne Änderung: Undo und Redo stellen
+    // sowohl Projekt als auch Finding-Zustand wieder konsistent her.
+    useStore.getState().undo();
+    expect(useStore.getState().construction.projectHash).toBe(hashBefore);
+    expect(useStore.getState().construction.findings.some((f) => f.ruleId === 'V-G-12')).toBe(true);
+    useStore.getState().redo();
+    expect(useStore.getState().construction.findings.some((f) => f.ruleId === 'V-G-12')).toBe(true);
+    expect(useStore.getState().session.dismissed).not.toContain(findingKey(real!));
   });
 
   it('R-07: Fix + Undo → sichtbare Fehler zählen wie metrics.errorCount (#64)', () => {
