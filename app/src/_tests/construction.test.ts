@@ -786,13 +786,19 @@ describe('#107/M-45: Konstruktions-Performance bei freier 2D-Platzierung', () =>
     const id = c.modules.filter((m) => !m.exterior)[0]!.instanceId;
     const target = { side: 'left' as const, xMm: 20, yMm: 20 };
     evaluateMoveFree(p, id, target, c); // JIT warm
-    const t0 = performance.now();
-    const ev = evaluateMoveFree(p, id, target, c);
-    const dt = performance.now() - t0;
+    const samples: number[] = [];
+    let ev = evaluateMoveFree(p, id, target, c);
+    for (let i = 0; i < 5; i += 1) {
+      const started = performance.now();
+      ev = evaluateMoveFree(p, id, target, c);
+      samples.push(performance.now() - started);
+    }
+    const median = samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
     // Budget: 16 ms ist ein 60-fps-Frame; im CI darf es großzügiger sein,
     // aber der alte Stand lag bei 112 ms (24 Module) und muss klar darunter
-    // bleiben — sonst ist die Optimierung regressiert.
-    expect(dt).toBeLessThan(40);
+    // bleiben. Median über fünf Läufe schützt nur vor einem einzelnen
+    // Scheduler-Ausreißer; das 40-ms-Regressionsbudget bleibt unverändert.
+    expect(median).toBeLessThan(40);
     expect(ev.verdict).toBeTruthy();
     expect(ev.candidateConstruction.projectHash).toBe(construct(ev.candidateProject).projectHash);
   });

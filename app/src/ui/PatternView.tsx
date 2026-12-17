@@ -85,7 +85,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
 
 
   return (
-    <div className="view-scroll">
+    <div className="view-scroll" role="region" aria-label={t('pattern.title')} tabIndex={0}>
       <div className="doc">
         <div className="doc-head">
           <div>
@@ -162,7 +162,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
         </Panel>
 
         <Panel title={t('pattern.tile')} flush>
-          <div className="table-scroll">
+          <div className="table-scroll" role="region" aria-label={t('pattern.tile')} tabIndex={0}>
             <table className="data">
               <thead>
                 <tr>
