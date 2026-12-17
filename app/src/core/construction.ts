@@ -8,7 +8,7 @@ import { industrialSpec, rotateEdgeAllowances } from './industrial';
 import { moduleDef } from './modules';
 import { evaluateModuleParametrics } from './parametric';
 import { LIMITS, PRACTICE } from './practice';
-import { findingKey } from './fixes';
+import { applyFix, findingKey, fixIsClamped, isSameFixTarget } from './fixes';
 import {
   anchorsFor,
   defaultAnchorId,
@@ -2551,6 +2551,10 @@ function normalizeProjectModuleParams(input: Project): Project {
 
 // ─── Hauptfunktion ───────────────────────────────────────────────────────────
 export function construct(input: Project): Construction {
+  return constructInternal(input, true);
+}
+
+function constructInternal(input: Project, validateFixTargets: boolean): Construction {
   const p = normalizeProjectModuleParams(input);
   const normBase = normalizeBase(p.base);
   const d = designView(normBase);
@@ -2644,13 +2648,43 @@ export function construct(input: Project): Construction {
     const k = findingKey(f);
     if (!dedup.has(k)) dedup.set(k, f);
   }
-  const sorted = [...dedup.values()].sort(
+  const orderedFindings = [...dedup.values()].sort(
     (a, b) =>
       (a.severity === 'error' ? 0 : a.severity === 'warn' ? 1 : 2) -
         (b.severity === 'error' ? 0 : b.severity === 'warn' ? 1 : 2) ||
       a.ruleId.localeCompare(b.ruleId) ||
       JSON.stringify(a.values).localeCompare(JSON.stringify(b.values)),
   );
+  // Fix-Ziele sind erst dann ein Angebot, wenn die echte Reparaturpipeline
+  // (inklusive LIMITS-Klemmung, Formnormalisierung und erneuter Konstruktion)
+  // das Ziel-Finding beseitigt. Der interne zweite Aufbau überspringt diese
+  // Prüfung, damit keine Rekursion entsteht. Identische Fixes werden geteilt.
+  const fixValidationCache = new Map<string, readonly Finding[]>();
+  const sorted = validateFixTargets
+    ? orderedFindings.map((finding) => {
+        const fix = finding.fix;
+        if (!fix || fix.kind === 'addModule') return finding;
+        const needsTargetValidation = fixIsClamped(p, fix) ||
+          ['V-M02-01', 'V-M05-01', 'V-G-01', 'V-G-13'].includes(finding.ruleId);
+        if (!needsTargetValidation) return finding;
+        // Bei geklemmten Zielen zählt die tatsächliche Regelwirkung, nicht
+        // allein die Abweichung vom Wunschwert: z. B. M03 80 → erlaubte 90 mm
+        // behebt die Mindestlänge trotz Clamp. Nur ein verbleibendes Finding
+        // entzieht das Angebot.
+        const key = JSON.stringify(fix);
+        let afterFindings = fixValidationCache.get(key);
+        if (!afterFindings) {
+          const candidate = applyFix(p, fix);
+          if (candidate === p) return { ...finding, fix: undefined };
+          const candidateConstruction = constructInternal(candidate, false);
+          afterFindings = candidateConstruction.findings;
+          fixValidationCache.set(key, afterFindings);
+        }
+        return afterFindings.some((candidate) => isSameFixTarget(finding, candidate))
+          ? { ...finding, fix: undefined }
+          : finding;
+      })
+    : orderedFindings;
 
   // Kapazität und Konstruktion sind zwei Sichten auf denselben physikalischen
   // Zustand. Eine blockierende Modulregel darf niemals neben `fits: true`

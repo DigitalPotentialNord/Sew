@@ -175,14 +175,14 @@ export function checkConstructionInvariants(p: Project, c: Construction): readon
     }
   }
 
-  // INV-09..12: Findings-Regeln R1, R2, R3 + Fix-Sicherheit
+  // INV-09..12: Findings-Regeln R2/R3 + Fix-Sicherheit (Fix-Angebote optional)
   for (const f of c.findings) {
     if (f.severity === 'error' && f.dismissible) {
       fail('INV-09', `R3 verletzt: Error ${f.ruleId} darf nicht dismissible sein`);
     }
-    if ((f.severity === 'error' || f.severity === 'warn') && !f.fix) {
-      fail('INV-10', `R1 verletzt: ${f.severity} ${f.ruleId} hat keinen Fix`);
-    }
+    // Ein automatischer Fix ist optional: wenn kein zulässiger Ein-Schritt-
+    // Zielwert die Regel beseitigt, ist kein Vorschlag sicherer als ein
+    // wirkungsloser. Angebots-Fixes werden vor der Anzeige nachvalidiert.
     const vals = Object.values(f.values);
     const hasFiniteNum = vals.some((v) => typeof v === 'number' && Number.isFinite(v));
     if (!hasFiniteNum) {

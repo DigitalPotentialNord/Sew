@@ -821,12 +821,28 @@ const M05: ModuleDef = {
     const out: Finding[] = [];
     const w = M05.width(p, ctx);
     if (w > ctx.channelFreeMm) {
+      // M05 footprint = anzahl × (bandbreite + 16 mm Montagefreiraum) +
+      // 16 mm Randzugabe. Löse genau diese Ungleichung statt nur um eins zu
+      // reduzieren (was bei fünf Schlaufen häufig weiterhin überläuft).
+      const bandbreite = num(p, 'bandbreite', 20);
+      const count = Math.max(1, Math.round(num(p, 'anzahl', 1)));
+      const maxCount = Math.floor((ctx.channelFreeMm - 16) / (bandbreite + 16));
+      const maxBandbreite = Math.floor((ctx.channelFreeMm - 16) / count) - 16;
+      const countFix = maxCount >= 1 && maxCount < count && maxCount <= 6
+        ? { kind: 'setParam' as const, moduleId: id, key: 'anzahl', value: maxCount }
+        : undefined;
+      const bandFix = maxBandbreite >= 8 && maxBandbreite < bandbreite
+        ? { kind: 'setParam' as const, moduleId: id, key: 'bandbreite', value: maxBandbreite }
+        : undefined;
+      const widthFix = { kind: 'widenBase' as const, toMm: Math.ceil(ctx.panelWidthMm + (w - ctx.channelFreeMm)) };
       out.push({
         ruleId: 'V-M05-01',
         severity: 'error',
         subject: { kind: 'module', id },
         values: { breite: Math.round(w), frei: Math.round(ctx.channelFreeMm) },
-        fix: { kind: 'setParam', moduleId: id, key: 'anzahl', value: Math.max(1, num(p, 'anzahl', 1) - 1) },
+        // Eine einzelne Änderung ist nur dann ein ehrlicher Fix, wenn sie die
+        // vollständige Footprint-Ungleichung erfüllt; sonst keinen Fix anbieten.
+        fix: countFix ?? bandFix ?? widthFix,
         dismissible: false,
       });
     }

@@ -112,19 +112,16 @@ describe('Property-Tests über generierte Projekte (P-01..P-18)', () => {
     );
   });
 
-  it('P-04 / R2 / R3: jeder error hat Fix, numeric values und dismissible === false', () => {
+  it('P-04 / R2 / R3: Findings haben Zahlen; Errors sind nicht quittierbar; Fixes sind optional', () => {
     fc.assert(
       fc.property(arbProject, (p) => {
         const c = construct(p);
         for (const f of c.findings) {
           const hasNumber = Object.values(f.values).some((v) => typeof v === 'number' && Number.isFinite(v));
           expect(hasNumber, `${f.ruleId} ohne Zahl`).toBe(true);
-          if (f.severity === 'error') {
-            expect(f.fix, `error ${f.ruleId} ohne Fix`).toBeDefined();
-            expect(f.dismissible).toBe(false);
-          } else if (f.severity === 'warn') {
-            expect(f.fix, `warn ${f.ruleId} ohne Fix`).toBeDefined();
-          }
+          if (f.severity === 'error') expect(f.dismissible).toBe(false);
+          // Kein Fix darf ebenfalls fachlich korrekt sein: wenn Grenzwerte
+          // keinen wirksamen Ein-Schritt-Fix zulassen, bleibt das Finding offen.
         }
       }),
       { numRuns: 200 },

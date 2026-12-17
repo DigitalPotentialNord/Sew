@@ -388,7 +388,8 @@ describe('Geometrie-Matrix: 12 Grundformen × 27 Module', () => {
           expect(pc.netH).toBeLessThanOrEqual(pc.h);
         }
         for (const f of a.findings.filter((x) => x.severity === 'error')) {
-          expect(f.fix, `${form}/${def.id}/${f.ruleId}`).toBeDefined();
+          // Ein Fix darf fehlen, wenn Limits/Formgrenzen kein einzelnes
+          // wirksames Ziel erlauben; vorhandene Modul-Fixes bleiben konsistent.
           const subject = f.subject;
           if (subject.kind === 'module') {
             const m = a.modules.find((x) => x.instanceId === subject.id);
