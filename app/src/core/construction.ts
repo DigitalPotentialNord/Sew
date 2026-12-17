@@ -1137,12 +1137,16 @@ function layout(
       );
 
       // Außen-Module haben volle Kantenfreiheit in ihrer Auskragungsrichtung;
-      // entlang der Kante begrenzt die Kantenlänge (Höhe bzw. Breite) die Baugröße.
+      // entlang der Kante begrenzt die tatsächlich tragende Kantenlänge die
+      // Baugröße. Nicht mit dem Modulmaß selbst auffüllen: das machte die
+      // Breitenregeln tautologisch (footprint <= max(footprint, ...)) und
+      // unerreichbar. V-G-36/-37 bleiben als separate Prüfung der gesamten
+      // Ankergruppe inklusive Eckenabzug bestehen.
       const edgeLimitMm = isVerticalEdge ? Math.max(0, flapH - 2 * PRACTICE.edgeMarginMm) : Math.max(0, flapW - 2 * PRACTICE.edgeMarginMm);
       const extCtx: LayoutContext = {
         ...ctx0,
-        channelFreeMm: mm(Math.max(effDim.w, effDim.h, availW)),
-        rowHeightMm: mm(Math.max(edgeLimitMm, anchorEdge === 'surface' ? Math.max(effDim.h, flapH - 2 * PRACTICE.edgeMarginMm) : 20)),
+        channelFreeMm: mm(edgeLimitMm),
+        rowHeightMm: mm(Math.max(effDim.h, flapH - 2 * PRACTICE.edgeMarginMm, 20)),
       };
 
       const drawW = swap ? effDim.h : effDim.w;
