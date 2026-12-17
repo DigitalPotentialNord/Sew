@@ -136,16 +136,15 @@ make_stub "$WORK/d12" '.rules |= map(select(.type != "deletion"))'
 expect_bad "Loeschen von main erlaubt" "$WORK/d12" "deletion fehlt"
 
 make_stub "$WORK/d13" '.bypass_actors += [{"actor_id":99,"actor_type":"User","bypass_mode":"always"}]'
-expect_bad "fremder Bypass-Akteur (Benutzer)" "$WORK/d13" "fremde Akteure"
+expect_bad "fremder Bypass-Akteur (Benutzer)" "$WORK/d13" "Bypass abweichend"
 
 make_stub "$WORK/d14" '.bypass_actors += [{"actor_id":15368,"actor_type":"Integration","bypass_mode":"always"}]'
-expect_bad "fremder Bypass-Akteur (GitHub App)" "$WORK/d14" "fremde Akteure"
+expect_bad "fremder Bypass-Akteur (GitHub App)" "$WORK/d14" "Bypass abweichend"
 
 make_stub "$WORK/d15" '.bypass_actors = []'
-expect_bad "Bypass fehlt (kein Notausgang)" "$WORK/d15" "Bypass ist leer"
+expect_bad "Bypass fehlt (kein Notausgang)" "$WORK/d15" "Bypass abweichend"
 
-# (bypass_actors ganz entfernt wird in 4b behandelt: Sichtbarkeitsgrenze des
-#  Tokens, kein Fehlalarm — das ist die bewusste Unterscheidung zu d15.)
+# Fehlende Sichtbarkeit wird in 4b als nicht verifizierbar behandelt.
 
 echo
 echo "3) Repository-Einstellungen"
@@ -167,24 +166,13 @@ make_stub "$WORK/order" '.bypass_actors = [{"bypass_mode":"always","actor_type":
 expect_ok "Bypass mit anderer Feldreihenfolge ist OK" "$WORK/order"
 
 echo
-echo "4b) Token ohne Schreibrechte: GitHub liefert bypass_actors gar nicht"
-# Wichtig fuer den CI-Waechter: GITHUB_TOKEN sieht das Feld nicht. Das darf
-# keinen Fehlalarm ausloesen, sonst blockiert der Waechter jeden PR.
+echo "4b) Bypass muss sichtbar und im erwarteten Modus sein"
 make_stub "$WORK/nobypass" 'del(.bypass_actors)'
-if STUB_DIR="$WORK/nobypass" "$SCRIPT" --verify >"$WORK/out" 2>&1; then
-  if grep -q "bypass_actors nicht sichtbar" "$WORK/out"; then
-    ok "fehlendes Feld = Hinweis, kein Fehler (CI-Token)"
-  else
-    nope "fehlendes Feld: kein Hinweis ausgegeben"
-  fi
-else
-  nope "fehlendes Feld wurde als Fehler gewertet (Fehlalarm im CI)"
-  sed 's/^/        /' "$WORK/out" >&2
-fi
-
-# Gegenprobe: vorhanden, aber leer, ist ein echter Mangel.
+expect_bad "fehlende Bypass-Liste ist nicht verifizierbar" "$WORK/nobypass" "bypass_actors nicht sichtbar"
 make_stub "$WORK/emptybypass" '.bypass_actors = []'
-expect_bad "leeres bypass_actors ist ein Fehler" "$WORK/emptybypass" "Bypass ist leer"
+expect_bad "leeres bypass_actors ist ein Fehler" "$WORK/emptybypass" "Bypass abweichend"
+make_stub "$WORK/bypassmode" '.bypass_actors[0].bypass_mode = "pull_request"'
+expect_bad "abweichender Bypass-Modus" "$WORK/bypassmode" "Bypass abweichend"
 
 echo
 echo "4c) Wirkungspruefung (GET /rules/branches/main, ohne Schreibrechte)"
@@ -228,6 +216,39 @@ cp "$WORK/good/ruleset.json" "$WORK/good/rulesets.json" "$WORK/good/repo.json" "
 echo '[]' > "$WORK/e8/branch-rules.json"
 expect_bad "keine einzige Regel wirksam (heutiger Zustand)" "$WORK/e8" "NICHT geschuetzt"
 
+make_stub "$WORK/e9" '.'
+jq 'map(if .type=="pull_request" then .parameters.required_review_thread_resolution = false else . end)' \
+  "$WORK/e9/branch-rules.json" > "$WORK/t" && mv "$WORK/t" "$WORK/e9/branch-rules.json"
+expect_bad "Conversation Resolution wirkt nicht" "$WORK/e9" "Conversation resolution NICHT wirksam"
+
+echo
+echo "4c2) CI-Waechter prueft effektive Regeln unabhaengig vom gespeicherten Ruleset"
+CHECK="$HERE/check-effective.sh"
+if "$CHECK" "$WORK/good/branch-rules.json" "$DESIRED" >"$WORK/out" 2>&1; then
+  ok "vollstaendige effektive Regeln bestehen"
+else
+  nope "vollstaendige effektive Regeln abgelehnt"; cat "$WORK/out" >&2
+fi
+for dir in e1 e2 e3 e4 e5 e6 e7 e8 e9; do
+  if "$CHECK" "$WORK/$dir/branch-rules.json" "$DESIRED" >"$WORK/out" 2>&1; then
+    nope "CI-Waechter erkennt Abweichung $dir nicht"
+  else
+    ok "CI-Waechter erkennt Abweichung $dir"
+  fi
+done
+jq 'map(if .type=="required_status_checks" then .parameters.required_status_checks[0].integration_id = 1 else . end)' \
+  "$WORK/good/branch-rules.json" > "$WORK/wrong-integration.json"
+if "$CHECK" "$WORK/wrong-integration.json" "$DESIRED" >"$WORK/out" 2>&1; then
+  nope "CI-Waechter akzeptiert falsche Check-Integration"
+else
+  ok "CI-Waechter erkennt falsche Check-Integration"
+fi
+printf 'null\n' > "$WORK/invalid-effective.json"
+if "$CHECK" "$WORK/invalid-effective.json" "$DESIRED" >"$WORK/out" 2>&1; then
+  nope "CI-Waechter akzeptiert ungueltige API-Antwort"
+else
+  ok "CI-Waechter lehnt ungueltige API-Antwort ab"
+fi
 echo
 echo "4d) Bootstrapping: Pflicht-Check ohne Lauf auf main blockiert jeden PR"
 # Genau der Fall, der den ersten Merge dauerhaft blockieren würde.

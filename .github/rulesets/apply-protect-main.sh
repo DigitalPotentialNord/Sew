@@ -233,6 +233,12 @@ else
       && ok "wirksam erforderliche Freigaben = 0" \
       || bad "wirksam erforderliche Freigaben = $eff_appr (erwartet 0)"
 
+    if jq -e '[.[] | select(.type=="pull_request") | .parameters] | length > 0 and all(.[]; .required_review_thread_resolution == true)' <<<"$EFFECTIVE" >/dev/null; then
+      ok "Conversation resolution wirksam"
+    else
+      bad "Conversation resolution NICHT wirksam"
+    fi
+
     # Bootstrapping: Jeder Pflicht-Check muss auf main schon einmal gelaufen
     # sein, sonst blockiert er den ersten PR dauerhaft. Geprueft ueber die
     # Check-Historie des aktuellen main-Commits.
@@ -263,25 +269,16 @@ else
 fi
 
 # 7. Bypass — ausschließlich die Admin-Rolle, als Notfallausnahme.
-#    Achtung: GitHub liefert das Feld "bypass_actors" nur an Aufrufer mit
-#    Schreibrechten auf das Ruleset. Fehlt der Schlüssel ganz, ist das eine
-#    Sichtbarkeitsgrenze des Tokens (z. B. GITHUB_TOKEN im CI), kein Fehler —
-#    sonst würde der Wächter im CI fälschlich jeden PR blockieren.
-#    Vorhanden, aber leer ([]), ist dagegen ein echter Mangel: kein Notausgang.
+# Fehlt die Bypass-Liste, ist eine vollstaendige Verifikation nicht moeglich.
 if ! jq -e 'has("bypass_actors")' <<<"$LIVE" >/dev/null; then
-  printf 'HINWEIS    bypass_actors nicht sichtbar (Token ohne Schreibrechte) — Bypass-Pruefung uebersprungen\n'
+  bad "bypass_actors nicht sichtbar — Bypass nicht verifizierbar"
 else
-  # Vergleich über normalisierte Strings ("Rolle:ID", sortiert): weder die
-  # Feldreihenfolge der API-Antwort noch die Reihenfolge der Einträge darf
-  # einen falschen Alarm auslösen.
-  LIVE_BYPASS="$(jq -c '[.bypass_actors // [] | .[] | "\(.actor_type):\(.actor_id // 0)"] | sort' <<<"$LIVE")"
-  EXPECTED_BYPASS='["RepositoryRole:5"]'
+  LIVE_BYPASS="$(jq -c '[.bypass_actors[] | {actor_type, actor_id, bypass_mode}] | sort_by(.actor_type,.actor_id,.bypass_mode)' <<<"$LIVE")"
+  EXPECTED_BYPASS="$(jq -c '[.bypass_actors[] | {actor_type, actor_id, bypass_mode}] | sort_by(.actor_type,.actor_id,.bypass_mode)' <<<"$WANT")"
   if [[ "$LIVE_BYPASS" == "$EXPECTED_BYPASS" ]]; then
-    ok "Bypass = ausschließlich Admin-Rolle (RepositoryRole 5, Notfallausnahme)"
-  elif [[ "$LIVE_BYPASS" == "[]" ]]; then
-    bad "Bypass ist leer — kein Notausgang, wenn ein Pflicht-Check nicht mehr anlaeuft"
+    ok "Bypass = ausschließlich Admin-Rolle mit erwartetem Modus"
   else
-    bad "Bypass enthaelt fremde Akteure: $LIVE_BYPASS (nur RepositoryRole 5 erlaubt)"
+    bad "Bypass abweichend: $LIVE_BYPASS (erwartet $EXPECTED_BYPASS)"
   fi
 fi
 
@@ -301,13 +298,13 @@ SETTINGS="$(_gh ro "repos/$REPO" --jq '{squash:.allow_squash_merge, merge:.allow
 #    Wird ein Job umbenannt, blockiert das Ruleset sonst jeden PR dauerhaft.
 if [[ -z "$STUB_DIR" && -f "$REPO_ROOT/.github/workflows/ci.yml" ]]; then
   echo
-  echo "--- Abgleich mit .github/workflows/ci.yml ---"
+  echo "--- Abgleich mit .github/workflows/ ---"
   while IFS= read -r ctx; do
     [[ -n "$ctx" ]] || continue
-    if grep -qF "name: $ctx" "$REPO_ROOT/.github/workflows/ci.yml"; then
-      ok "Job '$ctx' existiert in ci.yml"
+    if grep -qF "name: $ctx" "$REPO_ROOT"/.github/workflows/*.yml; then
+      ok "Job '$ctx' existiert in .github/workflows/"
     else
-      bad "Job '$ctx' fehlt in ci.yml — Pflicht-Check wuerde nie erfuellt"
+      bad "Job '$ctx' fehlt in .github/workflows/ — Pflicht-Check wuerde nie erfuellt"
     fi
   done < <(jq -r '.rules[] | select(.type=="required_status_checks")
                   | .parameters.required_status_checks[].context' <<<"$WANT")

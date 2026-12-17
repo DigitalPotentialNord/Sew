@@ -7,11 +7,8 @@
 # prüft zusätzlich, ob der Schutz auf main tatsächlich WIRKT.
 #
 # Dieser Job ist selbst ein Pflicht-Check im Ruleset. Das ist zulässig, weil er
-# bereits bei Pull Requests läuft, bevor das Ruleset existiert. Damit der erste
-# Merge nicht dauerhaft blockiert wird, gilt eine Vorbedingung: Solange der
-# Branch-Schutz noch nicht aktiv ist, sind die Regel-Prüfungen "noch nicht
-# angewendet" und der Job bleibt grün. Erst wenn das Ruleset aktiv ist,
-# verlangt der Wächter dessen vollständige Wirkung.
+# bereits bei Pull Requests läuft. Fehlende oder unlesbare wirksame Regeln
+# sind ein Fehler und dürfen nicht als erfolgreiche Prüfung gelten.
 name: Branch-Schutz-Wächter
 
 on:
@@ -100,58 +97,6 @@ jobs:
           # gegenüber dem Lesen der gespeicherten Soll-Datei.
           repo="${{ github.repository }}"
           effective="$(gh api "repos/$repo/rules/branches/main")"
-          count="$(jq 'length' <<<"$effective")"
-
-          if [ "$count" = "0" ]; then
-            # Vorbedingung noch nicht erfüllt: Schutz ist noch nicht angewendet.
-            echo "::notice::Branch-Schutz ist noch nicht aktiv (0 wirksame Regeln). Anwenden mit .github/rulesets/apply-protect-main.sh — benötigt Administration: write."
-            exit 0
-          fi
-
-          echo "Wirksame Regeln auf main:"
-          jq -r '.[] | "  - \(.type) (ruleset \(.ruleset_source // "?"))"' <<<"$effective"
-
-          fail=0
-          has() { jq -e --arg t "$1" '[.[].type] | index($t)' <<<"$effective" >/dev/null; }
-
-          for rule in pull_request required_status_checks non_fast_forward deletion; do
-            if has "$rule"; then
-              echo "ok      wirksam: $rule"
-            else
-              echo "::error::Regel '$rule' ist auf main NICHT wirksam."
-              fail=1
-            fi
-          done
-
-          # Genau die Pflicht-Checks, die in der Soll-Datei stehen.
-          want="$(jq -c '[.rules[] | select(.type=="required_status_checks")
-                          | .parameters.required_status_checks[].context] | sort' \
-                   .github/rulesets/protect-main.json)"
-          have="$(jq -c '[.[] | select(.type=="required_status_checks")
-                          | .parameters.required_status_checks[].context] | sort' <<<"$effective")"
-          if [ "$want" = "$have" ]; then
-            echo "ok      wirksame Pflicht-Checks: $have"
-          else
-            echo "::error::wirksame Pflicht-Checks $have, erwartet $want"
-            fail=1
-          fi
-
-          # Nur Squash wirksam?
-          merge="$(jq -c '[.[] | select(.type=="pull_request") | .parameters.allowed_merge_methods // ["alle"]] | .[0]' <<<"$effective")"
-          if [ "$merge" = '["squash"]' ]; then
-            echo "ok      wirksam nur Squash-Merge"
-          else
-            echo "::error::wirksam erlaubte Merge-Verfahren: $merge (erwartet [\"squash\"])"
-            fail=1
-          fi
-
-          # 0 Freigaben wirksam?
-          approvals="$(jq -r '[.[] | select(.type=="pull_request") | .parameters.required_approving_review_count] | .[0] // "FEHLT"' <<<"$effective")"
-          if [ "$approvals" = "0" ]; then
-            echo "ok      wirksam 0 erforderliche Freigaben"
-          else
-            echo "::error::wirksam erforderliche Freigaben: $approvals (erwartet 0)"
-            fail=1
-          fi
-
-          exit "$fail"
+          # Ohne wirksame Regeln oder bei unlesbarer Antwort muss das Gate rot sein.
+          printf '%s\n' "$effective" > "$RUNNER_TEMP/effective-rules.json"
+          ./.github/rulesets/check-effective.sh "$RUNNER_TEMP/effective-rules.json" .github/rulesets/protect-main.json
