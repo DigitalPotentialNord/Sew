@@ -77,7 +77,9 @@ Alle Befehle werden im Verzeichnis `app/` ausgeführt. `npm ci` installiert die 
 | `npm run build:check` | Produktionsbuild und Bundle-Budget prüfen |
 | `npm run e2e` | Playwright-Browsertests in Chromium |
 
-Für Playwright einmalig `npx playwright install chromium` ausführen; unter Linux können zusätzlich Systembibliotheken nötig sein (`npx playwright install --with-deps chromium`, ggf. mit Administratorrechten). Die Konfiguration startet normalerweise den Entwicklungsserver selbst und verwendet einen laufenden Server auf Port 5173 wieder. CI führt Typecheck, Lint, Vitest, Build, Bundle-Budget und Playwright aus. Die tatsächlichen Ergebnisse stehen in den [CI-Läufen](https://github.com/DigitalPotentialNord/Sew/actions/workflows/ci.yml); feste Testzahlen im README würden schnell veralten.
+Nach `npm ci` einmal `npx playwright install chromium` ausführen und nach einem Playwright-Update wiederholen. Auf einem frischen unterstützten Linux-System installiert `npx playwright install --with-deps chromium` zusätzlich die Systembibliotheken (Administratorrechte und Netzwerkzugriff auf Playwright-CDN und Paketquellen erforderlich). Playwright verwaltet die zur Lockfile-Version passenden Browser selbst; `npm ci` installiert sie nicht. Der Standard-Browsercache wird nicht von CI gecacht, sodass keine veralteten Browser aus einem Cache wiederhergestellt werden. Bei Problemen mit `PLAYWRIGHT_BROWSERS_PATH` muss derselbe Wert bei Installation und Testlauf verwendet werden; normalerweise sollte die Variable unset bleiben.
+
+Die Konfiguration startet normalerweise den Entwicklungsserver auf Port 5173. Lokal wird ein bereits laufender Server wiederverwendet; in CI wird er nicht wiederverwendet und ein belegter Port führt zu einem Fehler. `PW_BASE_URL` und `PW_NO_SERVER` sind nur für bewusst extern gestartete Testserver vorgesehen. CI führt Typecheck, Lint, Vitest (einschließlich Vorlagen), die separate Vorlagenprüfung, Build, Bundle-Budget und Playwright aus. Die tatsächlichen Ergebnisse stehen in den [CI-Läufen](https://github.com/DigitalPotentialNord/Sew/actions/workflows/ci.yml); feste Testzahlen im README würden schnell veralten.
 
 ## Architektur
 

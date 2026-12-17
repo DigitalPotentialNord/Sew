@@ -16,14 +16,14 @@ export default defineConfig({
     // cachebaren Vendor-Chunk, damit der Editor-Chunk deutlich unter dem Budget bleibt.
     rollupOptions: {
       output: {
-        // Vite 8/rolldown: native Chunk-Gruppen (advancedChunks). Die bisherige
+        // Vite 8/rolldown: native Chunk-Gruppen (codeSplitting). Die bisherige
         // manualChunks-Liste ist hierher übersetzt — Rolldown wertet die beiden
         // Optionen nicht gleichzeitig aus (manualChunks wird sonst ignoriert und
         // der Editor-Chunk wächst um catalog/nesting). Motivation unverändert:
         // pdf/vendor/catalog/nesting/parametric raus aus dem Editor-Chunk, damit
         // index-*.js im raw-Budget (scripts/check-bundle-size.mjs) bleibt, ohne
         // Funktionen zu verschieben.
-        advancedChunks: {
+        codeSplitting: {
           groups: [
             { name: 'parametric', test: /\/src\/core\/parametric\.ts$/ },
             // Layout-Stack (construct/relocate/Drop): größter Posten des

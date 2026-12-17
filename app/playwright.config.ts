@@ -22,9 +22,9 @@ export default defineConfig({
   webServer: process.env.PW_NO_SERVER
     ? undefined
     : {
-        command: 'npm run dev',
+        command: 'npm run dev -- --strictPort',
         url: 'http://127.0.0.1:5173',
-        reuseExistingServer: true,
+        reuseExistingServer: !process.env.CI,
         timeout: 90_000,
       },
 });
