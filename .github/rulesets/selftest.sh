@@ -55,13 +55,29 @@ expect_ok() {
 
 # Erwartung: Erkennt --verify die Abweichung (Exit 1) und nennt das Stichwort?
 expect_bad() {
-  local name="$1" dir="$2" needle="$3"
-  if STUB_DIR="$dir" "$SCRIPT" --verify >"$WORK/out" 2>&1; then
+  local name="$1" dir="$2" needle="$3" status
+  STUB_DIR="$dir" "$SCRIPT" --verify >"$WORK/out" 2>&1
+  status=$?
+  if [[ "$status" -eq 0 ]]; then
     nope "$name — Abweichung wurde NICHT erkannt"
+  elif [[ "$status" -ne 1 ]]; then
+    nope "$name — erwarteter Drift-Exit 1, erhalten: $status"
+    sed 's/^/        /' "$WORK/out" >&2
   elif ! grep -qF "$needle" "$WORK/out"; then
     nope "$name — Fehler erkannt, aber '$needle' fehlt in der Meldung"
+    sed 's/^/        /' "$WORK/out" >&2
   else
     ok "$name"
+  fi
+}
+
+expect_apply_ok() {
+  local name="$1" dir="$2"
+  if STUB_DIR="$dir" "$SCRIPT" apply >"$WORK/out" 2>&1; then
+    ok "$name"
+  else
+    nope "$name — apply fehlgeschlagen:"
+    sed 's/^/        /' "$WORK/out" >&2
   fi
 }
 
@@ -81,7 +97,7 @@ make_stub "$WORK/d3" '.conditions.ref_name.exclude = ["refs/heads/main"]'
 expect_bad "main ausgenommen" "$WORK/d3" "Exclude = "
 
 make_stub "$WORK/d4" '.rules |= map(select(.type != "pull_request"))'
-expect_bad "PR-Pflicht entfernt (direkte Pushes erlaubt)" "$WORK/d4" "Regel pull_request fehlt"
+expect_bad "PR-Pflicht entfernt (direkte Pushes erlaubt)" "$WORK/d4" "pull_request-Regeln = 0"
 
 make_stub "$WORK/d5" '(.rules[] | select(.type=="pull_request") | .parameters.required_approving_review_count) = 1'
 expect_bad "menschliche Freigabe erzwungen" "$WORK/d5" "Required approvals = 1"
@@ -90,7 +106,13 @@ make_stub "$WORK/d6" '(.rules[] | select(.type=="pull_request") | .parameters.re
 expect_bad "Conversation Resolution aus" "$WORK/d6" "Conversation resolution"
 
 make_stub "$WORK/d7" '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["squash","merge"]'
-expect_bad "Merge Commit wieder erlaubt" "$WORK/d7" "allowed_merge_methods"
+expect_bad "gespeichert: zusaetzlich merge erlaubt" "$WORK/d7" "GESPEICHERT allowed_merge_methods"
+
+make_stub "$WORK/d7merge" '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["merge"]'
+expect_bad "gespeichert: nur merge statt squash" "$WORK/d7merge" "GESPEICHERT allowed_merge_methods"
+
+make_stub "$WORK/d7rebase" '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["rebase"]'
+expect_bad "gespeichert: nur rebase statt squash" "$WORK/d7rebase" "GESPEICHERT allowed_merge_methods"
 
 make_stub "$WORK/d8" '(.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks) = [{"context":"Typecheck · Lint · Test · Build","integration_id":15368}]'
 expect_bad "Pflicht-Check fehlt (Playwright)" "$WORK/d8" "Pflicht-Checks = "
@@ -139,13 +161,13 @@ make_stub "$WORK/order" '.bypass_actors = [{"bypass_mode":"always","actor_type":
 expect_ok "Bypass mit anderer Feldreihenfolge ist OK" "$WORK/order"
 
 echo
-echo "4b) Token ohne Schreibrechte: GitHub liefert bypass_actors gar nicht"
-# Wichtig fuer den CI-Waechter: GITHUB_TOKEN sieht das Feld nicht. Das darf
-# keinen Fehlalarm ausloesen, sonst blockiert der Waechter jeden PR.
+echo "4b) Fehlendes optionales bypass_actors darf nicht als leere Liste gelten"
+# Eine API-Antwort kann das Feld je nach Sichtbarkeit des Aufrufers auslassen.
+# Das darf nicht als fehlender Notausgang gewertet werden.
 make_stub "$WORK/nobypass" 'del(.bypass_actors)'
 if STUB_DIR="$WORK/nobypass" "$SCRIPT" --verify >"$WORK/out" 2>&1; then
   if grep -q "bypass_actors nicht sichtbar" "$WORK/out"; then
-    ok "fehlendes Feld = Hinweis, kein Fehler (CI-Token)"
+    ok "fehlendes Feld = Hinweis, kein Fehler (Sichtbarkeitsgrenze)"
   else
     nope "fehlendes Feld: kein Hinweis ausgegeben"
   fi
@@ -179,7 +201,17 @@ expect_bad "ein wirksamer Pflicht-Check fehlt" "$WORK/e3" "wirksame Pflicht-Chec
 make_stub "$WORK/e4" '.'
 jq 'map(if .type=="pull_request" then .parameters.allowed_merge_methods = ["squash","merge"] else . end)' \
   "$WORK/e4/branch-rules.json" > "$WORK/t" && mv "$WORK/t" "$WORK/e4/branch-rules.json"
-expect_bad "Merge Commit wirkt erlaubt" "$WORK/e4" "Merge-Verfahren"
+expect_bad "wirksam: zusaetzlich merge erlaubt" "$WORK/e4" "WIRKSAM allowed_merge_methods"
+
+make_stub "$WORK/e4merge" '.'
+jq 'map(if .type=="pull_request" then .parameters.allowed_merge_methods = ["merge"] else . end)' \
+  "$WORK/e4merge/branch-rules.json" > "$WORK/t" && mv "$WORK/t" "$WORK/e4merge/branch-rules.json"
+expect_bad "wirksam: nur merge statt squash" "$WORK/e4merge" "WIRKSAM allowed_merge_methods"
+
+make_stub "$WORK/e4rebase" '.'
+jq 'map(if .type=="pull_request" then .parameters.allowed_merge_methods = ["rebase"] else . end)' \
+  "$WORK/e4rebase/branch-rules.json" > "$WORK/t" && mv "$WORK/t" "$WORK/e4rebase/branch-rules.json"
+expect_bad "wirksam: nur rebase statt squash" "$WORK/e4rebase" "WIRKSAM allowed_merge_methods"
 
 make_stub "$WORK/e5" '.'
 jq 'map(if .type=="pull_request" then .parameters.required_approving_review_count = 1 else . end)' \
@@ -239,6 +271,114 @@ elif grep -q "RepositoryRole 5" "$WORK/out"; then
   ok "Soll-Datei mit falscher Bypass-Rolle wird abgelehnt"
 else
   nope "Soll-Datei-Validierung: unerwartete Meldung"
+fi
+
+
+echo
+echo "7) Apply idempotent, repariert Drift und respektiert Berechtigungsgrenzen"
+
+make_stub "$WORK/apply-noop" '.'
+if STUB_DIR="$WORK/apply-noop" "$SCRIPT" apply >"$WORK/out" 2>&1; then
+  if [[ ! -e "$WORK/apply-noop/writes.log" ]] && grep -qF "kein PUT nötig" "$WORK/out"; then
+    ok "identischer Zustand: apply ist idempotent und schreibt nichts"
+  else
+    nope "identischer Zustand: unerwarteter Schreibzugriff oder Idempotenzhinweis fehlt"
+    sed 's/^/        /' "$WORK/out" >&2
+  fi
+else
+  nope "identischer Zustand: apply fehlgeschlagen"
+  sed 's/^/        /' "$WORK/out" >&2
+fi
+
+make_stub "$WORK/apply-repair" '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["merge","rebase"]'
+expect_apply_ok "Apply repariert gespeicherte und wirksame Merge-Methoden" "$WORK/apply-repair"
+if grep -q '^PUT .*/rulesets/4242$' "$WORK/apply-repair/writes.log" \
+  && jq -e '[.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods] == [["squash"]]' "$WORK/apply-repair/ruleset.json" >/dev/null \
+  && jq -e '[.[] | select(.type=="pull_request") | .parameters.allowed_merge_methods] == [["squash"]]' "$WORK/apply-repair/branch-rules.json" >/dev/null; then
+  ok "Drift wurde mit genau einem PUT behoben und danach gespeichert/wirksam verifiziert"
+else
+  nope "Drift-Reparatur hat gespeicherten oder wirksamen Zustand nicht korrekt aktualisiert"
+  sed 's/^/        /' "$WORK/out" >&2
+fi
+
+make_stub "$WORK/apply-create" '.'
+echo '[]' > "$WORK/apply-create/rulesets.json"
+expect_apply_ok "Apply legt fehlendes Ruleset an" "$WORK/apply-create"
+if grep -q '^POST repos/.*/rulesets$' "$WORK/apply-create/writes.log"; then
+  ok "Neuanlage: POST erfolgt und Zustand danach verifiziert"
+else
+  nope "Neuanlage: POST-Aufruf fehlt"
+fi
+
+make_stub "$WORK/apply-bootstrap" '.'
+echo '[]' > "$WORK/apply-bootstrap/rulesets.json"
+jq '.check_runs |= map(select(.name != "Ruleset & Gate-Integrität"))' \
+  "$WORK/apply-bootstrap/check-runs.json" > "$WORK/t" && mv "$WORK/t" "$WORK/apply-bootstrap/check-runs.json"
+STUB_DIR="$WORK/apply-bootstrap" "$SCRIPT" apply >"$WORK/out" 2>&1
+status=$?
+if [[ "$status" -eq 2 ]] && grep -qF "ist auf main nicht nachgewiesen" "$WORK/out" \
+  && [[ ! -e "$WORK/apply-bootstrap/writes.log" ]]; then
+  ok "fehlender Pflicht-Check blockiert Apply vor jedem POST/PUT"
+else
+  nope "Bootstrap-Vorbedingung fehlgeschlagen (Exit $status)"
+  sed 's/^/        /' "$WORK/out" >&2
+fi
+
+make_stub "$WORK/apply-403" '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["merge"]'
+touch "$WORK/apply-403/fail-write"
+STUB_DIR="$WORK/apply-403" "$SCRIPT" apply >"$WORK/out" 2>&1
+status=$?
+if [[ "$status" -eq 2 ]] && grep -qF "HTTP 403" "$WORK/out" \
+  && grep -qF "kein Erfolg behauptet" "$WORK/out" \
+  && [[ ! -e "$WORK/apply-403/writes.log" ]]; then
+  ok "HTTP 403: Apply meldet fehlende Administration:write, behauptet keinen Erfolg"
+else
+  nope "HTTP 403: Fehlerbehandlung unzureichend (Exit $status)"
+  sed 's/^/        /' "$WORK/out" >&2
+fi
+
+make_stub "$WORK/apply-invalid" '.'
+jq '(.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods) = ["squash","rebase"]' \
+  "$DESIRED" > "$WORK/apply-invalid-desired.json"
+DESIRED_FILE="$WORK/apply-invalid-desired.json" STUB_DIR="$WORK/apply-invalid" \
+  "$SCRIPT" apply >"$WORK/out" 2>&1
+status=$?
+if [[ "$status" -eq 2 ]] && grep -qF 'allowed_merge_methods muss exakt' "$WORK/out" \
+  && [[ ! -e "$WORK/apply-invalid/writes.log" ]]; then
+  ok "ungueltige Soll-Methoden werden vor jedem Schreibaufruf abgelehnt"
+else
+  nope "ungueltige Soll-Methoden: Vorab-Validierung fehlgeschlagen (Exit $status)"
+  sed 's/^/        /' "$WORK/out" >&2
+fi
+
+echo
+echo "8) Live-API-Aufrufe werden über gh api gesendet"
+mkdir -p "$WORK/mock-bin"
+cat > "$WORK/mock-bin/gh" <<'MOCK_GH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$MOCK_GH_LOG"
+if [[ "${1:-}" != "api" ]]; then
+  printf 'unknown command %s for gh\n' "${1:-}" >&2
+  exit 127
+fi
+shift
+if [[ "${1:-}" == "repos/DigitalPotentialNord/Sew/rulesets" ]]; then
+  exit 0
+fi
+printf '[]\n'
+MOCK_GH
+chmod +x "$WORK/mock-bin/gh"
+env -u STUB_DIR PATH="$WORK/mock-bin:$PATH" MOCK_GH_LOG="$WORK/gh-calls.log" \
+  "$SCRIPT" --verify >"$WORK/out" 2>&1
+status=$?
+if [[ "$status" -eq 2 ]] && grep -qF "existiert nicht" "$WORK/out" \
+  && [[ "$(sed -n '1p' "$WORK/gh-calls.log")" == "api" ]] \
+  && [[ "$(sed -n '2p' "$WORK/gh-calls.log")" == "repos/DigitalPotentialNord/Sew/rulesets" ]]; then
+  ok "Live-Wrapper ruft gh api mit korrektem Ruleset-Endpunkt auf"
+else
+  nope "Live-Wrapper-Aufruf ist fehlerhaft (Exit $status)"
+  sed 's/^/        /' "$WORK/out" >&2
+  [[ -f "$WORK/gh-calls.log" ]] && sed 's/^/        gh: /' "$WORK/gh-calls.log" >&2
 fi
 
 echo

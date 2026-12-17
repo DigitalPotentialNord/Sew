@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   group: guard-${{ github.workflow }}-${{ github.ref }}
@@ -90,68 +91,43 @@ jobs:
                    .github/rulesets/protect-main.json)
           exit "$fail"
 
-      - name: Wirkung des Branch-Schutzes auf main prüfen
+      - name: Gespeichertes Ruleset und wirksame Regeln prüfen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # GET /rules/branches/main braucht nur Metadata:read und liefert die
-          # von GitHub tatsächlich angewendeten Regeln — der stärkere Nachweis
-          # gegenüber dem Lesen der gespeicherten Soll-Datei.
           repo="${{ github.repository }}"
-          effective="$(gh api "repos/$repo/rules/branches/main")"
-          count="$(jq 'length' <<<"$effective")"
+          ruleset_name="Protect main"
 
-          if [ "$count" = "0" ]; then
-            # Vorbedingung noch nicht erfüllt: Schutz ist noch nicht angewendet.
-            echo "::notice::Branch-Schutz ist noch nicht aktiv (0 wirksame Regeln). Anwenden mit .github/rulesets/apply-protect-main.sh — benötigt Administration: write."
+          # Erst prüfen, ob die Soll-Konfiguration überhaupt ein einziges
+          # erlaubtes Verfahren verlangt. Danach sowohl GET /rulesets/{id}
+          # (gespeichert) als auch GET /rules/branches/main (wirksam) prüfen.
+          # Der Workflow-Token ist read-only; er erhält keine Administration:write.
+          want_methods="$(jq -c '[.rules[] | select(.type=="pull_request") | .parameters.allowed_merge_methods] | .[0] // "FEHLT"' .github/rulesets/protect-main.json)"
+          if [ "$want_methods" != '["squash"]' ]; then
+            echo "::error::Soll-Datei erlaubt nicht ausschließlich squash: $want_methods"
+            exit 1
+          fi
+
+          ids_text="$(gh api --paginate "repos/$repo/rulesets" --jq '.[] | select(.name == "Protect main") | .id')"
+          mapfile -t ruleset_ids < <(printf '%s\n' "$ids_text" | sed '/^[[:space:]]*$/d')
+          effective="$(gh api "repos/$repo/rules/branches/main")"
+          effective_count="$(jq 'length' <<<"$effective")"
+
+          if [ "${#ruleset_ids[@]}" -eq 0 ] && [ "$effective_count" -eq 0 ]; then
+            # Bootstrap bleibt möglich: noch kein gespeichertes oder wirksames Ruleset.
+            echo "::notice::Branch-Schutz noch nicht eingerichtet; kein gespeichertes Ruleset und keine wirksamen Regeln. Anwenden erfordert Administration:write."
             exit 0
           fi
-
-          echo "Wirksame Regeln auf main:"
-          jq -r '.[] | "  - \(.type) (ruleset \(.ruleset_source // "?"))"' <<<"$effective"
-
-          fail=0
-          has() { jq -e --arg t "$1" '[.[].type] | index($t)' <<<"$effective" >/dev/null; }
-
-          for rule in pull_request required_status_checks non_fast_forward deletion; do
-            if has "$rule"; then
-              echo "ok      wirksam: $rule"
-            else
-              echo "::error::Regel '$rule' ist auf main NICHT wirksam."
-              fail=1
-            fi
-          done
-
-          # Genau die Pflicht-Checks, die in der Soll-Datei stehen.
-          want="$(jq -c '[.rules[] | select(.type=="required_status_checks")
-                          | .parameters.required_status_checks[].context] | sort' \
-                   .github/rulesets/protect-main.json)"
-          have="$(jq -c '[.[] | select(.type=="required_status_checks")
-                          | .parameters.required_status_checks[].context] | sort' <<<"$effective")"
-          if [ "$want" = "$have" ]; then
-            echo "ok      wirksame Pflicht-Checks: $have"
-          else
-            echo "::error::wirksame Pflicht-Checks $have, erwartet $want"
-            fail=1
+          if [ "${#ruleset_ids[@]}" -ne 1 ]; then
+            echo "::error::Erwartet genau ein gespeichertes Ruleset '$ruleset_name', gefunden: ${#ruleset_ids[@]}"
+            exit 1
+          fi
+          if [ "$effective_count" -eq 0 ]; then
+            echo "::error::Ruleset ist gespeichert, aber auf main wirkt keine Regel."
+            exit 1
           fi
 
-          # Nur Squash wirksam?
-          merge="$(jq -c '[.[] | select(.type=="pull_request") | .parameters.allowed_merge_methods // ["alle"]] | .[0]' <<<"$effective")"
-          if [ "$merge" = '["squash"]' ]; then
-            echo "ok      wirksam nur Squash-Merge"
-          else
-            echo "::error::wirksam erlaubte Merge-Verfahren: $merge (erwartet [\"squash\"])"
-            fail=1
-          fi
-
-          # 0 Freigaben wirksam?
-          approvals="$(jq -r '[.[] | select(.type=="pull_request") | .parameters.required_approving_review_count] | .[0] // "FEHLT"' <<<"$effective")"
-          if [ "$approvals" = "0" ]; then
-            echo "ok      wirksam 0 erforderliche Freigaben"
-          else
-            echo "::error::wirksam erforderliche Freigaben: $approvals (erwartet 0)"
-            fail=1
-          fi
-
-          exit "$fail"
+          # Diese Prüflogik wird lokal mit STUB_DIR getestet. Sie validiert
+          # gespeicherte Werte, effektive Regeln, Pflicht-Checks und Repo-Flags.
+          ./.github/rulesets/apply-protect-main.sh --verify
