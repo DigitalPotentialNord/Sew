@@ -114,7 +114,7 @@ test('Maus, Tastatur, Rückkehr und Schutz ungespeicherter Arbeit', async ({ pag
   await page.locator('[data-project-template-id="roll-lang"] .tpl-card-illu').click();
   await expect(page.locator('.discard-bar')).toBeVisible();
   await page.getByRole('button', { name: /Abbrechen/ }).click();
-  await page.getByRole('button', { name: 'Aktuelles Projekt im Arbeitsbereich fortsetzen' }).click();
+  await page.getByRole('button', { name: /Projekt fortsetzen/ }).click();
   await expect(page.locator('.topbar .project-name')).toHaveValue('Meine Arbeit');
 });
 

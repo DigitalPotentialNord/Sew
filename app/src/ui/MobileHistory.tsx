@@ -17,6 +17,7 @@
  *   ist; der Zähler nennt die verfügbaren Schritte (Barrierefreiheit: der
  *   Name allein sagt „Rückgängig“, die Zahl erklärt die Wirkung).
  */
+import { useId } from 'react';
 import { useStore } from '../state/store';
 import { t } from '../i18n/de';
 import { Icon } from './icons';
@@ -26,6 +27,9 @@ export function MobileHistory(): JSX.Element | null {
   const redo = useStore((s) => s.redo);
   const past = useStore((s) => s.past.length);
   const future = useStore((s) => s.future.length);
+  const labelId = useId();
+  const undoCountId = useId();
+  const redoCountId = useId();
   // Auf der Landingpage gibt es kein Projekt — dort wird die Leiste nicht gerendert
   // (die Komponente hängt in der Sandbox-Route).
   return (
@@ -35,22 +39,22 @@ export function MobileHistory(): JSX.Element | null {
         className="mh-btn"
         onClick={undo}
         disabled={past === 0}
-        aria-label={t('hist.undoSteps', { n: past, one: t('hist.one'), many: t('hist.many') })}
-        title={t('top.undo')}
+        aria-labelledby={`${labelId}-undo ${undoCountId}`}
       >
+        <span id={`${labelId}-undo`} className="sr-only">{t('top.undo')}</span>
         <Icon name="undo" size={18} />
-        <span className="mh-count" aria-hidden="true">{past}</span>
+        <span id={undoCountId} className="mh-count">{past}</span>
       </button>
       <button
         type="button"
         className="mh-btn"
         onClick={redo}
         disabled={future === 0}
-        aria-label={t('hist.redoSteps', { n: future, one: t('hist.one'), many: t('hist.many') })}
-        title={t('top.redo')}
+        aria-labelledby={`${labelId}-redo ${redoCountId}`}
       >
+        <span id={`${labelId}-redo`} className="sr-only">{t('top.redo')}</span>
         <Icon name="redo" size={18} />
-        <span className="mh-count" aria-hidden="true">{future}</span>
+        <span id={redoCountId} className="mh-count">{future}</span>
       </button>
     </aside>
   );

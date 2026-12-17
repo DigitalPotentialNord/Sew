@@ -1,12 +1,27 @@
 /** Wiederverwendbare Bedienelemente. Jedes Element hat echte Funktion — nichts ist Dekoration. */
-import { createElement, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createElement, forwardRef, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { clamp } from '../../core/geometry';
 import { t } from '../../i18n/de';
 import { Icon, type IconName } from '../icons';
-import { parseNumberDraft } from './numberInput';
 import { useFocusTrap } from './focusTrap';
 
-export function Button({
+type ButtonProps = {
+  children?: ReactNode;
+  onClick?: () => void;
+  variant?: 'ghost' | 'outline' | 'primary' | 'accent' | 'danger';
+  size?: 'sm' | 'md';
+  icon?: IconName;
+  disabled?: boolean;
+  active?: boolean;
+  title?: string;
+  ariaLabel?: string;
+  block?: boolean;
+  /** Zusätzliche Klasse für ortsfeste Gestaltungen (z. B. Aktionsknöpfe in Karten). */
+  className?: string;
+  type?: 'button' | 'submit';
+};
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
   children,
   onClick,
   variant = 'ghost',
@@ -19,23 +34,7 @@ export function Button({
   block,
   className,
   type = 'button',
-  ref,
-}: {
-  children?: ReactNode;
-  onClick?: () => void;
-  ref?: Ref<HTMLButtonElement>;
-  variant?: 'ghost' | 'outline' | 'primary' | 'accent' | 'danger';
-  size?: 'sm' | 'md';
-  icon?: IconName;
-  disabled?: boolean;
-  active?: boolean;
-  title?: string;
-  ariaLabel?: string;
-  block?: boolean;
-  /** Zusätzliche Klasse für ortsfeste Gestaltungen (z. B. Aktionsknöpfe in Karten). */
-  className?: string;
-  type?: 'button' | 'submit';
-}): JSX.Element {
+}, ref) {
   const cls = ['btn', variant !== 'ghost' ? variant : '', size === 'sm' ? 'sm' : '', !children ? 'icon' : '', block ? 'block' : '', active ? 'on' : '', className ?? '']
     .filter(Boolean)
     .join(' ');
@@ -55,7 +54,7 @@ export function Button({
       {children}
     </button>
   );
-}
+});
 
 export function Collapsible({
   title,
@@ -128,6 +127,7 @@ export function NumberField({
   const [draft, setDraft] = useState(() => fmt(value));
   const [editing, setEditing] = useState(false);
   const [rounded, setRounded] = useState(false);
+  const [feedback, setFeedback] = useState('');
   const inputId = useId();
 
   useEffect(() => {
@@ -136,31 +136,46 @@ export function NumberField({
   }, [value, editing, isCm]);
 
   const commitMm = (mmVal: number): void => {
-    if (!Number.isFinite(mmVal)) {
-      setDraft(fmt(value));
-      return;
+    if (!Number.isFinite(mmVal)) return;
+    const roundedMm = Math.round(mmVal);
+    const next = clamp(roundedMm, min, max);
+    if (roundedMm < min || roundedMm > max) {
+      const bound = roundedMm < min ? min : max;
+      setFeedback(t('props.numberClamped', { bound: `${fmt(bound)}${shownUnit ? ` ${shownUnit}` : ''}` }));
     }
-    const next = clamp(Math.round(mmVal), min, max);
-    if (next !== value && onChange) {
-      onChange(next);
-      // Bleibt der Wert unverändert (z. B. durch strenge Platzierungsprüfung abgelehnt),
-      // sofort auf den echten Zustand zurücksetzen statt den abgelehnten Entwurf stehenzulassen.
-      setDraft(fmt(value));
-    } else {
-      setDraft(fmt(value));
-    }
+    setDraft(fmt(next));
+    if (next !== value && onChange) onChange(next);
+  };
+
+  const parseRawMm = (raw: string): number | null => {
+    if (!raw.trim()) return null;
+    const parsed = Number(raw.replace(',', '.'));
+    return Number.isFinite(parsed) ? parsed * (isCm ? 10 : 1) : null;
   };
 
   const commit = (raw: string): void => {
-    const next = parseNumberDraft(raw, isCm, min, max);
-    if (next === null) {
+    const inputMm = parseRawMm(raw);
+    if (inputMm === null) {
       setRounded(false);
+      setFeedback(t('props.numberInvalid'));
       setDraft(fmt(value));
       return;
     }
-    const inputMm = Number(raw.replace(',', '.')) * (isCm ? 10 : 1);
+    setFeedback('');
     setRounded(Math.abs(inputMm - Math.round(inputMm)) > 1e-8);
-    commitMm(next);
+    commitMm(inputMm);
+  };
+
+  const stepDraft = (direction: -1 | 1): void => {
+    // Tastaturinkrement auf dem sichtbaren Entwurf; ein noch nicht bestätigter
+    // Wert darf nicht durch den älteren Store-Wert überschrieben werden.
+    const base = parseRawMm(draft);
+    if (base === null) {
+      setFeedback(t('props.numberInvalid'));
+      return;
+    }
+    setFeedback('');
+    commitMm(base + direction * step * (isCm ? 10 : 1));
   };
 
   return (
@@ -197,9 +212,11 @@ export function NumberField({
             readOnly={!onChange || disabled}
             disabled={disabled}
             aria-label={onChange && !disabled ? label : `${label} (berechnet)`}
+            aria-describedby={feedback ? `${inputId}-feedback` : undefined}
             onChange={(e) => {
               setEditing(true);
               setRounded(false);
+              setFeedback('');
               setDraft(e.target.value);
             }}
             onBlur={(e) => {
@@ -207,16 +224,17 @@ export function NumberField({
               commit(e.target.value);
             }}
             onKeyDown={(e) => {
+              if (!onChange || disabled) return;
               if (e.key === 'Enter') {
                 (e.target as HTMLInputElement).blur();
               }
               if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                commitMm(Math.min(max, value + step));
+                stepDraft(1);
               }
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                commitMm(Math.max(min, value - step));
+                stepDraft(-1);
               }
             }}
           />
@@ -224,6 +242,7 @@ export function NumberField({
         </div>
       </div>
       {rounded ? <span className="hint" role="status">{t('props.roundedMm')}</span> : null}
+      {feedback ? <span className="hint" id={`${inputId}-feedback`} role="status">{feedback}</span> : null}
       {slider && onChange && !disabled ? (
         <div style={{ marginTop: 6 }}>
           <input

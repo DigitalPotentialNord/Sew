@@ -1,28 +1,3 @@
-/**
- * Fokusverwaltung für modale Dialoge (#79).
- *
- * `aria-modal="true"` ist ein Versprechen an Screenreader und Tastatur: der
- * Rest der Seite ist in dieser Zeit nicht bedienbar. Ohne echten Fokus-Fang
- * war das bislang falsch — Tab lief hinter das Sheet, Escape schloss zwar,
- * aber der Fokus blieb im Hintergrund.
- *
- * Vertrag dieses Hooks:
- * 1. Initialer Fokus auf ein sinnvolles Ziel im Dialog (nicht auf das
- *    auslösende Element dahinter).
- * 2. Tab und Shift+Tab zirkulieren ausschließlich über die sichtbaren,
- *    fokussierbaren Elemente des Dialogs.
- * 3. Fokus, der per Skript oder Browser-Geste nach draußen wandert, wird
- *    beim nächsten `focusin` zurückgeholt (deckt auch Klicks in den
- *    Hintergrund ab, soweit er nicht ohnehin durch das Backdrop blockiert
- *    wird).
- * 4. Nach dem Schließen kehrt der Fokus auf das auslösende Element zurück,
- *    sofern es noch im Dokument hängt.
- *
- * Bewusst ohne `inert`/`aria-hidden` auf Geschwistern: das ist die robustere
- * und billigere Variante, und sie funktioniert auch in eingebetteten
- * Vorschau-Umgebungen (iframe), in denen `inert` nicht überall unterstützt
- * ist. Der Fokus-Fang ist die eigentliche Zusicherung.
- */
 import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE = [
@@ -37,26 +12,24 @@ const FOCUSABLE = [
   '[contenteditable="true"]',
 ].join(',');
 
+type TrapEntry = { container: HTMLElement; onEscape?: () => void };
+const activeTraps: TrapEntry[] = [];
+
 /** Alle sichtbaren, fokussierbaren Elemente im Container, in DOM-Reihenfolge. */
 export function focusableIn(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
-  const list = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
-  return list.filter((el) => {
-    if (el.hidden) return false;
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-    // `display:none` / `visibility:hidden` haben keine Layout-Box → offsetWidth 0.
-    // SVG-Elemente sind hier nicht enthalten (nur HTML-Fokuszierbares).
-    const rects = el.getClientRects();
-    if (rects.length === 0) return false;
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true' || el.closest('[inert]')) return false;
+    if (el.getClientRects().length === 0) return false;
     const style = window.getComputedStyle(el);
-    if (style.visibility === 'hidden' || style.display === 'none') return false;
-    return true;
+    return style.visibility !== 'hidden' && style.display !== 'none';
   });
 }
 
 /**
- * Setzt den Fokus auf `initial` (oder das erste fokussierbare Kind), hält ihn
- * im Dialog und stellt ihn beim Unmount wieder her.
+ * Modaler Fokuszyklus. Ein gemeinsamer Stack verhindert, dass verschachtelte
+ * Dialoge/Sheets sich gegenseitig den Fokus stehlen; nur das oberste Modal
+ * verarbeitet Tab, Escape und focusin.
  */
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
@@ -72,74 +45,63 @@ export function useFocusTrap(
     if (!active) return;
     const container = containerRef.current;
     if (!container) return;
-
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const entry: TrapEntry = { container };
+    activeTraps.push(entry);
 
-    // 1. Initialer Fokus. Ein explizit gewünschtes Ziel (z. B. „Abbrechen“ bei
-    //    einer Verwerfen-Rückfrage) hat Vorrang vor dem ersten Tab-Ziel.
-    const initial = initialRef.current?.current ?? null;
-    if (initial && container.contains(initial)) {
-      initial.focus({ preventScroll: true });
-    } else {
+    const initial = initialRef.current?.current;
+    if (initial && container.contains(initial)) initial.focus({ preventScroll: true });
+    else {
       const first = focusableIn(container)[0];
       if (first) first.focus({ preventScroll: true });
-      else {
-        // Reiner Text-Dialog: Container selbst ist tabIndex={-1}.
-        if (container.tabIndex < 0) container.setAttribute('tabindex', '-1');
-        container.focus({ preventScroll: true });
-      }
+      else container.focus({ preventScroll: true });
     }
 
-    // 2. Tab-Zyklus innerhalb des Dialogs.
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && escapeRef.current) {
-        // Escape schließt den Dialog — nicht doppelt vom Sheet-Capture-Handler.
-        e.stopPropagation();
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (activeTraps[activeTraps.length - 1] !== entry) return;
+      if (event.key === 'Escape' && escapeRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
         escapeRef.current();
         return;
       }
-      if (e.key !== 'Tab') return;
+      if (event.key !== 'Tab') return;
       const items = focusableIn(container);
       if (items.length === 0) {
-        e.preventDefault();
+        event.preventDefault();
+        container.focus({ preventScroll: true });
         return;
       }
-      const firstEl = items[0]!;
-      const lastEl = items[items.length - 1]!;
-      const activeEl = document.activeElement as HTMLElement | null;
-      const inside = activeEl ? container.contains(activeEl) : false;
-      if (!inside) {
-        e.preventDefault();
-        firstEl.focus({ preventScroll: true });
-        return;
-      }
-      if (e.shiftKey && activeEl === firstEl) {
-        e.preventDefault();
-        lastEl.focus({ preventScroll: true });
-      } else if (!e.shiftKey && activeEl === lastEl) {
-        e.preventDefault();
-        firstEl.focus({ preventScroll: true });
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !container.contains(focused)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus({ preventScroll: true });
+      } else if (event.shiftKey && focused === first) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && focused === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
       }
     };
 
-    // 3. Fokus-Rückholung: Alles, was außerhalb landet, wird zurückgeholt.
-    const onFocusIn = (e: FocusEvent): void => {
-      const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (container.contains(target)) return;
-      // Der auslösende Button liegt ggf. noch im Hintergrund; ein Klick
-      // dorthin darf nicht „durch“ den Dialog. Fokus auf den Dialog zurück.
+    const onFocusIn = (event: FocusEvent): void => {
+      if (activeTraps[activeTraps.length - 1] !== entry) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || container.contains(target)) return;
       const items = focusableIn(container);
       (items[0] ?? container).focus({ preventScroll: true });
     };
 
-    container.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('focusin', onFocusIn, true);
     return () => {
-      container.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('focusin', onFocusIn, true);
-      // 4. Rückführung — nur wenn der auslösende Knoten noch existiert
-      //    (nach einer Navigation ist das oft nicht mehr der Fall).
+      const index = activeTraps.indexOf(entry);
+      if (index >= 0) activeTraps.splice(index, 1);
       if (previouslyFocused && previouslyFocused.isConnected && previouslyFocused !== document.body) {
         previouslyFocused.focus({ preventScroll: true });
       }

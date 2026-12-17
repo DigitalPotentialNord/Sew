@@ -227,7 +227,13 @@ export function App(): JSX.Element {
             <ShortcutsModal onClose={() => setHelpOpen(false)} />
           </Suspense>
         ) : null}
-        <main className={`workspace${view === 'editor' ? '' : ' full'}`} aria-label={t('app.name')}>
+        <main
+          id="workspace-panel"
+          className={`workspace${view === 'editor' ? '' : ' full'}`}
+          role="tabpanel"
+          aria-labelledby={`workspace-tab-${view}`}
+          tabIndex={0}
+        >
           <h1 className="sr-only">{[project.name, t(`nav.${view === 'editor' ? 'design' : view === 'pattern' ? 'pattern' : view === 'materials' ? 'material' : view === 'instructions' ? 'instructions' : 'project'}`)].filter(Boolean).join(' – ')}</h1>
           {view === 'editor' ? <EditorWorkspace /> : null}
           {view !== 'editor' ? (
