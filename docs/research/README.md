@@ -61,6 +61,7 @@ Bezahlmodell, das gegen „kostenlos" bestehen kann. Details und Abbruchkriterie
 | [`keyword-research.md`](keyword-research.md) | Nachfrageindikatoren DE/EU/USA, Autocomplete-Rohdaten, Suchintention, Angebot-vs-Nachfrage |
 | [`opportunity-analysis.md`](opportunity-analysis.md) | 3 Positionierungen, 18 Differenzierungsmöglichkeiten, Chancen/Risiken, MVP, Go/No-Go |
 | [`business-model.md`](business-model.md) | 8 Erlösmodelle, Szenarien (Modellrechnung, klar als Annahme markiert), Unit Economics |
+| [`organizer-template-validation.md`](organizer-template-validation.md) | Qualitative Auswahl und Engineering-Fit von zwölf vorgeschlagenen Organizer-Projekten; keine Marktnachfrage- oder Nähvalidierung |
 
 ## Arbeitsweise & Beweisregeln
 
