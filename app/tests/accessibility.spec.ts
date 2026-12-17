@@ -40,7 +40,7 @@ for (const viewport of [
     test('Startdialog', async ({ page }) => {
       await editor(page);
       await page.getByRole('tab', { name: /Projekt/ }).click();
-      await page.getByRole('button', { name: 'Assistent' }).click();
+      await page.getByRole('button', { name: /Starter-Assistent/ }).click();
       await expect(page.getByRole('dialog', { name: /Was möchtest du gestalten/ })).toBeVisible();
       await audit(page, 'start assistant dialog');
     });

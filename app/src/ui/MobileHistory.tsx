@@ -36,7 +36,6 @@ export function MobileHistory(): JSX.Element | null {
         onClick={undo}
         disabled={past === 0}
         aria-label={t('hist.undoSteps', { n: past, one: t('hist.one'), many: t('hist.many') })}
-        title={t('top.undo')}
       >
         <Icon name="undo" size={18} />
         <span className="mh-count" aria-hidden="true">{past}</span>
@@ -47,7 +46,6 @@ export function MobileHistory(): JSX.Element | null {
         onClick={redo}
         disabled={future === 0}
         aria-label={t('hist.redoSteps', { n: future, one: t('hist.one'), many: t('hist.many') })}
-        title={t('top.redo')}
       >
         <Icon name="redo" size={18} />
         <span className="mh-count" aria-hidden="true">{future}</span>
