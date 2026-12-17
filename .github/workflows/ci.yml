@@ -89,6 +89,9 @@ jobs:
             echo "### Unit-Tests fehlgeschlagen — unit-tests.log fehlt (Schritt vorher nicht erreicht?)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Vorlagenprüfung
+        run: npm run verify:templates
+
       - name: Produktionsbuild
         run: npm run build
 
