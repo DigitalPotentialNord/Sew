@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { construct } from '../core/construction';
-import { buildPrintHtml, renderFabricPlanSvgMarkup, tilePiece, toSvg, type PrintStrings } from '../core/export';
+import { buildPrintHtml, renderFabricPlanSvgMarkup, toSvg, type PrintStrings } from '../core/export';
 import { mm } from '../core/geometry';
 import { buildFabricPlanVisualModel, verifyNestingInvariants } from '../core/nesting';
 import { buildPdf, projectFabricPlanToPdf } from '../core/pdf';
@@ -105,7 +105,7 @@ describe('Single Source of Truth: Vorschau ↔ Druck-HTML ↔ SVG ↔ PDF', () =
       [],
     );
     expect(html).toContain('class="fabric-plan-svg"');
-    expect(html).toContain(`Netto-Stoffhöhe: <b>${plan.usedHeightMm} mm`);
+    expect(html).toContain(`Netto-Stoffhöhe: ${plan.usedHeightMm} mm`);
 
     const svgMatches = [
       ...planSvg.matchAll(/data-plan-piece="([^"]+)" data-x="(\d+)" data-y="(\d+)" data-w="(\d+)" data-h="(\d+)" data-rot="(\d+)"/g),
@@ -151,19 +151,12 @@ describe('Single Source of Truth: Vorschau ↔ Druck-HTML ↔ SVG ↔ PDF', () =
       expect(pp.pdfRectPt.height).toBeCloseTo(src.rect.h * ptPerMm * projected.scale, 5);
     });
 
-    const cut = c.pieces.filter((pc) => pc.kind === 'cut');
     const pdf = await buildPdf(c, {
       title: project.name,
       subtitle: 'Zuschnittplan-Test',
       calibration: '50 mm',
       calibrationHint: 'Originalgröße',
-      materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty })),
-      cutList: cut.map((pc) => ({
-        label: pc.id,
-        size: `${pc.w}x${pc.h} mm`,
-        count: `${pc.count}x`,
-        tiles: tilePiece(pc).map((tl) => tl.label).join(', '),
-      })),
+      materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty, basis: m.basisKey })),
       instructions: c.operations.map((op) => ({ index: op.index, phase: op.phase, text: op.titleKey })),
       footer: 'Test',
       piece: 'Teile',

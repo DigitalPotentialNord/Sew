@@ -218,7 +218,7 @@ describe('Statische Verträge der UI-Fixes (Audit Kap. 1 & 5)', () => {
 describe('PDF-Robustheit: safe() muss VOR der String-Methode greifen', () => {
   const ds: PdfStrings = {
     title: 'T', subtitle: 'App', calibration: '50 mm', calibrationHint: 'm',
-    materials: [], cutList: [], instructions: [], footer: 'F', piece: 'Teil',
+    materials: [], instructions: [], footer: 'F', piece: 'Teil',
   };
 
   it('fehlendes subtitle crasht nicht (undefined.toUpperCase)', async () => {

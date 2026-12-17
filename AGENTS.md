@@ -30,15 +30,15 @@ teilweise den alten Stand; sie erweitern nicht das öffentliche Produktangebot.
 cd app
 npm install
 npm run dev                 # http://localhost:5173
-npm run check               # typecheck + lint + 1195 Unit-Tests  ← Pflicht vor „fertig“
-PW_NO_SERVER=1 npx playwright test   # 139 Abnahmetests (Dev-Server muss laufen)
+npm run check               # typecheck + lint + 1326 Unit-Tests  ← Pflicht vor „fertig“
+PW_NO_SERVER=1 npx playwright test   # 141 Abnahmetests (Dev-Server muss laufen)
 ```
 
 | Fakt | Wert |
 | --- | --- |
 | Was | Browser-Tool, das aus Modulen ein maßhaltiges Näh-Schnittmuster erzeugt |
 | Stack | Vite 8 · React 18 · TypeScript 5.6 (strict) · Zustand 4 · Zod 4 · pdf-lib |
-| Tests | Vitest (1195) + Playwright (139) |
+| Tests | Vitest (1326) + Playwright (141) |
 | Sprache | Oberfläche **deutsch**, Code-Bezeichner **deutsch** (Fachbegriffe) |
 | Backend | keins. `localStorage` + Datei-Exporte |
 | Kern | `app/src/core/`, reine Funktionen: `Project → Construction` |
@@ -363,9 +363,9 @@ Eine Änderung ist fertig, wenn **alle** Zeilen grün sind:
 cd app
 npx tsc --noEmit                     # 0 Fehler
 npx eslint src                       # 0 Fehler
-npx vitest run                       # 1195 Tests, 52 Dateien
+npx vitest run                       # 1326 Tests, 54 Dateien
 npm run dev &                        # Dev-Server für E2E
-PW_NO_SERVER=1 npx playwright test   # 139 Tests
+PW_NO_SERVER=1 npx playwright test   # 141 Tests
 npm run build                        # Build OK
 ```
 
@@ -385,9 +385,9 @@ Behauptung „sieht gut aus“ überprüfbar bleibt.
 | --- | --- |
 | `tsc --noEmit` | 0 Fehler |
 | `eslint src` | 0 Fehler |
-| `vitest run` | 1195 Tests / 52 Dateien |
-| `playwright test` | 139 Tests |
-| `npm run build` | OK, Editor-Chunk ≈ 387 kB (pdf-Chunk ≈ 441 kB) |
+| `vitest run` | 1326 Tests / 54 Dateien |
+| `playwright test` | 141 Tests |
+| `npm run build` | OK, Editor-Chunk ≈ 387 kB (pdf-Chunk ≈ 454 kB) |
 | Öffentliche Vorlagen | 5 explizite Panel-Projekte, je 0 Fehler / 0 Warnungen |
 | Hashes (Referenz) | schmuck `8cc11318`, makeup `16b4a049`, strick `0d3b80e4` |
 

@@ -1,7 +1,8 @@
 /** Schnittmuster: echte Teile aus der Konstruktion, Detail-Vorschau, SVG- und PDF-Export, A4-Aufteilung. */
 import { useState } from 'react';
 import { mm } from '../core/geometry';
-import { buildSinglePieceSvg, canExport, downloadText, fileName, manufacturingFileName, pieceVisualMarkings, tilePiece, toSvg, totalPages } from '../core/export';
+import { buildSinglePieceSvg, canExport, downloadText, fileName, manufacturingFileName, pieceVisualMarkings, printPageCount, tilePiece, toSvg } from '../core/export';
+import { exportInput } from './printDocument';
 import { industrialSpec } from '../core/industrial';
 import type { ComputedPiece } from '../core/construction';
 import { useStore } from '../state/store';
@@ -56,6 +57,7 @@ function PieceCardSvg({ p }: { p: ComputedPiece }): JSX.Element {
 export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => void; onPrintInstructions: () => void }): JSX.Element {
   const c = useStore((s) => s.construction);
   const project = useStore((s) => s.project);
+  const dismissed = useStore((s) => s.session.dismissed);
   const setPar = useStore((s) => s.setPar);
   const toast = useStore((s) => s.toast);
   const [inspectId, setInspectId] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
           <div>
             <h2 className="doc-title">{t('pattern.title')}</h2>
             <p className="doc-sub">
-              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: totalPages(c, 0, t) })}
+              {t(cut.length === 1 ? 'pattern.piece' : 'pattern.pieces', { n: cut.length })} · {t('pattern.pages', { n: printPageCount(c, exportInput(c, project, dismissed)) })}
             </p>
           </div>
           <div className="doc-actions">

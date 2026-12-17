@@ -122,7 +122,6 @@ describe('24 Formen — Konstruktion, Schnittteile, Invarianten & Export', () =>
       calibration: '50 mm Prüfmaß',
       calibrationHint: '100 % Maßstab drucken',
       materials: [],
-      cutList: [],
       instructions: [],
       footer: 'Organizer Studio',
       piece: 'Teile',

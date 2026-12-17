@@ -10,6 +10,20 @@ import {
   type FabricPlan,
   type PlacedFabricPiece,
 } from './nesting';
+import {
+  COLUMNS,
+  allTiles,
+  extraNoteLines,
+  resolveNote,
+  summarizeFindings,
+  type ContentTable,
+  type ExportContent,
+  type ExportTitles,
+} from './export-content';
+import { PAGE } from './paper';
+import { textWidth, wrapText } from './text-measure';
+import { tilePiece } from './tiling';
+import { planPages, type PageKind, type PagePlan, type PlanBullet, type PlanCell, type PlanPage, type PlanStep, type PlanTable } from './page-plan';
 
 export { buildFabricPlanVisualModel };
 
@@ -403,10 +417,28 @@ export function buildSinglePieceSvg(piece: ComputedPiece, name: string, noteText
   const pad = 10;
   const safeName = escapeHtml(name);
   const m = pieceVisualMarkings(piece);
+
+  // Der Hinweis (#113) stand früher auf `piece.h + 6` — bei kurzen Teilen lag
+  // er damit außerhalb des viewBox und wurde abgeschnitten. Er wird jetzt
+  // umbrochen in den unteren Rand gesetzt; reicht der Rand nicht, wächst das
+  // viewBox mit, statt den Text zu beschneiden.
+  const noteSize = 3.2;
+  const noteLead = 4;
+  const noteLines = noteText ? wrapText(noteText, Math.max(12, piece.w - 4), noteSize) : [];
+  const baseBottom = piece.h + pad - 2;
+  const firstBaseline = noteLines.length > 0 ? baseBottom - (noteLines.length - 1) * noteLead : baseBottom;
+  const grow = noteLines.length > 0 ? Math.max(0, piece.h + 1 - firstBaseline) : 0;
+  const noteTop = baseBottom + grow;
+  const height = piece.h + pad * 2 + grow;
+
+  // Der Teilename darf das Teil nicht überragen: Schriftgröße an die Breite
+  // anpassen (Helvetica-Metrik aus text-measure, dieselbe wie im Druck).
+  const labelSize = Math.min(5, Math.max(2.4, textWidth(name, 5) > 0 ? (5 * Math.max(8, piece.w - 2)) / textWidth(name, 5) : 5));
+
   const mark = (d: string, cls: string, extra = ''): string =>
     d ? `  <path d="${d}" class="${cls}" ${extra}/>` : '';
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${piece.w + pad * 2}mm" height="${piece.h + pad * 2}mm" viewBox="${-pad} ${-pad} ${piece.w + pad * 2} ${piece.h + pad * 2}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${piece.w + pad * 2}mm" height="${height}mm" viewBox="${-pad} ${-pad} ${piece.w + pad * 2} ${height}">`,
     `  <title>${safeName}</title>`,
     mark(m.cutPath, 'cut', STYLE.cut),
     mark(m.sewPath, 'sew', STYLE.sew),
@@ -420,127 +452,160 @@ export function buildSinglePieceSvg(piece: ComputedPiece, name: string, noteText
         `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.2}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="3.2" fill="#555">${escapeHtml(pl.label)}</text>`,
     ),
     mark(m.grainPath, 'grain', STYLE.grain),
-    noteText
-      ? `  <text x="${piece.w / 2}" y="${piece.h + 6}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="3.5" fill="#555">${escapeHtml(noteText)}</text>`
-      : '',
-    `  <text x="${piece.w / 2}" y="${piece.h / 2}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="5" fill="#111">${safeName} (${piece.count}x, ${piece.w}x${piece.h} mm)</text>`,
+    ...noteLines.map(
+      (line, i) =>
+        `  <text x="${piece.w / 2}" y="${noteTop - i * noteLead}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="${noteSize}" fill="#555">${escapeHtml(line)}</text>`,
+    ),
+    `  <text x="${piece.w / 2}" y="${piece.h / 2}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="${Number(labelSize.toFixed(2))}" fill="#111">${escapeHtml(
+      `${name} (${piece.count}x, ${piece.w}x${piece.h} mm)`,
+    )}</text>`,
     `</svg>`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-// ─── A4-Tiling ───────────────────────────────────────────────────────────────
-export const PAGE = {
-  A4: { w: 210, h: 297, margin: 10, glue: 10 },
-} as const;
+// ─── A4-Tiling (eine Quelle: tiling.ts) ─────────────────────────────────────
+export { PAGE } from './paper';
+export { tilePiece } from './tiling';
+export type { Tile } from './tiling';
+export type { ContentTable, ExportContent, ExportTitles } from './export-content';
 
-export interface Tile {
-  readonly pageIndex: number;
-  readonly label: string;
-  readonly pieceId: string;
-  readonly srcRect: Rect; // Ausschnitt im Teil-Koordinatensystem
-  readonly col: number;
-  readonly row: number;
-  readonly cols: number;
-  readonly rows: number;
+// ─── Inhaltsvertrag: EINE Beschreibung für Druck und PDF (#99/#100/#113) ────
+export interface ExportInput {
+  readonly title: string;
+  readonly kicker: string;
+  readonly calibration: { readonly label: string; readonly hint: string };
+  readonly meta: readonly { readonly label: string; readonly value: string }[];
+  readonly materials: readonly {
+    readonly label: string;
+    readonly amount: string;
+    readonly certainty: string;
+    readonly basis: string;
+  }[];
+  readonly instructions: readonly { readonly index: number; readonly phase: string; readonly text: string }[];
+  /** Sichtbare (nicht quittierte) Warnungen als fertige Zeilen — Zahl und Liste sind dieselbe Quelle. */
+  readonly warnings: readonly string[];
+  /** Fehler sind nie quittierbar; sie werden ebenfalls gelistet, nie nur gezählt. */
+  readonly errors: readonly string[];
+  readonly footer: string;
+  readonly titles?: Partial<ExportTitles>;
+  readonly noteText?: (key: string) => string;
+  readonly legend: string;
+  readonly instructionsOnly?: boolean;
+  /** Zählwort der Kachelseiten („Seiten“). */
+  readonly pageWord?: string;
+  /**
+   * Zusätzliche druckbare Hinweise, die nicht aus der Konstruktion stammen —
+   * z. B. die Meldung, dass Zeichen ohne WinAnsi-Darstellung entfernt wurden
+   * (#97). Sie landen auf der Hinweisseite, nie nur in einer Konsole.
+   */
+  readonly notices?: readonly string[];
 }
 
-export function tilePiece(piece: ComputedPiece): Tile[] {
-  const usableW = PAGE.A4.w - 2 * PAGE.A4.margin - PAGE.A4.glue;
-  // 17 mm Reserve für Seitenkopf, Fußzeile und ggf. 10-mm-Klebekante oben
-  const usableH = PAGE.A4.h - 2 * PAGE.A4.margin - PAGE.A4.glue - 17;
-  const cols = Math.max(1, Math.ceil(piece.w / usableW));
-  const rows = Math.max(1, Math.ceil(piece.h / usableH));
-  const out: Tile[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let cIdx = 0; cIdx < cols; cIdx++) {
-      const w = Math.min(usableW, piece.w - cIdx * usableW);
-      const h = Math.min(usableH, piece.h - r * usableH);
-      out.push({
-        pageIndex: out.length,
-        label: `${String.fromCharCode(65 + cIdx)}${r + 1}`,
-        pieceId: piece.id,
-        srcRect: { x: asMm(cIdx * usableW), y: asMm(r * usableH), w: asMm(w), h: asMm(h) },
-        col: cIdx,
-        row: r,
-        cols,
-        rows,
-      });
-    }
-  }
-  return out;
-}
+export const DEFAULT_TITLES: ExportTitles = {
+  modules: 'Modul-Auslegung (Außenmaß · Nutzmaß · Kapazität)',
+  errors: 'Fehler',
+  warnings: 'Offene Hinweise',
+  materials: 'Material',
+  cut: 'Zuschnitt',
+  map: 'Seitenübersicht',
+  notes: 'Hinweise zur Verarbeitung',
+  instructions: 'Anleitung',
+};
 
-/**
- * Seitenzahl des Druckbogens: Deckblatt, Material, Zuschnitt, Klebematrix,
- * alle Kacheln und die Anleitung (die Anleitung ist eine eigene Seite, s. buildPrintHtml).
- */
-export function totalPages(c: Construction, warningCount = 0, noteResolver?: (k: string) => string): number {
-  // Exakt dieselbe Paginierung wie `buildPrintHtml` (#99): Deckblatt
-  // (Modul-Tabelle), Material, Zuschnitt, Klebematrix, Kacheln, Anleitung.
-  const cut = c.pieces.filter((p) => p.kind === 'cut');
-  const pages = (n: number, perPage: number): number => Math.max(1, Math.ceil(n / perPage));
-  return (
-    pages(c.modules.length, PRINT_PAGE_CAPS.coverModules) +
-    (warningCount > 0 ? pages(warningCount, PRINT_PAGE_CAPS.warnings) : 0) +
-    pages(c.materials.length, PRINT_PAGE_CAPS.materials) +
-    pages(cut.length, PRINT_PAGE_CAPS.cutRows) +
-    pages(cut.length, PRINT_PAGE_CAPS.mapRows) +
-    cut.reduce((acc, p) => acc + tilePiece(p).length, 0) +
-    // #113: Hinweise an Nicht-Zuschnitt-Teilen (Garn, Kanalteilung) eigene Seite.
-    notePageCount(c, noteResolver) +
-    pages(instructionCount(c), PRINT_PAGE_CAPS.instructions)
-  );
-}
+const grainWord = (piece: ComputedPiece): string =>
+  piece.grain === 'lengthwise' ? 'längs' : piece.grain === 'crosswise' ? 'quer' : '—';
 
-/**
- * #113: Hinweise, die nicht schon am Zuschnitt stehen, bekommen eine eigene
- * Seite. Beide Stellen (`totalPages` und `buildPrintHtml`) nutzen dieselbe
- * Berechnung — sonst widersprechen sich deklarierte und echte Seitenzahl (#99).
- */
-function extraNoteKeys(c: Construction, cut: readonly ComputedPiece[]): readonly string[] {
-  const cutNoteKeys = new Set(cut.filter((p) => p.noteKey).map((p) => p.noteKey!));
-  return [...new Set(c.pieces.filter((p) => p.noteKey && !cutNoteKeys.has(p.noteKey!)).map((p) => p.noteKey!))];
+/** Maßstabs-Metazeilen des Stoffplans (Druck und PDF drucken dieselben Zeilen). */
+export function fabricPlanMeta(plan: FabricPlan | null | undefined): string[] {
+  if (!plan || plan.pieces.length === 0) return [];
+  if (!plan.valid) return ['Stoffplan ungültig — mindestens ein Teil passt auf diese Bahn nicht; keine Kaufmenge anzeigbar.'];
+  const num = (v: number): string => v.toFixed(2).replace('.', ',');
+  return [
+    `Stoffbreite ${plan.fabricWidthMm} mm (Nutzbreite ${plan.usableWidthMm} mm) · Mindestabstand ${plan.gapMm} mm`,
+    `Netto-Stoffhöhe: ${plan.usedHeightMm} mm (${num(plan.rawMeters)} m) · Kaufreserve (+${plan.wastePct} %): +${num(plan.reserveMeters)} m · Kaufempfehlung: ${num(plan.meters)} m · Ausnutzung: ${plan.utilizationPct.toFixed(1).replace('.', ',')} %`,
+  ];
 }
 
 /**
- * #113: Hinweistexte, die tatsächlich gedruckt werden. Ein Resolver, der den
- * Schlüssel unverändert zurückgibt, liefert keinen Text — solche Einträge
- * dürfen weder eine Seite erzeugen noch in die Seitenzahl einfließen, sonst
- * widersprechen sich `totalPages` und das gerenderte Dokument (#99).
+ * Baut den gemeinsamen Inhalt aus der Konstruktion. Beide Renderer rufen
+ * dieselbe Funktion auf; damit sind Zeilen, Spalten und Seiten identisch.
  */
-function printableNoteTexts(c: Construction, cut: readonly ComputedPiece[], resolve?: (k: string) => string): readonly string[] {
-  if (!resolve) return [];
-  return extraNoteKeys(c, cut)
-    .map((k) => resolve(k))
-    .filter((txt) => !/^note\./.test(txt));
+export function buildExportContent(c: Construction, input: ExportInput): ExportContent {
+  const titles: ExportTitles = { ...DEFAULT_TITLES, ...(input.titles ?? {}) };
+  const pieces = c.pieces.filter((p) => p.kind === 'cut');
+  const pageWord = input.pageWord ?? 'Seiten';
+
+  const cutTable: ContentTable = {
+    head: ['Teil', 'Anz.', 'Maße', 'Fadenlauf', 'Kacheln · Hinweis'],
+    widthsMm: [...COLUMNS.cut.widthsMm],
+    sizesPt: [...COLUMNS.cut.sizesPt],
+    rows: pieces.map((p) => {
+      const note = resolveNote(p, input.noteText);
+      const tiles = `${tilePiece(p).length} ${pageWord}`;
+      return [p.id, `${p.count}×`, `${p.w} × ${p.h} mm`, grainWord(p), note ? `${tiles} · ${note}` : tiles];
+    }),
+  };
+
+  const mapTable: ContentTable = {
+    head: ['Teil', 'Maße', 'Klebereihenfolge (Marken)'],
+    widthsMm: [...COLUMNS.map.widthsMm],
+    sizesPt: [...COLUMNS.map.sizesPt],
+    rows: pieces.map((p) => [p.id, `${p.w} × ${p.h} mm`, tilePiece(p).map((t) => t.label).join(', ')]),
+  };
+
+  const moduleTable: ContentTable = {
+    head: ['Modul', 'Auslegung', 'Außenmaß', 'Nutzmaß', 'Kapazität'],
+    widthsMm: [...COLUMNS.modules.widthsMm],
+    sizesPt: [...COLUMNS.modules.sizesPt],
+    rows: c.modules.map((m) => [
+      m.typeId,
+      m.summary,
+      `${m.parametric.outerWidthMm} × ${m.parametric.outerHeightMm} mm`,
+      `${m.parametric.usableWidthMm} × ${m.parametric.usableHeightMm} mm`,
+      `${m.parametric.capacity.current}/${m.parametric.capacity.maxAtCurrentSize}`,
+    ]),
+  };
+
+  const materialTable: ContentTable = {
+    head: ['Material', 'Menge', 'Sicherheit', 'Basis'],
+    widthsMm: [...COLUMNS.materials.widthsMm],
+    sizesPt: [...COLUMNS.materials.sizesPt],
+    rows: input.materials.map((m) => [m.label, m.amount, m.certainty, m.basis]),
+  };
+
+  return {
+    kicker: input.kicker,
+    title: input.title,
+    meta: input.meta,
+    calibration: input.calibration,
+    summary: summarizeFindings(input.errors.length, input.warnings.length),
+    titles,
+    modules: moduleTable,
+    errors: input.errors,
+    warnings: input.warnings,
+    materials: materialTable,
+    cut: cutTable,
+    map: mapTable,
+    notes: [...extraNoteLines(c, input.noteText), ...(input.notices ?? [])],
+    instructions: input.instructions,
+    tiles: allTiles(c),
+    plan: c.fabricPlan && c.fabricPlan.pieces.length > 0 ? { meta: fabricPlanMeta(c.fabricPlan) } : null,
+    legend: input.legend,
+    footer: [input.footer],
+    ...(input.instructionsOnly ? { instructionsOnly: true } : {}),
+  };
 }
 
-function notePageCount(c: Construction, resolve?: (k: string) => string): number {
-  const cut = c.pieces.filter((p) => p.kind === 'cut');
-  const n = printableNoteTexts(c, cut, resolve).length;
-  return n > 0 ? Math.max(1, Math.ceil(n / PRINT_PAGE_CAPS.warnings)) : 0;
+/** Seitenplan des Drucks — die Zahl, die der Browser ausgibt. */
+export function planPrint(c: Construction, input: ExportInput): PagePlan {
+  return planPages(buildExportContent(c, input));
 }
 
-/** Arbeitskapazitäten der Druckseiten (#99) — eine `.page` = genau eine Blattseite. */
-export const PRINT_PAGE_CAPS = {
-  instructions: 16,
-  materials: 10,
-  cutRows: 9,
-  mapRows: 18,
-  coverModules: 8,
-  warnings: 8,
-} as const;
-
-function instructionCount(c: Construction): number {
-  return c.operations.length;
-}
-
-function chunk<T>(items: readonly T[], perPage: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += perPage) out.push(items.slice(i, i + perPage));
-  return out.length > 0 ? out : [[]];
+/** Tatsächliche Druckseitenzahl (identisch für Browser-Druck und UI-PDF). */
+export function printPageCount(c: Construction, input: ExportInput): number {
+  return planPrint(c, input).total;
 }
 
 // ─── Druck-HTML (Pfad A: Browser druckt vektoriell, 100 % Maßstab) ───────────
@@ -576,6 +641,14 @@ export interface PrintStrings {
    * Hinweise im Druck unsichtbar, obwohl das Modell sie trägt.
    */
   readonly noteText?: (noteKey: string) => string;
+  /** Überschrift der Hinweisseiten (#113). */
+  readonly notesLabel?: string;
+  /** Überschrift der Warnseiten (#100/#153). */
+  readonly warningsLabel?: string;
+  /** Überschrift der Fehlerseiten (#100). */
+  readonly errorsLabel?: string;
+  /** Überschrift der Modultabelle auf dem Deckblatt. */
+  readonly modulesLabel?: string;
 }
 
 interface PrintLine {
@@ -585,6 +658,263 @@ interface PrintLine {
   readonly basis: string;
 }
 
+/** Baut den Export-Input des Drucks aus den lokalisierten Strings. */
+export function printInput(
+  c: Construction,
+  projectName: string,
+  s: PrintStrings,
+  materials: readonly PrintLine[],
+  instructions: readonly { readonly index: number; readonly phase: string; readonly text: string }[],
+  openWarnings: readonly string[],
+  options: { readonly instructionsOnly?: boolean; readonly errors?: readonly string[] } = {},
+): ExportInput {
+  const cut = c.pieces.filter((p) => p.kind === 'cut');
+  const seam = c.pieces[0] ? Math.round((c.pieces[0].w - c.pieces[0].netW) / 2) : 0;
+  return {
+    title: projectName,
+    kicker: s.projectLabel,
+    calibration: { label: s.calibrationLabel, hint: s.calibrationHint },
+    meta: [
+      { label: s.sizeOpen, value: `${c.book.w} × ${c.book.h} mm` },
+      { label: s.sizeFlap, value: `${c.flap.w} × ${c.flap.h} mm` },
+      { label: s.count, value: `${cut.length} ${s.piece}` },
+      { label: s.seamAllowance, value: `${seam} mm` },
+    ],
+    materials,
+    instructions,
+    warnings: openWarnings,
+    errors: options.errors ?? [],
+    footer: s.footer,
+    titles: {
+      ...(s.modulesLabel ? { modules: s.modulesLabel } : {}),
+      ...(s.materialLabel ? { materials: s.materialLabel } : {}),
+      ...(s.cutLabel ? { cut: s.cutLabel } : {}),
+      ...(s.pageMapLabel ? { map: s.pageMapLabel } : {}),
+      ...(s.instructionsLabel ? { instructions: s.instructionsLabel } : {}),
+      ...(s.warningsLabel ? { warnings: s.warningsLabel } : {}),
+      ...(s.errorsLabel ? { errors: s.errorsLabel } : {}),
+      ...(s.notesLabel ? { notes: s.notesLabel } : {}),
+    },
+    ...(s.noteText ? { noteText: s.noteText } : {}),
+    legend: s.legend,
+    ...(options.instructionsOnly ? { instructionsOnly: true } : {}),
+  };
+}
+
+const esc = (value: string): string => escapeHtml(value);
+
+/** Zelleninhalt: Volltext; der Browser bricht innerhalb der geplanten Zeilenhöhe um. */
+const cellHtml = (cell: PlanCell): string => esc(cell.text);
+
+function tableHtml(table: PlanTable, noteCol = false): string {
+  const cols = table.widthsMm
+    .map((w) => `<col style="width:${w.toFixed(2)}mm">`)
+    .join('');
+  const head = table.head.map((h) => `<th>${esc(h)}</th>`).join('');
+  const rows = table.rows
+    .map((row) => {
+      const cells = row.cells
+        .map(
+          (cell) =>
+            `<td style="font-size:${cell.sizePt}pt;line-height:${(cell.sizePt * 1.32).toFixed(2)}pt">${cellHtml(cell)}</td>`,
+        )
+        .join('');
+      return `<tr style="height:${row.heightMm.toFixed(2)}mm">${cells}</tr>`;
+    })
+    .join('');
+  return `<table class="cutlist${noteCol ? ' has-note' : ''}" style="table-layout:fixed"><colgroup>${cols}</colgroup><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function bulletsHtml(bullets: readonly PlanBullet[]): string {
+  const items = bullets
+    .map(
+      (b) =>
+        `<li class="${b.tone === 'error' ? 'error' : ''}" style="min-height:${b.heightMm.toFixed(2)}mm">${esc(b.text)}</li>`,
+    )
+    .join('');
+  return `<ul class="warning-list">${items}</ul>`;
+}
+
+function stepsHtml(steps: readonly PlanStep[]): string {
+  const items = steps
+    .map(
+      (s) =>
+        `<li style="min-height:${s.heightMm.toFixed(2)}mm"><b class="idx">${s.index}.</b> ${esc(s.text)}</li>`,
+    )
+    .join('');
+  return `<ol class="steps">${items}</ol>`;
+}
+
+function planBoxHtml(c: Construction, diagramLines: readonly string[]): string {
+  const plan = c.fabricPlan;
+  const svg =
+    plan && plan.pieces.length > 0
+      ? renderFabricPlanSvgMarkup(plan, (pl) => c.pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId)
+      : '';
+  return `<div class="plan-box" style="height:46mm">
+      ${svg}
+      <div class="plan-meta">${diagramLines.map((l) => esc(l)).join('<br>')}</div>
+    </div>`;
+}
+
+function tileHtml(c: Construction, page: PlanPage, footerHtml: string): string {
+  const payload = page.tile!;
+  const piece = c.pieces.find((p) => p.id === payload.pieceId)!;
+  const tile = payload.tile;
+  const G = PAGE.A4.glue;
+  const hasLeftGutter = tile.col > 0;
+  const hasTopGutter = tile.row > 0;
+  const win = {
+    x: tile.srcRect.x - (hasLeftGutter ? G : 0),
+    y: tile.srcRect.y - (hasTopGutter ? G : 0),
+    w: tile.srcRect.w + (hasLeftGutter ? G : 0),
+    h: tile.srcRect.h + (hasTopGutter ? G : 0),
+  };
+  const m = pieceVisualMarkings(piece);
+  const mark = (d: string, cls: string, extra = ''): string => (d ? `<path d="${d}" class="${cls}" ${extra}/>` : '');
+  return `<section class="page tile">
+    <div class="tilehead"><b>${esc(piece.id)} (${piece.count}×)</b><span>${esc(tile.label)} · ${tile.cols}×${tile.rows} · ${piece.w} × ${piece.h} mm</span></div>
+    <div class="tilebody">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="${win.x} ${win.y} ${win.w} ${win.h}" preserveAspectRatio="none" style="width:${win.w}mm;height:${win.h}mm">
+        ${mark(m.cutPath, 'cut', STYLE.cut)}
+        ${mark(m.sewPath, 'sew', STYLE.sew)}
+        ${mark(m.foldPath, 'fold', STYLE.fold)}
+        ${m.spinePaths.map((d) => mark(d, 'fold', STYLE.fold)).join('')}
+        ${m.crossPaths.map((d) => mark(d, 'fold', STYLE.fold)).join('')}
+        ${m.zipPaths.map((d) => mark(d, 'zip', `${STYLE.mark} stroke-dasharray="1.5 1.5"`)).join('')}
+        ${mark(m.grainPath, 'grain', STYLE.grain)}
+        ${m.placements
+          .map(
+            (pl) =>
+              `<rect x="${pl.rect.x}" y="${pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" class="mark" ${STYLE.mark} stroke-dasharray="2 2"/>` +
+              `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.2}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="3.2" fill="#555">${esc(pl.label)}</text>`,
+          )
+          .join('')}
+      </svg>
+    </div>
+    <div class="tilefoot">
+      <span>kleben: ${tile.row > 0 ? `↑ ${String.fromCharCode(65 + tile.col)}${tile.row}` : ''} ${tile.row < tile.rows - 1 ? `↓ ${String.fromCharCode(65 + tile.col)}${tile.row + 2}` : ''}</span>
+      <span>${tile.col > 0 ? `← ${String.fromCharCode(64 + tile.col)}${tile.row + 1}` : ''} ${tile.col < tile.cols - 1 ? `→ ${String.fromCharCode(66 + tile.col)}${tile.row + 1}` : ''}</span>
+    </div>
+    ${footerHtml}
+  </section>`;
+}
+
+/** Rendert den geplanten Druck. Der Renderer entscheidet nichts mehr über Seiten. */
+export function renderPrintHtml(
+  c: Construction,
+  plan: PagePlan,
+  content: ExportContent,
+  s: PrintStrings,
+  instructionsOnly = false,
+): string {
+  const total = plan.total;
+  const footerOf = (index: number): string =>
+    `<div class="footer">${esc(s.footer)}${s.footer ? ' · ' : ''}Seite ${index + 1} / ${total}</div>`;
+
+  const pages = plan.pages.map((page, index) => {
+    const footer = footerOf(index);
+    if (page.kind === 'tile') return tileHtml(c, page, footer);
+
+    const heading =
+      page.kind === 'cover' && page.cover
+        ? `<div class="kicker">${esc(page.cover.kicker)}</div>
+           <h1>${page.cover.titleLines.map((l) => esc(l)).join('<br>')}</h1>
+           <div class="meta">${page.cover.meta
+             .map((m) => `<div><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`)
+             .join('')}</div>
+           <div class="calibrate"><div class="cal-box"></div><div><b>${esc(
+             page.cover.calibration.label,
+           )}</b><p>${page.cover.calibration.hintLines.map((l) => esc(l)).join('<br>')}</p></div></div>
+           <div class="summary ${page.cover.summary.tone}">${esc(page.cover.summary.text)}</div>`
+        : `${index === 0 && instructionsOnly ? `<div class="kicker">${esc(content.kicker)}</div>` : ''}
+           <h2>${esc(page.title)}${page.continued ? ` · ${page.ordinal}` : ''}</h2>`;
+
+    const diagram = page.diagram ? planBoxHtml(c, page.diagram.metaLines) : '';
+    const table =
+      page.table && page.table.rows.length + page.table.head.length > 0 && (page.table.rows.length > 0 || page.cover)
+        ? tableHtml(page.table, page.table.head.length === 5)
+        : '';
+    const body =
+      page.bullets !== undefined
+        ? bulletsHtml(page.bullets)
+        : page.steps !== undefined
+          ? stepsHtml(page.steps)
+          : `${diagram}${table}`;
+    const hint =
+      page.kind === 'cut' && page.ordinal === 1 ? `<p class="hint">${esc(s.legend)}</p>` : '';
+    const intro = page.kind === 'warnings' && page.ordinal === 1 ? `<p class="warn-intro">${esc(s.warning)}</p>` : '';
+
+    const cls = `page ${pageClass(page.kind)}`;
+    return `<section class="${cls}">
+    ${heading}
+    ${intro}
+    ${body}
+    ${hint}
+    ${footer}
+  </section>`;
+  });
+
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${esc(s.title)}</title>
+<style>
+  @page { size: A4; margin: ${PAGE.A4.margin}mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: Helvetica, Arial, "Liberation Sans", sans-serif; }
+  /* Höhe fest, kein overflow:hidden (#99): Was geplant ist, passt; was nicht
+     passt, wird sichtbar und erzeugt eine Zusatzseite statt still zu verschwinden. */
+  .page { position: relative; width: ${PAGE.A4.w - 2 * PAGE.A4.margin}mm; height: ${PAGE.A4.h - 2 * PAGE.A4.margin}mm; padding: 0; margin: 0; page-break-after: always; break-after: page; page-break-inside: avoid; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 20pt; line-height: 1.32; margin: 0 0 2mm; letter-spacing: -0.02em; }
+  h2 { font-size: 13pt; line-height: 11mm; height: 11mm; margin: 0; letter-spacing: -0.01em; }
+  .kicker { font-size: 8pt; text-transform: uppercase; letter-spacing: .12em; color: #777; height: 5mm; margin: 0; }
+  .meta { display: flex; gap: 5mm; height: 16mm; margin: 0 0 0; }
+  .meta div { display: flex; flex-direction: column; font-size: 9pt; }
+  .meta span { color: #777; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .08em; }
+  .meta b { font-size: 12pt; }
+  .calibrate { display: flex; align-items: center; gap: 8mm; border: .3mm solid #111; padding: 2mm; height: 54mm; margin: 0; }
+  .cal-box { width: 50mm; height: 50mm; border: .3mm solid #111; flex: none; }
+  .calibrate p { font-size: 7.5pt; color: #444; margin: 1mm 0 0; }
+  .summary { font-size: 9pt; height: 8mm; margin: 0; }
+  .summary.error { color: #8c1b14; font-weight: 600; }
+  .warn-intro { font-size: 8.5pt; color: #555; margin: 0 0 3mm; }
+  .warning-list { margin: 0; padding-left: 6mm; font-size: 8.5pt; line-height: 1.32; }
+  .warning-list li { margin: 0 0 1.4mm; overflow-wrap: anywhere; }
+  .warning-list li.error { color: #8c1b14; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+  th { text-align: left; border-bottom: .3mm solid #111; padding: 1mm 1.2mm; height: 6mm; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; }
+  td { border-bottom: .15mm solid #ddd; padding: 0.7mm 1.2mm; vertical-align: top; overflow-wrap: anywhere; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plan-box { border: .2mm solid #ccc; padding: 2mm; margin: 0 0 3mm; background: #fff; overflow: visible; }
+  .plan-box svg { width: 100%; height: 33mm; display: block; }
+  .plan-meta { font-size: 7.5pt; color: #333; margin-top: 1mm; border-top: .15mm solid #e5e5e5; padding-top: 1mm; }
+  .hint { font-size: 8pt; color: #555; margin: 3mm 0 0; }
+  .tilehead { display: flex; justify-content: space-between; font-size: 8pt; height: 5mm; margin-bottom: 3mm; }
+  .tilebody { border: .2mm dashed #bbb; height: 258mm; overflow: hidden; }
+  .tilefoot { display: flex; justify-content: space-between; font-size: 7pt; color: #666; margin-top: 2mm; }
+  .footer { position: absolute; bottom: 0; left: 0; right: 0; font-size: 7pt; color: #888; border-top: .15mm solid #ddd; padding-top: 1.5mm; }
+  .steps { font-size: 8.5pt; padding-left: 6mm; margin: 0; }
+  .steps li { margin: 0 0 2.2mm; line-height: 1.32; }
+  .steps li .idx { display: inline-block; min-width: 6mm; }
+</style></head><body>${pages.join('\n')}</body></html>`;
+}
+
+function pageClass(kind: PageKind): string {
+  switch (kind) {
+    case 'cover':
+      return 'cover';
+    case 'warnings':
+      return 'warning-page';
+    case 'errors':
+      return 'error-page';
+    case 'notes':
+      return 'note-page';
+    case 'tile':
+      return 'tile';
+    default:
+      return kind;
+  }
+}
+
 export function buildPrintHtml(
   c: Construction,
   projectName: string,
@@ -592,256 +922,11 @@ export function buildPrintHtml(
   materials: readonly PrintLine[],
   instructions: readonly { readonly index: number; readonly phase: string; readonly text: string }[],
   openWarnings: readonly string[],
-  options: { readonly instructionsOnly?: boolean } = {},
+  options: { readonly instructionsOnly?: boolean; readonly errors?: readonly string[] } = {},
 ): string {
-  const cut = c.pieces.filter((p) => p.kind === 'cut');
-  const pages: string[] = [];
-
-  if (!options.instructionsOnly) {
-    // Seite 1 — Deckblatt + Kalibrierung. Modul-Tabelle wird bei Bedarf
-    // paginiert (#99): 1 `.page` = 1 Blatt, kein unkontrollierter Überlauf.
-    const modRowHtml = (m: Construction['modules'][number]) =>
-      `<tr><td>${escapeHtml(m.typeId)}</td><td>${escapeHtml(m.summary)}</td><td class="num">${m.parametric.outerWidthMm} × ${m.parametric.outerHeightMm} mm</td><td class="num">${m.parametric.usableWidthMm} × ${m.parametric.usableHeightMm} mm</td><td class="num">${m.parametric.capacity.current}/${m.parametric.capacity.maxAtCurrentSize}</td></tr>`;
-    const modHead = `<table class="cutlist"><thead><tr><th>Modul</th><th>Auslegung</th><th>Außenmaß</th><th>Nutzmaß</th><th>Kapazität</th></tr></thead><tbody>`;
-    const modChunks = chunk(c.modules, PRINT_PAGE_CAPS.coverModules);
-    modChunks.forEach((mods, mi) => {
-      const modRows = mods.map(modRowHtml).join('');
-      pages.push(`<section class="page cover">
-    <div class="kicker">${escapeHtml(s.projectLabel)}</div>
-    <h1>${mi === 0 ? escapeHtml(projectName) : `${escapeHtml(projectName)} · ${mi + 1}`}</h1>
-    ${mi === 0 ? `<div class="meta">
-      <div><span>${escapeHtml(s.sizeOpen)}</span><b>${c.book.w} × ${c.book.h} mm</b></div>
-      <div><span>${escapeHtml(s.sizeFlap)}</span><b>${c.flap.w} × ${c.flap.h} mm</b></div>
-      <div><span>${escapeHtml(s.count)}</span><b>${cut.length} ${escapeHtml(s.piece)}</b></div>
-      <div><span>${escapeHtml(s.seamAllowance)}</span><b>${c.pieces[0] ? Math.round((c.pieces[0].w - c.pieces[0].netW) / 2) : 0} mm</b></div>
-    </div>
-    <div class="calibrate">
-      <div class="cal-box"></div>
-      <div>
-        <b>${escapeHtml(s.calibrationLabel)}</b>
-        <p>${escapeHtml(s.calibrationHint)}</p>
-      </div>
-    </div>` : ''}
-    ${modRows ? `${modHead}${modRows}</tbody></table>` : ''}
-    <div class="footer">${escapeHtml(s.footer)}</div>
-  </section>`);
-    });
-
-    // Hinweise erhalten eigene, kontrolliert paginierte Seiten. Eine lange
-    // Warnung darf nie unbemerkt vom Deckblatt abgeschnitten werden (#99/#100).
-    chunk(openWarnings, PRINT_PAGE_CAPS.warnings).forEach((part, wi) => {
-      if (part.length === 0) return;
-      pages.push(`<section class="page warning-page">
-        <h2>${escapeHtml(s.warning)}${wi > 0 ? ` · ${wi + 1}` : ''}</h2>
-        <ul class="warning-list">${part.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
-        <div class="footer">${escapeHtml(s.footer)}</div>
-      </section>`);
-    });
-
-    // Materialliste — paginiert nach Zeilenkapazität (#99)
-    const matHead = `<thead><tr><th>${escapeHtml(s.materialLabel)}</th><th>${escapeHtml(s.size)}</th><th></th><th>${escapeHtml(s.grain)}</th></tr></thead>`;
-    for (const part of chunk(materials, PRINT_PAGE_CAPS.materials)) {
-      pages.push(`<section class="page">
-    <h2>${escapeHtml(s.materialLabel)}</h2>
-    <table class="material">
-      ${matHead}
-      <tbody>
-      ${part
-        .map(
-          (m) => `<tr>
-          <td>${escapeHtml(m.label)}</td>
-          <td class="num">${escapeHtml(m.amount)}</td>
-          <td class="cert ${m.certainty === 'exact' ? 'exact' : 'est'}">${escapeHtml(m.certainty === 'exact' ? s.materialExact : s.materialEstimated)}</td>
-          <td class="basis">${escapeHtml(m.basis)}</td>
-        </tr>`,
-        )
-        .join('')}
-      </tbody>
-    </table>
-  </section>`);
-    }
-
-    // Seite 3 — Zuschnittübersicht (inkl. maßstäblichem 2D-Zuschnittplan aus derselben Quelle)
-    const planMarkup =
-      c.fabricPlan && c.fabricPlan.pieces.length > 0
-        ? `<div class="plan-box">
-            ${renderFabricPlanSvgMarkup(c.fabricPlan, (pl) => c.pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId)}
-            <div class="plan-meta">
-              ${c.fabricPlan.valid
-                ? `Netto-Stoffhöhe: <b>${c.fabricPlan.usedHeightMm} mm (${c.fabricPlan.rawMeters.toFixed(2).replace('.', ',')} m)</b> ·
-              Kaufreserve (+${c.fabricPlan.wastePct} %): <b>+${c.fabricPlan.reserveMeters.toFixed(2).replace('.', ',')} m</b> ·
-              Kaufempfehlung: <b>${c.fabricPlan.meters.toFixed(2).replace('.', ',')} m</b> ·
-              Ausnutzung: <b>${c.fabricPlan.utilizationPct.toFixed(1).replace('.', ',')} %</b>`
-                : `<b>Stoffplan ungültig — mindestens ein Teil passt auf diese Bahn nicht; keine Kaufmenge anzeigbar.</b>`}
-            </div>
-          </div>`
-        : '';
-    // #113: Der Bearbeitungshinweis ist Teil der Zuschnittinformation — er wird
-    // in derselben Zeile ausgegeben, damit er beim Zuschneiden ankommt und nicht
-    // nur in der Bildschirmansicht existiert.
-    const noteOf = (p: ComputedPiece): string => {
-      if (!p.noteKey || !s.noteText) return '';
-      const txt = s.noteText(p.noteKey);
-      return txt === p.noteKey ? '' : txt;
-    };
-    const cutRowHtml = (p: ComputedPiece) => {
-      const note = noteOf(p);
-      return `<tr><td>${escapeHtml(p.id)}</td><td class="num">${p.count}×</td><td class="num">${p.w} × ${p.h} mm</td><td>${p.grain === 'lengthwise' ? 'längs' : p.grain === 'crosswise' ? 'quer' : '—'}</td>${note ? `<td class="note">${escapeHtml(note)}</td>` : '<td></td>'}</tr>`;
-    };
-    const cutHead = `<thead><tr><th>${escapeHtml(s.piece)}</th><th>${escapeHtml(s.count)}</th><th>${escapeHtml(s.size)}</th><th>${escapeHtml(s.grain)}</th>${s.note ? `<th>${escapeHtml(s.note)}</th>` : ''}</tr></thead>`;
-    chunk(cut, PRINT_PAGE_CAPS.cutRows).forEach((part, ci) => {
-      pages.push(`<section class="page">
-      <h2>${escapeHtml(s.cutLabel)}</h2>
-      ${ci === 0 ? planMarkup : ''}
-      <table class="cutlist">
-        ${cutHead}
-        <tbody>${part.map(cutRowHtml).join('')}</tbody>
-      </table>
-      ${ci === 0 ? `<p class="hint">${escapeHtml(s.legend)}</p>` : ''}
-    </section>`);
-    });
-
-    // Seitenübersicht / Klebematrix — paginiert (#99)
-    const mapRowHtml = (p: ComputedPiece) => {
-      const tiles = tilePiece(p);
-      return `<tr><td>${escapeHtml(p.id)}</td><td class="num">${p.w} × ${p.h} mm</td><td class="num">${tiles.map((t) => t.label).join(', ')}</td></tr>`;
-    };
-    for (const part of chunk(cut, PRINT_PAGE_CAPS.mapRows)) {
-      pages.push(`<section class="page">
-      <h2>${escapeHtml(s.pageMapLabel)}</h2>
-      <table class="cutlist"><thead><tr><th>${escapeHtml(s.piece)}</th><th>${escapeHtml(s.size)}</th><th>${escapeHtml(s.glue)}</th></tr></thead>
-      <tbody>${part.map(mapRowHtml).join('')}</tbody></table>
-    </section>`);
-    }
-
-    // Tiled pages
-    for (const piece of cut) {
-      const hasSA = piece.netW < piece.w || piece.netH < piece.h;
-      const netRadius = Math.max(0, piece.radius - Math.min(piece.netRect.x, piece.netRect.y));
-      const foldLine =
-        piece.foldEdge === 'top'
-          ? `<path d="M2,0 H${piece.w - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`
-          : piece.foldEdge === 'bottom'
-            ? `<path d="M2,${piece.h} H${piece.w - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`
-            : piece.foldEdge === 'left'
-              ? `<path d="M0,2 V${piece.h - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`
-              : piece.foldEdge === 'right'
-                ? `<path d="M${piece.w},2 V${piece.h - 2}" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`
-                : '';
-      const grainLine =
-        piece.grain === 'crosswise'
-          ? `<path d="M8,${piece.h / 2} H${Math.max(12, piece.w - 8)}" fill="none" stroke="#111" stroke-width="0.25"/>`
-          : piece.grain === 'lengthwise'
-            ? `<path d="M${piece.w / 2},4 V${Math.max(8, piece.h - 4)}" fill="none" stroke="#111" stroke-width="0.25"/>`
-            : '';
-
-      for (const tile of tilePiece(piece)) {
-        // Vollständige Markierungen der Druckkachel (#87): Falz, Bund, Quer-,
-        // RV- und Fadenlauf-Linien plus Platzierungsfelder — identisch zur
-        // interaktiven Ansicht (gleiche Felder, gleiche Klassen).
-        const markLines =
-          foldLine +
-          grainLine +
-          (piece.spineLines ?? []).map((sx) => `<path d="M${sx},2 V${piece.h - 2}" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`).join('') +
-          (piece.crossLines ?? []).map((cy) => `<path d="M2,${cy} H${piece.w - 2}" class="fold" fill="none" stroke="#9a9a9a" stroke-width="0.3" stroke-dasharray="6 2 1 2"/>`).join('') +
-          (piece.zipV ?? []).map((zx) => `<path d="M${zx},2 V${piece.h - 2}" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>`).join('') +
-          (piece.zipH ?? []).map((zy) => `<path d="M2,${zy} H${piece.w - 2}" class="zip" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.5 1.5"/>`).join('');
-        pages.push(`<section class="page tile">
-          <div class="tilehead"><b>${escapeHtml(piece.id)} (${piece.count}×)</b><span>${tile.label} · ${tile.cols}×${tile.rows}</span></div>
-          <div class="tilebody">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="${tile.srcRect.x} ${tile.srcRect.y} ${tile.srcRect.w} ${tile.srcRect.h}" preserveAspectRatio="none" style="width:${tile.srcRect.w}mm;height:${tile.srcRect.h}mm">
-              <g transform="translate(0,0)">
-                <path d="${piece.cutPoly && piece.cutPoly.length >= 3 ? polygonPath(piece.cutPoly.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) }))) : roundedRectPath({ x: asMm(0), y: asMm(0), w: piece.w, h: piece.h }, piece.radius)}" fill="none" stroke="#111" stroke-width="0.4"/>
-                ${hasSA ? `<path d="${piece.poly && piece.poly.length >= 3 ? polygonPath(piece.poly.map((pt) => ({ x: asMm(pt.x), y: asMm(pt.y) }))) : roundedRectPath(piece.netRect, netRadius)}" fill="none" stroke="#8a8a8a" stroke-width="0.25" stroke-dasharray="3 2"/>` : ''}
-                ${markLines}
-                ${(piece.placements ?? [])
-                  .map(
-                    (pl) =>
-                      `<rect x="${pl.rect.x}" y="${pl.rect.y}" width="${pl.rect.w}" height="${pl.rect.h}" fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="2 2"/>` +
-                      `<text x="${pl.rect.x + pl.rect.w / 2}" y="${pl.rect.y + pl.rect.h / 2 + 1.6}" text-anchor="middle" font-size="3.2" fill="#555">${escapeHtml(pl.label)}</text>`,
-                  )
-                  .join('')}
-              </g>
-            </svg>
-          </div>
-          <div class="tilefoot">
-            <span>${escapeHtml(s.glue)}: ${tile.row > 0 ? `↑ ${String.fromCharCode(65 + tile.col)}${tile.row}` : ''} ${tile.row < tile.rows - 1 ? `↓ ${String.fromCharCode(65 + tile.col)}${tile.row + 2}` : ''}</span>
-            <span>${tile.col > 0 ? `← ${String.fromCharCode(64 + tile.col)}${tile.row + 1}` : ''} ${tile.col < tile.cols - 1 ? `→ ${String.fromCharCode(66 + tile.col)}${tile.row + 1}` : ''}</span>
-          </div>
-          <div class="footer">${escapeHtml(s.footer)}</div>
-        </section>`);
-      }
-    }
-  }
-
-  // Bearbeitungshinweise (#113): Hinweise an Teilen, die NICHT im Zuschnitt
-  // stehen (Garnlängen, Kanalteilung usw.), hätten sonst keinen sichtbaren
-  // Konsumenten im Druck. Sie erhalten eine eigene, paginierte Seite.
-  if (!options.instructionsOnly && s.noteText && s.note) {
-    const lines = printableNoteTexts(c, cut, s.noteText);
-    chunk(lines, PRINT_PAGE_CAPS.warnings).forEach((part, ni) => {
-      if (part.length === 0) return;
-      pages.push(`<section class="page note-page">
-    <h2>${escapeHtml(s.note ?? '')}${ni > 0 ? ` · ${ni + 1}` : ''}</h2>
-    <ul class="warning-list">${part.map((txt) => `<li>${escapeHtml(txt)}</li>`).join('')}</ul>
-    <div class="footer">${escapeHtml(s.footer)}</div>
-  </section>`);
-    });
-  }
-
-  // Anleitung — paginiert (#99): große Projekte erzeugen so viele
-  // `.page`-Abschnitte wie Blattseiten, nie einen Überlauf.
-  chunk(instructions, PRINT_PAGE_CAPS.instructions).forEach((part, ii) => {
-    pages.push(`<section class="page">
-    ${options.instructionsOnly && ii === 0 ? `<div class="kicker">${escapeHtml(projectName)}</div>` : ''}
-    <h2>${escapeHtml(s.instructionsLabel)}${ii > 0 ? ` · ${ii + 1}` : ''}</h2>
-    <ol class="steps">
-      ${part.map((i) => `<li><span class="ph">${escapeHtml(i.phase)}</span> ${escapeHtml(i.text)}</li>`).join('')}
-    </ol>
-    <div class="footer">${escapeHtml(s.footer)}</div>
-  </section>`);
-  });
-
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(s.title)}</title>
-<style>
-  @page { size: A4; margin: ${PAGE.A4.margin}mm; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: Helvetica, Arial, sans-serif; }
-  .page { position: relative; width: ${PAGE.A4.w - 2 * PAGE.A4.margin}mm; min-height: ${PAGE.A4.h - 2 * PAGE.A4.margin}mm; padding: 0; page-break-after: always; break-after: page; }
-  .page:last-child { page-break-after: auto; }
-  h1 { font-size: 22pt; margin: 2mm 0 6mm; letter-spacing: -0.02em; }
-  h2 { font-size: 13pt; margin: 0 0 5mm; letter-spacing: -0.01em; }
-  .kicker { font-size: 8pt; text-transform: uppercase; letter-spacing: .12em; color: #777; margin-top: 8mm; }
-  .meta { display: flex; gap: 12mm; margin-bottom: 14mm; }
-  .meta div { display: flex; flex-direction: column; font-size: 9pt; }
-  .meta span { color: #777; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .08em; }
-  .meta b { font-size: 12pt; }
-  .calibrate { display: flex; align-items: center; gap: 8mm; border: .3mm solid #111; padding: 5mm; margin-bottom: 10mm; }
-  .cal-box { width: 50mm; height: 50mm; border: .3mm solid #111; flex: none; }
-  .calibrate p { font-size: 8pt; color: #444; margin: 2mm 0 0; max-width: 90mm; }
-  .warning-list { margin: 0; padding-left: 6mm; font-size: 9pt; line-height: 1.4; }
-  .warning-list li { margin: 0 0 3mm; overflow-wrap: anywhere; }
-  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
-  th { text-align: left; border-bottom: .3mm solid #111; padding: 2mm 1mm; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; }
-  td { border-bottom: .15mm solid #ddd; padding: 2mm 1mm; vertical-align: top; }
-  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .cert { font-size: 7pt; text-transform: uppercase; letter-spacing: .06em; }
-  .cert.est { color: #8a6d00; }
-  .cert.exact { color: #0a6b3d; }
-  .basis { color: #666; font-size: 7.5pt; }
-  .plan-box { border: .2mm solid #ccc; padding: 2.5mm; margin-bottom: 4mm; background: #fff; }
-  .plan-box svg { width: 100%; max-height: 82mm; height: auto; display: block; }
-  .plan-meta { font-size: 7.5pt; color: #333; margin-top: 2mm; border-top: .15mm solid #e5e5e5; padding-top: 1.5mm; }
-  .hint { font-size: 8pt; color: #555; margin-top: 6mm; }
-  .page { overflow: hidden; }
-  .tilehead { display: flex; justify-content: space-between; font-size: 8pt; margin-bottom: 3mm; }
-  .tilebody { border: .2mm dashed #bbb; overflow: hidden; }
-  .tilefoot { display: flex; justify-content: space-between; font-size: 7pt; color: #666; margin-top: 2mm; }
-  .footer { position: absolute; bottom: 0; left: 0; right: 0; font-size: 7pt; color: #888; border-top: .15mm solid #ddd; padding-top: 1.5mm; }
-  .steps { font-size: 9pt; padding-left: 6mm; }
-  .steps li { margin-bottom: 3mm; line-height: 1.45; }
-  .ph { display: inline-block; font-size: 6.5pt; text-transform: uppercase; letter-spacing: .08em; color: #fff; background: #111; padding: .6mm 1.6mm; margin-right: 2mm; }
-</style></head><body>${pages.join('\n')}</body></html>`;
+  const input = printInput(c, projectName, s, materials, instructions, openWarnings, options);
+  const content = buildExportContent(c, input);
+  return renderPrintHtml(c, planPages(content), content, s, options.instructionsOnly === true);
 }
 
 export function escapeHtml(s: string): string {

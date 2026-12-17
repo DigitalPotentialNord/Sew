@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { inflateSync } from 'node:zlib';
+import { winAnsiDecode } from './support/pdf-inspect';
 import { construct, type Construction, type Project } from '../core/construction';
 import { buildTemplate, blankProject } from '../core/project';
 import { moduleDef } from '../core/modules';
@@ -20,8 +21,8 @@ import {
   pieceVisualMarkings,
   tilePiece,
   toSvg,
-  totalPages,
-  PRINT_PAGE_CAPS,
+  printInput,
+  printPageCount,
   type PrintStrings,
 } from '../core/export';
 import { buildPdf, safe } from '../core/pdf';
@@ -63,16 +64,20 @@ const PRINT_STRINGS: PrintStrings = {
 };
 
 function printHtml(c: Construction, instructions?: number): string {
-  return buildPrintHtml(
-    c,
-    'Phase4-Test',
-    PRINT_STRINGS,
-    c.materials.map((m) => ({ label: m.labelKey, amount: m.display ?? `${m.amount}`, certainty: m.certainty, basis: m.basisKey })),
-    c.operations
-      .slice(0, instructions)
-      .map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
-    [],
-  );
+  return buildPrintHtml(c, 'Phase4-Test', PRINT_STRINGS, printMaterials(c), printInstructions(c, instructions), []);
+}
+
+function printMaterials(c: Construction): { label: string; amount: string; certainty: string; basis: string }[] {
+  return c.materials.map((m) => ({ label: m.labelKey, amount: m.display ?? `${m.amount}`, certainty: m.certainty, basis: m.basisKey }));
+}
+
+function printInstructions(c: Construction, limit?: number): { index: number; phase: string; text: string }[] {
+  return c.operations.slice(0, limit).map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey }));
+}
+
+/** Seitenzahl des gedruckten Dokuments — aus demselben Plan wie das HTML. */
+function plannedPages(c: Construction, warnings: readonly string[] = [], limit?: number): number {
+  return printPageCount(c, printInput(c, 'Phase4-Test', PRINT_STRINGS, printMaterials(c), printInstructions(c, limit), warnings));
 }
 
 /** Extrahiert den sichtbaren Text aus einem pdf-lib-PDF (Hex-Tj-Strings, WinAnsi). */
@@ -85,7 +90,10 @@ export function pdfText(bytes: Uint8Array): string {
     try {
       const dec = inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1');
       for (const hm of dec.matchAll(/<([0-9A-Fa-f\s]+)>\s*Tj/g)) {
-        out.push(Buffer.from(hm[1]!.replace(/\s+/g, ''), 'hex').toString('latin1'));
+        const digits = hm[1]!.replace(/\s+/g, '');
+        const codes: number[] = [];
+        for (let i = 0; i < digits.length; i += 2) codes.push(parseInt(digits.slice(i, i + 2), 16));
+        out.push(winAnsiDecode(codes));
       }
     } catch {
       /* kein Flate-Stream */
@@ -100,10 +108,7 @@ function pdfStringsFor(c: Construction, extra: Partial<Parameters<typeof buildPd
     subtitle: 'Organizer Studio',
     calibration: '50 mm',
     calibrationHint: 'Messen.',
-    materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? `${m.amount}`, certainty: m.certainty })),
-    cutList: c.pieces
-      .filter((p) => p.kind === 'cut')
-      .map((p) => ({ label: p.id, size: `${p.w} x ${p.h}`, count: `${p.count}x`, tiles: '1' })),
+    materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? `${m.amount}`, certainty: m.certainty, basis: m.basisKey })),
     instructions: c.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
     footer: 'Footer',
     piece: 'Teile',
@@ -443,12 +448,12 @@ describe('#87/#113 — dieselben Markierungen in Ansicht, SVG, Druck und PDF', (
 // ─── #99/#101: Paginierung — Sektionen == Blätter, keine Kappung ─────────────
 
 describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () => {
-  it('alle 12 Formen: HTML-Abschnitte == totalPages', () => {
+  it('alle 12 Formen: HTML-Abschnitte == Seitenplan', () => {
     for (const form of FORM_IDS) {
       const c = construct({ ...blankProject(`t-${form}`), base: defaultDimsFor(form) });
       const html = printHtml(c);
       const sections = (html.match(/<section class="page/g) ?? []).length;
-      expect(sections, form).toBe(totalPages(c));
+      expect(sections, form).toBe(plannedPages(c));
     }
   });
 
@@ -463,13 +468,12 @@ describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () 
     const c = construct(many);
     const html = printHtml(c);
     const sections = (html.match(/<section class="page/g) ?? []).length;
-    expect(sections).toBe(totalPages(c, 0, t));
-    // Anleitungsseiten: je Seite höchstens PRINT_PAGE_CAPS.instructions Schritte
+    expect(sections).toBe(plannedPages(c));
+    // Anleitungsseiten: Fortsetzungen, kein Schritt geht verloren (#99)
     const stepPages = html.split(/<ol class="steps">([\s\S]*?)<\/ol>/g).filter((_, i) => i % 2 === 1);
     expect(stepPages.length).toBeGreaterThan(1);
-    for (const page of stepPages) {
-      expect((page.match(/<li>/g) ?? []).length).toBeLessThanOrEqual(PRINT_PAGE_CAPS.instructions);
-    }
+    const rendered = stepPages.reduce((n, page) => n + (page.match(/<li[\s>]/g) ?? []).length, 0);
+    expect(rendered).toBe(c.operations.length);
   });
 
   it('viele Warnungen paginieren vollständig und zählen zur Soll-Seitenzahl', () => {
@@ -485,8 +489,9 @@ describe('#99/#101 — Druck-Paginierung ist kontrolliert und vollständig', () 
       c.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
       warnings,
     );
-    expect((html.match(/class="page warning-page"/g) ?? []).length).toBe(Math.ceil(warnings.length / PRINT_PAGE_CAPS.warnings));
-    expect((html.match(/<section class="page/g) ?? []).length).toBe(totalPages(c, warnings.length, t));
+    const warningPages = (html.match(/class="page warning-page"/g) ?? []).length;
+    expect(warningPages).toBeGreaterThanOrEqual(1);
+    expect((html.match(/<section class="page/g) ?? []).length).toBe(plannedPages(c, warnings));
     for (const warning of warnings) expect(html).toContain(warning);
   });
 });
@@ -511,8 +516,11 @@ describe('#97/#98/#100/#101 — PDF ist deterministisch, unicode-sicher, ehrlich
   });
 
   it('#97 fachliche Zeichen werden transliteriert, nie zu „?“', () => {
-    expect(safe('≥ 8 ≤ 10 ↔ Ø ⌀ × · – — →')).toBe('>= 8 <= 10 <-> Ø Ø x - - - ->');
-    expect(safe('≥ ≤ ↔')).not.toContain('?');
+    // cp1252-Zeichen bleiben erhalten (×, ·, –, —), nur echte Fremdzeichen
+    // werden bedeutungserhaltend ersetzt.
+    expect(safe('≥ 8 ≤ 10 ↔ Ø ⌀ × · – — →')).toBe('>= 8 <= 10 <-> Ø Ø × · – — ->');
+    expect(safe('≥ ≤ ↔ π')).not.toContain('?');
+    expect(safe('π · r²')).toBe('Pi · r²');
   });
 
   it('#97 PDF-Text enthält >= statt ?, und Ø bleibt erhalten', async () => {
@@ -529,7 +537,7 @@ describe('#97/#98/#100/#101 — PDF ist deterministisch, unicode-sicher, ehrlich
     const withWarn = await buildPdf(c, pdfStringsFor(c, { warnings: ['[Hinweis] V-G-99 · M01 — Testwarnung XYZ'] }));
     const txt = pdfText(withWarn.bytes);
     expect(txt).toContain('Testwarnung XYZ');
-    expect(txt).toContain('1 Hinweise');
+    expect(txt).toContain('1 Hinweis —');
     const without = await buildPdf(c, pdfStringsFor(c, { warnings: [] }));
     const txt2 = pdfText(without.bytes);
     expect(txt2).not.toContain('Testwarnung XYZ');
@@ -548,7 +556,7 @@ describe('#97/#98/#100/#101 — PDF ist deterministisch, unicode-sicher, ehrlich
     const txt = pdfText(bytes);
     // Jedes Modul hat eine eigene Breiten-Angabe in der Auslegungszeile.
     for (let i = 0; i < 20; i++) {
-      expect(txt, `Modul ${i} (breite ${60 + i})`).toContain(`${60 + i}x`);
+      expect(txt, `Modul ${i} (breite ${60 + i})`).toContain(`${60 + i} ×`);
     }
   });
 });
