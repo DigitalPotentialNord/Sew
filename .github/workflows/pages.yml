@@ -1,6 +1,6 @@
 # Deploy nach GitHub Pages (testweise).
 # Baut die App mit Base-Pfad /Sew/ und deployt app/dist auf GitHub Pages.
-# Trigger: Push auf main (nach Merge) + manuell (workflow_dispatch).
+# Trigger: PR-Build ohne Deploy; Deploy nach erfolgreicher CI auf main oder manuell.
 name: Deploy to GitHub Pages
 
 on:
@@ -11,6 +11,7 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -18,14 +19,14 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'deploy' }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build (base /Sew/)
-    # Nur nach erfolgreichem CI-Lauf (oder manuellem workflow_dispatch) ausführen.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # PRs bauen nur ein Artefakt; produktiver Deploy erst nach erfolgreicher CI oder manuell.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,16 +54,18 @@ jobs:
           VITE_BASE_PATH: /Sew/
 
       - name: Pages konfigurieren
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0 (Pinned)
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0 (Pinned)
 
       - name: Pages-Artefakt hochladen
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1 (Pinned)
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1 (Pinned)
         with:
           path: app/dist
+          include-hidden-files: true
 
   deploy:
     name: Deploy
     needs: build
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

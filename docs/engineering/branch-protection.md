@@ -1,6 +1,6 @@
 # Branch-Schutz `main` — Soll-Konfiguration, Umsetzung, Prüfung
 
-Stand: 27.11.2026 · Repository: `DigitalPotentialNord/Sew` · Ziel-Branch: `main`
+Sollbeschreibung; Live-Zustand stets über §4 prüfen. Repository: `DigitalPotentialNord/Sew` · Ziel-Branch: `main`
 
 Dieses Dokument ist die verbindliche Beschreibung des Schutzes für `main`. Es hält
 fest, **was** geschützt werden soll, **warum** genau diese Prüfungen Pflicht sind,
@@ -12,7 +12,7 @@ Der Soll-Zustand ist versioniert und in drei Stufen abgesichert:
 | --- | --- |
 | [`.github/rulesets/protect-main.json`](../../.github/rulesets/protect-main.json) | Soll-Zustand des Rulesets `Protect main` |
 | [`.github/rulesets/apply-protect-main.sh`](../../.github/rulesets/apply-protect-main.sh) | anwenden (`apply`) bzw. prüfen (`--verify`), idempotent |
-| [`.github/rulesets/selftest.sh`](../../.github/rulesets/selftest.sh) | 35 Prüfungen der Prüflogik, ohne GitHub (Stub) |
+| [`.github/rulesets/selftest.sh`](../../.github/rulesets/selftest.sh) | Prüfungen der Prüflogik, ohne GitHub (Stub) |
 | [`.github/rulesets/schema-check.py`](../../.github/rulesets/schema-check.py) | Payload gegen das **offizielle GitHub-Schema**, 9 Negativ-Kontrollen |
 | [`.github/rulesets/ruleset-schema.json`](../../.github/rulesets/ruleset-schema.json) | der geprüfte Schema-Auszug (dereferenziert, mit Herkunftsangabe) |
 | [`.github/workflows/guard-branch-protection.yml`](../../.github/workflows/guard-branch-protection.yml) | Wächter im CI, selbst Pflicht-Check |
@@ -77,8 +77,7 @@ eingetragen.
 
 **Nicht als Pflicht-Check eingetragen** (bewusst):
 
-- `Build (base /Sew/)`, `Deploy` (`pages.yml`) — laufen nur bei Push auf `main`,
-  nicht bei Pull Requests, und sind Deployment, kein Qualitäts-Gate.
+- `Build (base /Sew/)` (`pages.yml`) prüft den Pages-Build auch im PR, ist aber kein Pflicht-Check; `Deploy` läuft nicht bei Pull Requests.
 - `Dependabot` — stammt nicht aus den eigenen Workflows, ist kein Gate.
 
 ### 2.3 Warum diese Checks zuverlässig sind
@@ -140,6 +139,31 @@ Zwei Ebenen, beide nötig:
 ---
 
 ## 3. Anwenden
+
+### Aktuelle Übergabe an den Repository-Owner (17.12.2026)
+
+Die Leseabfrage `GET /rulesets` liefert `[]`, `GET /rules/branches/main`
+liefert `[]`, und `GET /branches/main` meldet `protected: false`. Die
+Detailabfrage der klassischen Branch-Protection wurde mit HTTP 403 verweigert;
+damit ist deren Detailkonfiguration nicht einsehbar. Repo-weit sind alle drei
+Merge-Verfahren erlaubt. Der Ruleset-Wächter bleibt beim Bootstrap ohne wirksame
+Regeln bewusst grün – das ist **kein** Nachweis von Schutz. Der Schreibversuch
+auf das Ruleset wurde mit `Resource not accessible by integration` (HTTP 403)
+abgewiesen; die angezeigte Repository-Rolle allein belegt nicht `Administration:
+write` für das Arena-Installationstoken. Keine weiteren Schreibversuche ohne
+geänderte Berechtigung.
+
+Owner-Vorgehen: Vorher in der Liste der Check-Runs auf aktuellem `main` die drei
+Check-Namen aus §2.2 prüfen und etwaige bestehende klassische Schutzregeln in
+*Settings → Branches* prüfen. Danach die Felder in §3.2 setzen; Admin-Bypass
+**Always** ist ausschließlich für Notfälle vorgesehen. Regeln speichern, dann
+`GET /rules/branches/main` und `./.github/rulesets/apply-protect-main.sh --verify`
+ausführen und alle Abweichungen behandeln (einschließlich der repo-weiten
+Merge-Einstellungen). Ein Token ohne passende Leserechte kann die Bypass-Liste
+nicht belegen; der Owner muss sie zusätzlich im UI oder mit berechtigtem Token
+prüfen. Erst nach sichtbarer Wirkung den Workflow *Branch-Schutz-Wächter* über
+`workflow_dispatch` auf `main` erneut ausführen und dessen Ergebnis prüfen.
+Ein grüner Bootstrap-Lauf oder nur die gespeicherte Soll-Datei genügt nicht.
 
 ### 3.1 Mit ausreichenden Berechtigungen
 
@@ -244,7 +268,7 @@ durch eine falsche Pflichtangabe jeden PR blockiert. Beides fängt
 | `npm run size` (Bundle-Budget) wird aus `ci.yml` entfernt | Wächter prüft die sechs Gate-Schritte auf Existenz → rot |
 | Ein Job in den Workflows wird umbenannt | Wächter vergleicht Job-Namen über **alle** Workflow-Dateien → rot |
 | Ruleset im UI abgeschwächt (Regel aus, Bypass erweitert) | `--verify` und Wirkungsprüfung → rot, sobald das Ruleset aktiv ist |
-| Ein Pflicht-Check ist auf `main` noch nie gelaufen | `apply-protect-main.sh` meldet das, **bevor** es eingetragen wird (§4.4) |
+| Ein Pflicht-Check ist auf `main` noch nie gelaufen | `apply-protect-main.sh --verify` meldet das nach dem Lesen (§4.4); vor dem Anwenden separat prüfen |
 
 Seine Prüflogik ist mit `selftest.sh` selbst getestet — inklusive der
 Gegenprobe, dass jede Abweichung wirklich erkannt wird.
@@ -258,9 +282,10 @@ existiert.** Erfüllt wird das durch die Reihenfolge:
 1. `guard-branch-protection.yml` läuft schon bei **jedem Pull Request**, bevor
    das Ruleset existiert — der Check-Name ist also ab dem Merge dieses PRs auf
    `main` vorhanden.
-2. `apply-protect-main.sh` prüft vor dem Eintragen, ob jeder Pflicht-Check im
-   Check-Run-Verlauf des aktuellen `main`-Commits vorkommt; sonst verweigert es
-   mit Exit 2.
+2. Vor dem Anwenden muss der Owner die Check-Runs des aktuellen `main`-Commits
+   separat prüfen (`gh api repos/DigitalPotentialNord/Sew/commits/main/check-runs`):
+   Das Skript prüft die Checks **erst nach dem Anlegen/Aktualisieren** und meldet
+   fehlende Checks dann als Abweichung. Es ersetzt keine Vorabprüfung.
 3. Solange das Ruleset noch nicht aktiv ist (0 wirksame Regeln), meldet der
    Wächter die Regel-Prüfungen als „noch nicht angewendet" und bleibt grün —
    er blockiert also nicht seinen eigenen ersten Merge.
