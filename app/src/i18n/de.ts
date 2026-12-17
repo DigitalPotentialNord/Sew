@@ -780,7 +780,7 @@ export const de = {
   'landing.use': 'Etui gestalten',
   'landing.useProject': 'Projekt öffnen',
   'landing.openEditor': 'Projekt fortsetzen',
-  'landing.resume': 'Aktuelles Projekt im Arbeitsbereich fortsetzen',
+  'landing.resume': 'Projekt fortsetzen – aktuelles Projekt im Arbeitsbereich',
   'landing.foot': 'Die geöffneten Ansichten zeigen die tatsächlichen Flächen und Module. Geschlossene Ansichten erklären das Roll- bzw. Faltprinzip schematisch, nicht als Fertigungs- oder Materialsimulation. Farben dienen der Orientierung; die Passform hängt auch von Material und Inhalt ab.',
   'landing.filter.group': 'Vorlagen nach Bauart filtern',
   'landing.filter.all': 'Alle Vorlagen',
@@ -820,7 +820,7 @@ export const de = {
   'landing.illu.open': 'Geöffnet',
   'landing.illu.caption': '{w} × {h} mm · geschlossen',
   'landing.illu.captionFlat': '{w} × {h} mm · flach',
-  'landing.illu.label': 'Vorlage {name}: geschlossene und geöffnete Form',
+  'landing.illu.label': 'Vorlage {name}: Geschlossen, Geöffnet und Prinzipansicht',
 
   // ── Toast / Feedback ───────────────────────────────────────────────────────
   'toast.saved': 'Projekt gespeichert',
