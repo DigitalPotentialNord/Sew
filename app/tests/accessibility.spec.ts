@@ -6,12 +6,12 @@ async function audit(page: Page, state: string): Promise<void> {
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
-  const details = result.violations.map((violation) => ({
-    id: violation.id,
-    impact: violation.impact,
-    nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
-  }));
-  expect(details, `axe violations in ${state}`).toEqual([]);
+  if (result.violations.length > 0) {
+    const details = result.violations.map((violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' > ')).join('; ')}`,
+    );
+    throw new Error(`axe violations in ${state}: ${details.join(' | ')}`);
+  }
 }
 
 async function editor(page: Page): Promise<void> {
@@ -39,6 +39,7 @@ for (const viewport of [
 
     test('Startdialog', async ({ page }) => {
       await editor(page);
+      await page.getByRole('tab', { name: /Projekt/ }).click();
       await page.getByRole('button', { name: 'Assistent' }).click();
       await expect(page.getByRole('dialog', { name: /Was möchtest du gestalten/ })).toBeVisible();
       await audit(page, 'start assistant dialog');
@@ -91,7 +92,10 @@ for (const viewport of [
 
     test('Tastaturkürzel-Dialog', async ({ page }) => {
       await editor(page);
-      await page.getByRole('button', { name: /Tastaturkürzel & Bedienung/ }).click();
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await page.keyboard.press('?');
       await expect(page.getByRole('dialog', { name: /Tastaturkürzel & Bedienung/ })).toBeVisible();
       await audit(page, 'shortcuts dialog');
     });

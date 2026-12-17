@@ -286,7 +286,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                   <Button onClick={() => setPreviewZoom(1)} title={t('pattern.zoomReset')}>{Math.round(previewZoom * 100)} %</Button>
                   <Button icon="zoomIn" onClick={() => setPreviewZoom((z) => Math.min(3, z + 0.25))} title={t('canvas.zoomIn')} />
                 </div>
-                <div className="piece-modal-svg">
+                <div className="piece-modal-svg" role="region" aria-label={`${pName} Schnittteil-Vorschau`} tabIndex={0}>
                   <svg
                     width={Math.max(60, inspected.w * s) * previewZoom}
                     height={Math.max(60, inspected.h * s) * previewZoom}
