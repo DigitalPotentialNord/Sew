@@ -21,11 +21,13 @@ for (const viewport of [
   test.describe(`WCAG 2.2 AA audit ${viewport.width}px`, () => {
     test.use({ viewport });
 
-    test('landing, editor, properties, pattern detail and modal/sheet states', async ({ page }) => {
+    test('Landingpage', async ({ page }) => {
       await page.goto('/');
       await expect(page.locator('[data-testid="landing-page"]')).toBeVisible();
       await audit(page, 'landing');
+    });
 
+    test('Editor, Startdialog, Modul-Auswahl und Properties', async ({ page }) => {
       await openProjectFixture(page, 'schmuck');
       await expect(page.locator('.canvas-svg')).toBeVisible();
       await audit(page, 'editor and module selection');
@@ -37,18 +39,22 @@ for (const viewport of [
 
       if (viewport.width <= 1000) {
         await page.getByRole('button', { name: 'Bibliothek', exact: true }).click();
-        await expect(page.getByRole('dialog', { name: 'Bibliothek' })).toBeVisible();
+        const library = page.getByRole('dialog', { name: 'Bibliothek' });
+        await expect(library).toBeVisible();
         await audit(page, 'module selection sheet');
-        await page.getByRole('button', { name: 'Schließen' }).click();
+        await library.getByRole('button', { name: 'Schließen' }).click();
       }
 
       await page.locator('.canvas-svg g.mod').first().click();
       if (viewport.width <= 1000) await expect(page.getByRole('dialog', { name: 'Eigenschaften' })).toBeVisible();
       await audit(page, 'properties');
-      if (viewport.width <= 1000) await page.getByRole('button', { name: 'Schließen' }).click();
+    });
 
+    test('PatternView-Detailmodal: Fokuszyklus, Escape und Rückkehr', async ({ page }) => {
+      await openProjectFixture(page, 'schmuck');
       await page.getByRole('tab', { name: /Schnittmuster/ }).click();
       await audit(page, 'PatternView');
+
       const inspectButton = page.getByRole('button', { name: 'Details' }).first();
       await inspectButton.click();
       const detail = page.getByRole('dialog');
@@ -59,12 +65,15 @@ for (const viewport of [
       await page.keyboard.press('Escape');
       await expect(detail).toHaveCount(0);
       await expect(inspectButton).toBeFocused();
+    });
 
+    test('Warnungs-Sheet, Tastaturkürzel und Verwerfen-Rückfrage', async ({ page }) => {
+      await openProjectFixture(page, 'schmuck');
       await page.getByRole('button', { name: 'Warnungen' }).first().click();
       const warnings = page.getByRole('dialog', { name: 'Warnungen' });
       await expect(warnings).toBeVisible();
       await audit(page, 'warnings dialog/sheet');
-      await page.getByRole('button', { name: 'Schließen' }).click();
+      await warnings.getByRole('button', { name: 'Schließen' }).click();
 
       await page.getByRole('button', { name: /Tastaturkürzel & Bedienung/ }).click();
       await expect(page.getByRole('dialog', { name: /Tastaturkürzel & Bedienung/ })).toBeVisible();
