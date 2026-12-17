@@ -7,112 +7,78 @@
  * prüft das, wie beim HTML-Druck.
  *
  * Bewusst KEIN SVG-Import: pdf-lib kann kein SVG einbetten. Was hier steht,
- * sind echte PDF-Zeichenbefehle aus derselben Konstruktion (tilePiece).
+ * sind echte PDF-Zeichenbefehle aus derselben Konstruktion (drawTile).
+ *
+ * Seit #99 teilt sich das PDF die Seitenplanung mit dem HTML-Druck
+ * (`page-plan.ts`): derselbe Inhalt, dieselben Umbrüche, dieselbe Seitenzahl.
+ * Dieser Renderer entscheidet nichts mehr über Seiten — er zeichnet nur noch
+ * den Plan und schreibt die echte Seitenzahl in die Fußzeile.
  */
 import { PDFDocument, PageSizes, rgb } from 'pdf-lib';
-import { buildFabricPlanVisualModel, tilePiece, PAGE } from './export';
-import type { Tile } from './export';
-import type { ComputedPiece, Construction, FabricPlan, PlacedFabricPiece } from './construction';
+import { buildExportContent, type ExportInput } from './export';
+import { PAGE } from './paper';
+import { buildFabricPlanVisualModel, type FabricPlan, type PlacedFabricPiece } from './nesting';
+import type { Tile } from './tiling';
+import { planPages, type PlanPage, type PlanTable } from './page-plan';
+import { droppedNotice, mergeDropped, sanitizePdfText, safe, type DroppedChar } from './pdf-text';
+import { lineHeightPt, ptToMm } from './text-measure';
+import type { ComputedPiece, Construction } from './construction';
+import type { ExportContent, ExportTitles } from './export-content';
+
+export { safe } from './pdf-text';
+export { wrapText } from './text-measure';
 
 const PT = 72 / 25.4; // Punkte je Millimeter
 const mm = (v: number): number => v * PT;
 
 const INK = rgb(0.07, 0.07, 0.07);
-
-/**
- * WinAnsi-fähiger Text. pdf-lib wirft bei Zeichen außerhalb von cp1252
- * („✂ mein Etui“ als Projektname) — der PDF-Export wäre sonst unbenutzbar,
- * sobald ein Import ein Emoji mitbringt. Deshalb: cp1252-Whitelist,
- * alles andere wird zu „?“, Gedankenstrich/Pfeile wie bisher ersetzt.
- */
-const CP1252_EXTRA = new Set([
-  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x017d,
-  0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178,
-]);
-export function safe(text: string): string {
-  return text
-    .replace(/[–—]/g, '-')
-    .replace(/≥/g, '>=')
-    .replace(/≤/g, '<=')
-    .replace(/↔/g, '<->')
-    .replace(/⌀/g, 'Ø')
-    .replace(/→/g, '->')
-    .replace(/×/g, 'x')
-    .replace(/·/g, '-')
-    .replace(/[^\u0020-\u007E\u00A0-\u00FF]/g, (ch) => {
-      const cp = ch.codePointAt(0) ?? 0;
-      if (cp < 0x20 || cp === 0x7f) return ' '; // Steuerzeichen → Leerzeichen
-      return CP1252_EXTRA.has(cp) ? ch : '?';
-    });
-}
-
-/**
- * Zeichenbreite von Helvetica in 1/1000 em — nur so viel Tabelle, wie für den
- * Umbruch nötig ist. Wer die Breite nicht kennt, schneidet Text ab und merkt es
- * erst im Ausdruck.
- */
-const HELV: Record<string, number> = { ' ': 278, '.': 278, ',': 278, '-': 333, 'i': 222, 'l': 222, 'j': 222, 'I': 278, 'f': 278, 't': 278, 'r': 333, 's': 500, 'c': 500, 'z': 500, '(': 333, ')': 333, '/': 278, ':': 278, ';': 278 };
-
-function textWidth(text: string, size: number): number {
-  let units = 0;
-  for (const ch of text) units += HELV[ch] ?? (/[A-ZÄÖÜ]/.test(ch) ? 667 : /[mwMW]/.test(ch) ? 833 : 556);
-  return (units / 1000) * size;
-}
-
-/** Bricht Text auf eine Breite um — Wörter bleiben heil, lange Wörter werden getrennt. */
-export function wrapText(text: string, maxWidth: number, size: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (textWidth(candidate, size) <= maxWidth) {
-      line = candidate;
-      continue;
-    }
-    if (line) lines.push(line);
-    if (textWidth(word, size) <= maxWidth) {
-      line = word;
-      continue;
-    }
-    // Einzelnes Überlange-Wort: hart trennen
-    let rest = word;
-    while (textWidth(rest, size) > maxWidth && rest.length > 1) {
-      let cut = rest.length - 1;
-      while (cut > 1 && textWidth(rest.slice(0, cut), size) > maxWidth) cut -= 1;
-      lines.push(rest.slice(0, cut));
-      rest = rest.slice(cut);
-    }
-    line = rest;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
 const GREY = rgb(0.45, 0.45, 0.45);
 const LIGHT = rgb(0.8, 0.8, 0.8);
+const ERROR_INK = rgb(0.55, 0.1, 0.06);
 
 export interface PdfStrings {
   readonly title: string;
   readonly subtitle: string;
   readonly calibration: string;
   readonly calibrationHint: string;
-  readonly materials: readonly { label: string; amount: string; certainty: string }[];
-  readonly cutList: readonly { label: string; size: string; count: string; tiles: string }[];
   /**
-   * Sichtbare (nicht quittierte) Warnungen als vollständig gerenderte Zeilen
-   * (`[severity] ruleId · Modul · Text`) — das PDF druckt exakt, was es zählt
-   * (#100). Fehlt das Feld, werden keine Warnungen gelistet.
+   * Materialzeilen mit Basis (#96) — identische Felder wie der HTML-Druck,
+   * damit beide Ausgaben nicht unterschiedlich umbrechen (#99).
    */
-  readonly warnings?: readonly string[];
-  readonly instructions: readonly { index: number; phase: string; text: string }[];
+  readonly materials: readonly { readonly label: string; readonly amount: string; readonly certainty: string; readonly basis?: string }[];
+  readonly instructions: readonly { readonly index: number; readonly phase: string; readonly text: string }[];
   readonly footer: string;
   /** Zählwort für „{n} Teil(e)“ auf dem Deckblatt — Pluralwahl trifft der Aufrufer. */
   readonly piece: string;
+  /**
+   * Sichtbare (nicht quittierte) Warnungen als vollständig gerenderte Zeilen —
+   * das PDF druckt exakt, was es zählt (#100/#153).
+   */
+  readonly warnings?: readonly string[];
+  /** Fehlerzeilen (nie quittierbar) — ebenfalls Zahl UND Liste (#100). */
+  readonly errors?: readonly string[];
+  /** #113: löst den `noteKey` eines Teils in Text auf. */
+  readonly noteText?: (noteKey: string) => string;
+  readonly titles?: Partial<ExportTitles>;
+  readonly legend?: string;
+  /** Deckblatt-Kennzahlen; ohne Angabe werden sie aus der Konstruktion gebildet. */
+  readonly meta?: readonly { readonly label: string; readonly value: string }[];
+  /** Beschriftung der Seitenzahl in der Fußzeile. */
+  readonly pageLabel?: string;
 }
 
 /** Ein Blatt Papier im PDF-Koordinatensystem (Ursprung unten links). */
-function newPage(doc: PDFDocument) {
+interface Sheet {
+  readonly page: ReturnType<PDFDocument['addPage']>;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function newPage(doc: PDFDocument): Sheet {
   const [w, h] = PageSizes.A4;
   const page = doc.addPage([w, h]);
   const margin = mm(PAGE.A4.margin);
@@ -127,55 +93,40 @@ function newPage(doc: PDFDocument) {
   };
 }
 
-function footer(page: ReturnType<typeof newPage>, text: string): void {
-  page.page.drawLine({
-    start: { x: page.left, y: page.bottom + mm(6) },
-    end: { x: page.right, y: page.bottom + mm(6) },
+/**
+ * Zeichnet Text und merkt sich, welche Zeichen die WinAnsi-Schrift nicht
+ * darstellen kann (#97): Der Deckblatt-Hinweis nennt die Zahl, statt Zeichen
+ * still zu verschlucken.
+ */
+class TextPen {
+  readonly dropped: (readonly DroppedChar[])[] = [];
+
+  constructor(private readonly sheet: Sheet) {}
+
+  private prepare(text: string): string {
+    const result = sanitizePdfText(text);
+    if (result.dropped.length > 0) this.dropped.push(result.dropped);
+    return result.text;
+  }
+
+  draw(text: string, opts: { x: number; y: number; size: number; color: typeof INK; maxWidth?: number; lineHeight?: number }): void {
+    this.sheet.page.drawText(this.prepare(text), opts);
+  }
+
+  lines(lines: readonly string[], opts: { x: number; y: number; size: number; color: typeof INK; step: number }): void {
+    lines.forEach((line, i) => this.draw(line, { x: opts.x, y: opts.y - i * opts.step, size: opts.size, color: opts.color }));
+  }
+}
+
+function footer(sheet: Sheet, text: string, pageNo: number, total: number): void {
+  sheet.page.drawLine({
+    start: { x: sheet.left, y: sheet.bottom + mm(6) },
+    end: { x: sheet.right, y: sheet.bottom + mm(6) },
     thickness: 0.4,
     color: LIGHT,
   });
-  page.page.drawText(safe(text), { x: page.left, y: page.bottom + mm(2.5), size: 6, color: GREY });
-}
-
-/** Eine Liste über beliebig viele Seiten, mit Umbruch, optionalem Kopfbereich und Seitenköpfen. */
-function listPages(
-  doc: PDFDocument,
-  title: string,
-  rows: readonly { left: string; mid: string; right: string }[],
-  footerText: string,
-  renderHeaderOnFirstPage?: (p: ReturnType<typeof newPage>, startY: number) => number,
-): void {
-  let p = newPage(doc);
-  p.page.drawText(safe(title), { x: p.left, y: p.top - mm(6), size: 14, color: INK });
-  let y = p.top - mm(13);
-  if (renderHeaderOnFirstPage) {
-    y = renderHeaderOnFirstPage(p, y);
-  }
-  const lineHeight = mm(5.5);
-  for (const row of rows) {
-    const leftLines = wrapText(row.left, mm(84), 9);
-    const midLines = wrapText(row.mid, mm(42), 9);
-    const rightLines = wrapText(row.right, mm(52), 7.5);
-    const lineCount = Math.max(leftLines.length, midLines.length, rightLines.length, 1);
-    const needed = lineCount * lineHeight + mm(1);
-    if (y - needed < p.bottom + mm(12)) {
-      footer(p, footerText);
-      p = newPage(doc);
-      p.page.drawText(safe(`${title} (Fortsetzung)`), { x: p.left, y: p.top - mm(6), size: 11, color: GREY });
-      y = p.top - mm(13);
-    }
-    leftLines.forEach((ln, i) => {
-      p.page.drawText(safe(ln), { x: p.left, y: y - i * lineHeight, size: 9, color: INK });
-    });
-    midLines.forEach((ln, i) => {
-      p.page.drawText(safe(ln), { x: p.left + mm(88), y: y - i * lineHeight, size: 9, color: INK });
-    });
-    rightLines.forEach((ln, i) => {
-      p.page.drawText(safe(ln), { x: p.left + mm(134), y: y - i * lineHeight, size: 7.5, color: GREY });
-    });
-    y -= needed;
-  }
-  footer(p, footerText);
+  const label = `${text}${text ? ' · ' : ''}Seite ${pageNo} / ${total}`;
+  new TextPen(sheet).draw(label, { x: sheet.left, y: sheet.bottom + mm(2.5), size: 6, color: GREY });
 }
 
 export interface PdfProjectedPiece {
@@ -255,112 +206,237 @@ export function projectFabricPlanToPdf(
   };
 }
 
-function drawFabricPlanHeader(
-  p: ReturnType<typeof newPage>,
-  startY: number,
-  plan: FabricPlan,
-  pieces: readonly ComputedPiece[],
-): number {
-  if (plan.pieces.length === 0 || plan.usedHeightMm <= 0) return startY;
 
-  const metaLine = `Stoffbreite ${plan.fabricWidthMm} mm (Nutzbreite ${plan.usableWidthMm} mm) | Mindestabstand ${plan.gapMm} mm | Netto ${plan.usedHeightMm} mm (${plan.rawMeters.toFixed(2).replace('.', ',')} m) + ${plan.wastePct}% Reserve = ${plan.meters.toFixed(2).replace('.', ',')} m`;
-  p.page.drawText(safe(metaLine), { x: p.left, y: startY + mm(1.5), size: 7.2, color: GREY });
+// ─── Zeichnen des Seitenplans (#99) ─────────────────────────────────────────
+const HEAD_MM = 6;
+const CELL_PAD_MM = 1.2;
 
-  const diagramTop = startY - mm(2);
-  const maxBoxHeight = mm(42);
-  const projected = projectFabricPlanToPdf(
-    plan,
-    (pl) => pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId,
-    p.left,
-    diagramTop,
-    p.width,
-    maxBoxHeight,
-  );
-
-  const { framePt } = projected;
-  const SELVEDGE_BG = rgb(0.94, 0.92, 0.89);
-  const SHEET_BG = rgb(0.99, 0.985, 0.97);
-  const PIECE_BG = rgb(0.95, 0.93, 0.89);
-  const WARN_BG = rgb(0.99, 0.91, 0.91);
-
-  p.page.drawRectangle({
-    x: framePt.x,
-    y: framePt.y,
-    width: framePt.width,
-    height: framePt.height,
-    color: SHEET_BG,
-    borderColor: GREY,
-    borderWidth: 0.5,
+/** Zeichnet einen Zeilenblock (Baseline der ersten Zeile unterhalb von `top`). */
+function drawLines(
+  pen: TextPen,
+  lines: readonly string[],
+  opts: { x: number; top: number; size: number; color: typeof INK; stepMm: number },
+): void {
+  lines.forEach((line, i) => {
+    pen.draw(line, {
+      x: opts.x,
+      y: opts.top - mm(i * opts.stepMm) - opts.size * 0.78,
+      size: opts.size,
+      color: opts.color,
+    });
   });
+}
 
-  const leftSelvW = Math.max(0, projected.usableLeftPt - framePt.x);
-  if (leftSelvW > 0.2) {
-    p.page.drawRectangle({ x: framePt.x, y: framePt.y, width: leftSelvW, height: framePt.height, color: SELVEDGE_BG });
-    p.page.drawLine({
-      start: { x: projected.usableLeftPt, y: framePt.y },
-      end: { x: projected.usableLeftPt, y: framePt.y + framePt.height },
-      thickness: 0.35,
-      color: GREY,
-      dashArray: [2, 2],
+function drawTable(sheet: Sheet, pen: TextPen, table: PlanTable, top: number): number {
+  let x = sheet.left;
+  table.head.forEach((label, i) => {
+    const width = table.widthsMm[i] ?? 0;
+    pen.draw(label.toUpperCase(), { x: x + mm(CELL_PAD_MM), y: top - HEAD_MM * PT + 2, size: 7, color: GREY });
+    x += mm(width);
+  });
+  sheet.page.drawLine({
+    start: { x: sheet.left, y: top - mm(HEAD_MM) },
+    end: { x: sheet.right, y: top - mm(HEAD_MM) },
+    thickness: 0.5,
+    color: INK,
+  });
+  let y = top - mm(HEAD_MM);
+  for (const row of table.rows) {
+    let cx = sheet.left;
+    row.cells.forEach((cell, i) => {
+      const step = ptToMm(lineHeightPt(cell.sizePt));
+      drawLines(pen, cell.lines, {
+        x: cx + mm(CELL_PAD_MM),
+        top: y - mm(0.7),
+        size: cell.sizePt,
+        color: cell.tone === 'grey' ? GREY : cell.tone === 'error' ? ERROR_INK : INK,
+        stepMm: step,
+      });
+      cx += mm(table.widthsMm[i] ?? 0);
+    });
+    y -= mm(row.heightMm);
+    sheet.page.drawLine({
+      start: { x: sheet.left, y },
+      end: { x: sheet.right, y },
+      thickness: 0.25,
+      color: LIGHT,
     });
   }
-  const rightSelvW = Math.max(0, framePt.x + framePt.width - projected.usableRightPt);
-  if (rightSelvW > 0.2) {
-    p.page.drawRectangle({
-      x: projected.usableRightPt,
-      y: framePt.y,
-      width: rightSelvW,
-      height: framePt.height,
-      color: SELVEDGE_BG,
+  return y;
+}
+
+function drawBullets(sheet: Sheet, pen: TextPen, page: PlanPage, top: number): number {
+  let y = top;
+  for (const bullet of page.bullets ?? []) {
+    const step = ptToMm(lineHeightPt(8.5));
+    pen.draw('•', { x: sheet.left + mm(1), y: y - 8.5 * 0.78, size: 8.5, color: bullet.tone === 'error' ? ERROR_INK : GREY });
+    drawLines(pen, bullet.lines, {
+      x: sheet.left + mm(5),
+      top: y,
+      size: 8.5,
+      color: bullet.tone === 'error' ? ERROR_INK : INK,
+      stepMm: step,
     });
-    p.page.drawLine({
-      start: { x: projected.usableRightPt, y: framePt.y },
-      end: { x: projected.usableRightPt, y: framePt.y + framePt.height },
-      thickness: 0.35,
-      color: GREY,
-      dashArray: [2, 2],
+    y -= mm(bullet.heightMm);
+  }
+  return y;
+}
+
+function drawSteps(sheet: Sheet, pen: TextPen, page: PlanPage, top: number): number {
+  let y = top;
+  for (const step of page.steps ?? []) {
+    const stepLine = ptToMm(lineHeightPt(8.5));
+    pen.draw(`${step.index}.`, { x: sheet.left, y: y - 8.5 * 0.78, size: 8.5, color: GREY });
+    drawLines(pen, step.lines, { x: sheet.left + mm(7), top: y, size: 8.5, color: INK, stepMm: stepLine });
+    y -= mm(step.heightMm);
+  }
+  return y;
+}
+
+function drawDiagram(sheet: Sheet, pen: TextPen, c: Construction, page: PlanPage, top: number): number {
+  const diagram = page.diagram!;
+  const boxTop = top;
+  const boxHeight = 46;
+  const metaTop = boxTop - mm(38);
+  if (c.fabricPlan && c.fabricPlan.pieces.length > 0) {
+    projectFabricPlanToPdf(
+      c.fabricPlan,
+      (pl) => c.pieces[pl.sourcePieceIndex]?.id ?? pl.pieceId,
+      sheet.left,
+      boxTop,
+      sheet.width,
+      mm(34),
+    );
+    sheet.page.drawRectangle({
+      x: sheet.left,
+      y: boxTop - mm(boxHeight),
+      width: sheet.width,
+      height: mm(boxHeight),
+      borderColor: LIGHT,
+      borderWidth: 0.4,
     });
   }
+  drawLines(pen, diagram.metaLines, { x: sheet.left + mm(1.5), top: metaTop, size: 7.5, color: GREY, stepMm: ptToMm(lineHeightPt(7.5)) });
+  return boxTop - mm(boxHeight);
+}
 
-  projected.pieces.forEach((pp, idx) => {
-    const placed = plan.pieces[idx];
-    const fits = placed?.fitsWidth ?? true;
-    p.page.drawRectangle({
-      x: pp.pdfRectPt.x,
-      y: pp.pdfRectPt.y,
-      width: pp.pdfRectPt.width,
-      height: pp.pdfRectPt.height,
-      color: fits ? PIECE_BG : WARN_BG,
-      borderColor: fits ? INK : rgb(0.7, 0.14, 0.1),
-      borderWidth: 0.55,
+function drawCoverHead(sheet: Sheet, pen: TextPen, page: PlanPage): number {
+  const cover = page.cover!;
+  let y = sheet.top;
+  pen.draw(cover.kicker.toUpperCase(), { x: sheet.left, y: y - 2, size: 7, color: GREY });
+  y -= mm(5);
+  drawLines(pen, cover.titleLines, { x: sheet.left, top: y, size: cover.titleSizePt, color: INK, stepMm: ptToMm(lineHeightPt(cover.titleSizePt)) });
+  y -= mm(cover.titleHeightMm);
+  if (cover.meta.length > 0) {
+    const colWidth = sheet.width / Math.max(1, cover.meta.length);
+    cover.meta.forEach((item, i) => {
+      pen.draw(item.label.toUpperCase(), { x: sheet.left + i * colWidth, y: y - 6, size: 6.5, color: GREY });
+      pen.draw(item.value, { x: sheet.left + i * colWidth, y: y - mm(5), size: 10, color: INK });
     });
-    if (pp.pdfNetRectPt && pp.pdfNetRectPt.width > 2 && pp.pdfNetRectPt.height > 2) {
-      p.page.drawRectangle({
-        x: pp.pdfNetRectPt.x,
-        y: pp.pdfNetRectPt.y,
-        width: pp.pdfNetRectPt.width,
-        height: pp.pdfNetRectPt.height,
-        borderColor: GREY,
-        borderWidth: 0.3,
-        borderDashArray: [2, 1.5],
-      });
-    }
-    if (pp.pdfRectPt.width >= 14 && pp.pdfRectPt.height >= 7) {
-      const fontSize = Math.min(6.2, Math.max(4.2, Math.min(pp.pdfRectPt.height * 0.38, pp.pdfRectPt.width * 0.16)));
-      const rawTxt = safe(pp.labelText);
-      const maxChars = Math.max(2, Math.floor((pp.pdfRectPt.width - 3) / (fontSize * 0.54)));
-      const txt = rawTxt.length > maxChars ? rawTxt.slice(0, maxChars) : rawTxt;
-      const tw = textWidth(txt, fontSize);
-      p.page.drawText(txt, {
-        x: pp.pdfRectPt.x + Math.max(1.2, (pp.pdfRectPt.width - tw) / 2),
-        y: pp.pdfRectPt.y + Math.max(1.2, (pp.pdfRectPt.height - fontSize) / 2),
-        size: fontSize,
-        color: INK,
-      });
-    }
+    y -= mm(cover.metaHeightMm);
+  }
+  // Kalibrierquadrat
+  sheet.page.drawRectangle({ x: sheet.left, y: y - mm(50), width: mm(50), height: mm(50), borderColor: INK, borderWidth: 0.6 });
+  pen.draw(cover.calibration.label, { x: sheet.left + mm(54), y: y - mm(4), size: 9, color: INK });
+  drawLines(pen, cover.calibration.hintLines, {
+    x: sheet.left + mm(54),
+    top: y - mm(6.5),
+    size: 7.5,
+    color: GREY,
+    stepMm: ptToMm(lineHeightPt(7.5)),
   });
+  y -= mm(cover.calibration.heightMm);
+  pen.draw(cover.summary.text, {
+    x: sheet.left,
+    y: y - mm(5.5),
+    size: 9,
+    color: cover.summary.tone === 'error' ? ERROR_INK : INK,
+  });
+  y -= mm(cover.summaryHeightMm);
+  return y;
+}
 
-  return framePt.y - mm(6);
+function drawPage(
+  sheet: Sheet,
+  pen: TextPen,
+  page: PlanPage,
+  content: ExportContent,
+  c: Construction,
+  instructionsOnly: boolean,
+  index: number,
+): void {
+  let y = sheet.top;
+  if (page.cover) {
+    y = drawCoverHead(sheet, pen, page);
+    if (page.table && page.table.rows.length > 0) return void drawTable(sheet, pen, page.table, y);
+    return;
+  }
+  if (index === 0 && instructionsOnly) {
+    pen.draw(content.kicker.toUpperCase(), { x: sheet.left, y: y - 2, size: 7, color: GREY });
+  }
+  const title = `${page.title}${page.continued ? ` · ${page.ordinal}` : ''}`;
+  pen.draw(title, { x: sheet.left, y: y - mm(5), size: 13, color: INK });
+  y -= mm(11);
+  if (page.diagram) y = drawDiagram(sheet, pen, c, page, y);
+  if (page.table) y = drawTable(sheet, pen, page.table, y);
+  if (page.bullets) y = drawBullets(sheet, pen, page, y);
+  if (page.steps) y = drawSteps(sheet, pen, page, y);
+  if (page.kind === 'cut' && page.ordinal === 1 && content.legend) {
+    pen.draw(content.legend, { x: sheet.left, y: y - mm(5), size: 7.5, color: GREY });
+  }
+}
+
+/** Sammelt alle Textfelder des Inhalts (für die Zeichenprüfung vor dem Zeichnen). */
+function contentStrings(content: ExportContent): string[] {
+  const out: string[] = [content.kicker, content.title, content.calibration.label, content.calibration.hint, content.summary.text, content.legend];
+  out.push(...content.meta.flatMap((m) => [m.label, m.value]));
+  out.push(...content.errors, ...content.warnings, ...content.notes);
+  out.push(...content.instructions.flatMap((i) => [i.phase, i.text]));
+  out.push(...content.footer);
+  out.push(...Object.values(content.titles));
+  for (const table of [content.modules, content.materials, content.cut, content.map]) {
+    out.push(...table.head, ...table.rows.flat());
+  }
+  return out.filter(Boolean);
+}
+
+/** Zeichen, die der WinAnsi-Font nicht zeichnen kann (#97) — vor dem Zeichnen ermittelt. */
+function unsupportedInContent(content: ExportContent): DroppedChar[] {
+  const dropped = contentStrings(content).map((text) => sanitizePdfText(text).dropped);
+  return mergeDropped(dropped);
+}
+
+function pdfInput(c: Construction, s: PdfStrings): ExportInput {
+  const cut = c.pieces.filter((p) => p.kind === 'cut');
+  const seam = c.pieces[0] ? Math.round((c.pieces[0].w - c.pieces[0].netW) / 2) : 0;
+  return {
+    title: s.title,
+    kicker: String(s.subtitle ?? ''),
+    calibration: { label: String(s.calibration ?? ''), hint: String(s.calibrationHint ?? '') },
+    meta:
+      s.meta && s.meta.length > 0
+        ? s.meta.map((item) => ({ label: item.label, value: item.value }))
+        : [
+            { label: 'Aufgeschlagen', value: `${c.book.w} × ${c.book.h} mm` },
+            { label: 'Innenfläche', value: `${c.flap.w} × ${c.flap.h} mm` },
+            { label: 'Teile', value: `${cut.length}` },
+            { label: 'Nahtzugabe', value: `${seam} mm` },
+          ],
+    materials: s.materials.map((m) => ({ label: m.label, amount: m.amount, certainty: m.certainty, basis: m.basis ?? '' })),
+    instructions: s.instructions.map((i) => ({ index: i.index, phase: String(i.phase ?? ''), text: String(i.text ?? '') })),
+    warnings: s.warnings ?? [],
+    // #100: Fehler nie nur zählen. Liefert der Aufrufer keine Zeilen, wird
+    // wenigstens Regel und Modul genannt — nie eine Zahl ohne Belegzeile.
+    errors:
+      s.errors ??
+      c.findings
+        .filter((f) => f.severity === 'error')
+        .map((f) => `[Fehler] ${f.ruleId}${f.subject.kind === 'module' ? ` · ${f.subject.id}` : ''}`),
+    footer: s.footer,
+    ...(s.titles ? { titles: s.titles } : {}),
+    ...(s.noteText ? { noteText: s.noteText } : {}),
+    legend: s.legend ?? 'Schnittlinie durchgezogen · Nählinie gestrichelt · Bund/Falz strichpunktiert · Modul-Aufnähfelder punktiert · Fadenlauf mit Pfeil.',
+  };
 }
 
 export interface BuiltPdf {
@@ -381,139 +457,31 @@ export async function buildPdf(c: Construction, s: PdfStrings): Promise<BuiltPdf
   const FIXED_DATE = new Date(Date.UTC(2026, 0, 1, 0, 0, 0));
   doc.setCreationDate(FIXED_DATE);
   doc.setModificationDate(FIXED_DATE);
-  const cut = c.pieces.filter((p) => p.kind === 'cut');
 
-  // ── Seite 1: Deckblatt mit Kalibrierquadrat ────────────────────────────────
-  {
-    const p = newPage(doc);
-    let y = p.top - mm(18);
-    p.page.drawText(safe(String(s.subtitle ?? '')).toUpperCase(), { x: p.left, y, size: 7, color: GREY });
-    y -= mm(10);
-    p.page.drawText(safe(s.title), { x: p.left, y, size: 22, color: INK });
-    y -= mm(16);
-    // 50-mm-Kalibrierquadrat: exakt 50 mm in PDF-Punkten
-    p.page.drawRectangle({ x: p.left, y: y - mm(50), width: mm(50), height: mm(50), borderColor: INK, borderWidth: 0.6 });
-    p.page.drawText(safe(s.calibration), { x: p.left + mm(54), y: y - mm(6), size: 10, color: INK });
-    p.page.drawText(safe(s.calibrationHint), { x: p.left + mm(54), y: y - mm(11), size: 7.5, color: GREY, maxWidth: mm(95), lineHeight: 10 });
-    y -= mm(60);
+  const baseInput = pdfInput(c, s);
+  let content = buildExportContent(c, baseInput);
 
-    // Kopfzahlen — aufgeschlagenes Gesamtmaß inkl. Bund UND einzelne Innenfläche
-    const stats = [
-      `${c.book.w} × ${c.book.h} mm aufgeschlagen`,
-      `Innenfläche ${c.flap.w} × ${c.flap.h} mm`,
-      `${cut.length} ${s.piece}`,
-      `${c.materials.length} Materialzeilen`,
-    ];
-    p.page.drawText(safe(stats.join('   ·   ')), { x: p.left, y, size: 9, color: INK });
-    y -= mm(12);
-
-    // Warnungsvertrag (#100): Das PDF zählt und listet ausschließlich die
-    // SICHTBAREN Befunde (vom Aufrufer quittiert-gefiltert übergeben). Was
-    // gezählt wird, wird gedruckt — keine Zahl ohne Zeile, keine Zeile ohne Zahl.
-    const errorCount = c.findings.filter((f) => f.severity === 'error').length;
-    const visibleWarnings = s.warnings ?? [];
-    p.page.drawText(
-      errorCount === 0 && visibleWarnings.length === 0
-        ? 'Alle Prüfungen bestanden.'
-        : `${errorCount} Fehler · ${visibleWarnings.length} Hinweise — vor dem Zuschnitt prüfen.`,
-      { x: p.left, y, size: 9, color: errorCount ? rgb(0.6, 0.1, 0.1) : INK },
-    );
-    y -= mm(10);
-    const warnLines = visibleWarnings.flatMap((w) => wrapText(safe(w), p.width, 7.5));
-    if (warnLines.length > 0) {
-      p.page.drawText(safe('Offene Hinweise'), { x: p.left, y, size: 8.5, color: GREY });
-      y -= mm(5);
-      for (const ln of warnLines) {
-        if (y < p.bottom + mm(14)) break;
-        p.page.drawText(safe(ln), { x: p.left, y, size: 7.5, color: INK });
-        y -= mm(4.2);
-      }
-      y -= mm(4);
-    }
-    if (c.modules.length > 0) {
-      p.page.drawText(safe('Modul-Auslegung (Außenmaß · Nutzmaß · Kapazität)'), { x: p.left, y, size: 8.5, color: GREY });
-      y -= mm(5);
-      // KEINE harte Obergrenze (#101): alle Module werden gelistet; bei
-      // Platzmangel folgt eine Fortsetzungsseite statt stiller Kürzung.
-      let page = p;
-      for (const m of c.modules) {
-        if (y < page.bottom + mm(14)) {
-          footer(page, s.footer);
-          page = newPage(doc);
-          y = page.top - mm(6);
-        }
-        const pm = m.parametric;
-        const rowTxt = `${m.typeId} · ${m.summary} · ${pm.outerWidthMm}x${pm.outerHeightMm} mm (Nutz ${pm.usableWidthMm}x${pm.usableHeightMm} mm, Kap. ${pm.capacity.current}/${pm.capacity.maxAtCurrentSize})`;
-        for (const ln of wrapText(safe(rowTxt), p.width, 7.5)) {
-          if (y < page.bottom + mm(14)) {
-            footer(page, s.footer);
-            page = newPage(doc);
-            y = page.top - mm(6);
-          }
-          page.page.drawText(safe(ln), { x: page.left, y, size: 7.5, color: INK });
-          y -= mm(4.2);
-        }
-      }
-      footer(page, s.footer);
-    } else {
-      footer(p, s.footer);
-    }
+  // #97: Zeichen, die WinAnsi nicht kennt, werden nicht still verschluckt —
+  // sie erzeugen eine druckbare Notiz im PDF (und damit auch eine Seite im Plan).
+  const unsupported = unsupportedInContent(content);
+  if (unsupported.length > 0) {
+    content = buildExportContent(c, { ...baseInput, notices: [droppedNotice(unsupported)] });
   }
 
-  // ── Material ──────────────────────────────────────────────────────────────
-  listPages(doc, 'Material', s.materials.map((m) => ({
-    left: safe(m.label),
-    mid: safe(m.amount),
-    right: safe(m.certainty),
-  })), s.footer);
-
-  // ── Zuschnitt mit maßstäblichem 2D-Zuschnittplan & Seitenzuordnung ────────
-  listPages(
-    doc,
-    'Zuschnitt',
-    s.cutList.map((item) => ({
-      left: safe(item.label),
-      mid: safe(item.size),
-      right: safe(`${item.count} · ${item.tiles}`),
-    })),
-    s.footer,
-    c.fabricPlan ? (pg, startY) => drawFabricPlanHeader(pg, startY, c.fabricPlan!, c.pieces) : undefined,
-  );
-
-  // ── Gekachelte Teile ──────────────────────────────────────────────────────
-  for (const piece of cut) {
-    for (const tile of tilePiece(piece)) {
-      drawTile(doc, piece, tile, s.footer);
+  const plan = planPages(content);
+  const instructionsOnly = content.instructionsOnly === true;
+  plan.pages.forEach((page, index) => {
+    if (page.kind === 'tile') {
+      const sheet = newPage(doc);
+      const piece = c.pieces.find((p) => p.id === page.tile!.pieceId)!;
+      drawTile(sheet, piece, page.tile!.tile, index + 1, plan.total, s.footer);
+      return;
     }
-  }
-
-  // ── Anleitung: umbrochene Schritte, über so viele Seiten wie nötig ───────
-  {
-    let page = newPage(doc);
-    const heading = (pg: typeof page, label: string): number => {
-      pg.page.drawText(safe(label), { x: pg.left, y: pg.top - mm(6), size: 14, color: INK });
-      return pg.top - mm(13);
-    };
-    let y = heading(page, 'Anleitung');
-    const bodySize = 9;
-    const lineHeight = 3.6 * PT * bodySize / 9 * 1.02;
-    for (const step of s.instructions) {
-      const lines = wrapText(safe(`${step.index}.`), mm(10), bodySize);
-      const body = wrapText(safe(`${String(step.phase ?? '').toUpperCase()}  ${step.text ?? ''}`), mm(150), bodySize);
-      const needed = Math.max(lines.length, body.length) * lineHeight + mm(3);
-      if (y - needed < page.bottom + mm(12)) {
-        footer(page, s.footer);
-        page = newPage(doc);
-        y = heading(page, 'Anleitung (Fortsetzung)');
-      }
-      page.page.drawText(safe(`${step.index}.`), { x: page.left, y, size: bodySize, color: GREY });
-      body.forEach((ln, i) => {
-        page.page.drawText(safe(ln), { x: page.left + mm(12), y: y - i * lineHeight, size: bodySize, color: INK });
-      });
-      y -= needed;
-    }
-    footer(page, s.footer);
-  }
+    const sheet = newPage(doc);
+    const pen = new TextPen(sheet);
+    drawPage(sheet, pen, page, content, c, instructionsOnly, index);
+    footer(sheet, s.footer, index + 1, plan.total);
+  });
 
   return { bytes: await doc.save(), pages: doc.getPageCount() };
 }
@@ -560,8 +528,7 @@ export function clipSegment(
  * und verhält sich in jedem PDF-Betrachter gleich — Clipping-Pfade tun das
  * erfahrungsgemäß nicht.
  */
-function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText: string): void {
-  const p = newPage(doc);
+function drawTile(p: Sheet, piece: ComputedPiece, tile: Tile, pageNo: number, totalPages: number, footerText: string): void {
   const G = PAGE.A4.glue; // Klebekante in mm
   const hasLeftGutter = tile.col > 0;
   const hasTopGutter = tile.row > 0;
@@ -768,5 +735,5 @@ function drawTile(doc: PDFDocument, piece: ComputedPiece, tile: Tile, footerText
     });
   }
 
-  footer(p, footerText);
+  footer(p, footerText, pageNo, totalPages);
 }

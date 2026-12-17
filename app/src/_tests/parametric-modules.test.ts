@@ -536,7 +536,6 @@ describe('Real-World Referenz-Szenarien (Stricknadel-Buch, Schmuck-Rolle, Kabel-
       calibration: '100 mm',
       calibrationHint: 'Nachmessen',
       materials: [],
-      cutList: [],
       instructions: [],
       piece: 'Teile',
       footer: 'Footer',

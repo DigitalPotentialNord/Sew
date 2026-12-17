@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clipSegment, wrapText, buildPdf, safe } from '../core/pdf';
+import { sanitizePdfText } from '../core/pdf-text';
 import { construct } from '../core/construction';
 import { buildTemplate } from '../core/project';
 
@@ -58,8 +59,7 @@ describe('buildPdf', () => {
     subtitle: 'Organizer Studio',
     calibration: '50 mm Kalibrierquadrat',
     calibrationHint: 'Muss genau 50 mm messen.',
-    materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty })),
-    cutList: c.pieces.map((p) => ({ label: p.id, size: `${p.w} x ${p.h} mm`, count: `${p.count}x`, tiles: '1' })),
+    materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty, basis: m.basisKey })),
     instructions: c.operations.map((o) => ({ index: o.index, phase: o.phase, text: 'Test' })),
     footer: 'Fusszeile',
     piece: 'Teile',
@@ -72,28 +72,33 @@ describe('buildPdf', () => {
     expect(pages).toBeGreaterThan(0);
   });
 
-  it('enthält so viele Seiten wie Kacheln plus vier Listen-Seiten', async () => {
+  it('enthält so viele Seiten wie Kacheln plus die fünf Listenseiten', async () => {
+    // Seit #99 teilen PDF und Druck EIN Seitenmodell: Deckblatt, Material,
+    // Zuschnitt, Seitenübersicht (Klebematrix), Kacheln, Anleitung.
     const { pages } = await buildPdf(c, strings);
     const { tilePiece } = await import('../core/export');
     const tiles = c.pieces.filter((p) => p.kind === 'cut').reduce((n, p) => n + tilePiece(p).length, 0);
-    expect(pages).toBe(tiles + 4);
+    expect(pages).toBe(tiles + 5);
   });
 
   it('gibt für ein leeres Projekt kein kaputtes PDF zurück', async () => {
     const empty = construct({ ...buildTemplate('schmuck'), modules: [] });
-    const { bytes } = await buildPdf(empty, { ...strings, materials: [], cutList: [] });
+    const { bytes } = await buildPdf(empty, { ...strings, materials: [] });
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
   });
 });
-describe('safe (WinAnsi)', () => {
-  it('lässt cp1252-Zeichen inklusive Umlaute und deutscher Quotes unverändert', () => {
-    expect(safe('Nadelkanäle „Maßhaltig“ — 100 %')).toBe('Nadelkanäle „Maßhaltig“ - 100 %');
+describe('safe (WinAnsi) — #97', () => {
+  it('lässt alle cp1252-Zeichen unverändert: Umlaute, Quotes, ×, ·, Gedankenstriche', () => {
+    expect(safe('Nadelkanäle „Maßhaltig“ — 100 % · 4 × 5 – 2')).toBe('Nadelkanäle „Maßhaltig“ — 100 % · 4 × 5 – 2');
   });
-  it('ersetzt Pfeil und Multiplikation wie dokumentiert', () => {
-    expect(safe('a → b × c')).toBe('a -> b x c');
+  it('transliteriert Bedeutung, nicht Bequemlichkeit: Pfeile, Durchmesser, Vergleiche, π', () => {
+    expect(safe('a → b ↔ c ≥ 8 ≤ 10 ⌀ 18 π · r²')).toBe('a -> b <-> c >= 8 <= 10 Ø 18 Pi · r²');
   });
-  it('ersetzt Zeichen außerhalb von cp1252 (Emoji, CJK) statt abzustürzen', () => {
-    expect(safe('mein Etui ✂✂ 幅')).toBe('mein Etui ?? ?');
+  it('meldet Zeichen außerhalb von cp1252, statt sie still zu ersetzen', () => {
+    const result = sanitizePdfText('mein Etui ✂✂ 幅');
+    expect(result.text).not.toContain('?');
+    expect(result.dropped.map((d) => d.char)).toEqual(['✂', '幅']);
+    expect(result.dropped[0]!.count).toBe(2);
   });
   it('normalisiert Steuerzeichen zu Leerzeichen', () => {
     expect(safe('a\nb\tc')).toBe('a b c');
@@ -122,10 +127,7 @@ describe('2D Liang–Barsky & mehrseitige Anleitung (Regressions)', () => {
       subtitle: 'Organizer Studio',
       calibration: '50 mm',
       calibrationHint: 'Messen.',
-      materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty })),
-      cutList: c.pieces
-        .filter((p) => p.kind === 'cut')
-        .map((p) => ({ label: p.id, size: `${p.w} x ${p.h}`, count: `${p.count}x`, tiles: '1' })),
+      materials: c.materials.map((m) => ({ label: m.kind, amount: m.display ?? '', certainty: m.certainty, basis: m.basisKey })),
       instructions: c.operations.map((o) => ({ index: o.index, phase: o.phase, text: `Schritt ${o.index}: ${o.titleKey}` })),
       footer: 'Footer',
       piece: 'Teile',

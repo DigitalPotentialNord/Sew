@@ -1,6 +1,6 @@
 /** T-X: Exportvertrag — SVG (1 Einheit = 1 mm), A4-Kachelung, Druck-HTML, Dateinamen. */
 import { describe, it, expect } from 'vitest';
-import { buildPrintHtml, fileName, manufacturingFileName, PAGE, tilePiece, timestampForFile, toSvg, totalPages, type PrintStrings } from '../core/export';
+import { buildPrintHtml, fileName, manufacturingFileName, PAGE, printInput, printPageCount, tilePiece, timestampForFile, toSvg, type PrintStrings } from '../core/export';
 import { construct } from '../core/construction';
 import { mm } from '../core/geometry';
 import { buildTemplate } from '../core/project';
@@ -123,14 +123,23 @@ describe('A4-Kachelung (T-X-03)', () => {
   });
 
   it('Seitenzahl spiegelt die Druck-Paginierung exakt (#99)', () => {
-    // Vertrag: totalPages == Anzahl der `.page`-Abschnitte in buildPrintHtml.
-    // Deckblatt/Material/Zuschnitt/Klebematrix/Anleitung paginieren nach
-    // Zeilenkapazität — die alte Formel „5 + Kacheln“ galt nur, solange jede
-    // Sektion auf eine Seite passte.
+    // Vertrag: printPageCount == Anzahl der `.page`-Abschnitte in buildPrintHtml.
+    // Beide lesen denselben Plan — die Zahl ist keine Schätzung mehr.
     const cut = strick.pieces.filter((p) => p.kind === 'cut');
     const tiles = cut.reduce((a, p) => a + tilePiece(p).length, 0);
-    expect(totalPages(strick)).toBeGreaterThanOrEqual(5 + tiles);
-    expect(totalPages(strick)).toBeLessThanOrEqual(5 + tiles + strick.operations.length);
+    const count = printPageCount(
+      strick,
+      printInput(
+        strick,
+        'Stricknadel-Organizer',
+        strings,
+        strick.materials.map((m) => ({ label: m.labelKey, amount: `${m.amount}`, certainty: m.certainty, basis: m.basisKey })),
+        strick.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
+        [],
+      ),
+    );
+    expect(count).toBeGreaterThanOrEqual(5 + tiles);
+    expect(count).toBeLessThanOrEqual(5 + tiles + strick.operations.length);
   });
 });
 
@@ -164,9 +173,20 @@ describe('Druck-HTML (Slice I)', () => {
     for (const op of schmuck.operations) expect(html).toContain(op.titleKey);
   });
 
-  it('Anzahl der Seiten entspricht totalPages', () => {
+  it('Anzahl der Seiten entspricht dem Seitenplan', () => {
     const count = (html.match(/<section class="page/g) ?? []).length;
-    expect(count).toBe(totalPages(schmuck));
+    const planned = printPageCount(
+      schmuck,
+      printInput(
+        schmuck,
+        'Schmuck-Organizer',
+        strings,
+        schmuck.materials.map((m) => ({ label: m.labelKey, amount: `${m.amount} ${m.unit}`, certainty: m.certainty, basis: m.basisKey })),
+        schmuck.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
+        [],
+      ),
+    );
+    expect(count).toBe(planned);
   });
 
   it('HTML wird escaped (kein injizierter Markup aus dem Projektnamen)', () => {
@@ -188,7 +208,18 @@ describe('Druck-HTML (Slice I)', () => {
     expect(withWarn).toContain('class="page warning-page"');
     expect(withWarn).toContain('Kanal zu 99 % voll');
     expect((withWarn.match(/class="page warning-page"/g) ?? []).length).toBe(1);
-    expect((withWarn.match(/<section class="page/g) ?? []).length).toBe(totalPages(schmuck, warnings.length));
+    const planned = printPageCount(
+      schmuck,
+      printInput(
+        schmuck,
+        'X',
+        strings,
+        schmuck.materials.map((m) => ({ label: m.labelKey, amount: `${m.amount} ${m.unit}`, certainty: m.certainty, basis: m.basisKey })),
+        schmuck.operations.map((o) => ({ index: o.index, phase: o.phase, text: o.titleKey })),
+        warnings,
+      ),
+    );
+    expect((withWarn.match(/<section class="page/g) ?? []).length).toBe(planned);
   });
 });
 

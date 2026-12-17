@@ -11,25 +11,23 @@ function useIsMobile(): boolean {
   }, []);
   return mobile;
 }
-import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, manufacturingFileName, tilePiece, toSvg, type PrintStrings } from '../core/export';
+import { buildPrintHtml, downloadText, fileName, invalidSheetPlans, manufacturingFileName, toSvg } from '../core/export';
+import { exportInput, instructionRows, materialRows, pdfStrings, printStrings } from './printDocument';
 import { flushDraft, useStore, type WorkspaceView } from '../state/store';
-import { formatAmount, type Construction } from '../core/construction';
-import type { Finding } from '../core/types';
-import { industrialSpec } from '../core/industrial';
+import { formatAmount } from '../core/construction';
 import { t } from '../i18n/de';
 import { Canvas } from './Canvas';
 import { Library } from './Library';
 import { Properties } from './Properties';
 import { Warnings } from './Warnings';
 import { isInteractiveTarget } from './isInteractiveTarget';
-import { dismissKey, visibleFindings } from '../core/fixes';
+import { visibleFindings } from '../core/fixes';
 import { DiscardConfirm } from './DiscardConfirm';
 import { LandingPage } from './LandingPage';
 import { navigate, useRoute, type PrimaryNavigationTarget } from './navigation';
 import { QualityBadge } from './QualityCard';
 import { Icon } from './icons';
 import { Button, Sheet } from './parts/primitives';
-import { operationLabel } from './operationLabel';
 import { StorageBanner } from './StorageBanner';
 import { MobileHistory } from './MobileHistory';
 import { PrimaryNavigation } from './PrimaryNavigation';
@@ -406,39 +404,8 @@ function PrintButton({ errors, planBlocked }: { errors: number; planBlocked: boo
       const state = useStore.getState();
       const c = state.construction;
       const project = state.project;
-      const strings = {
-        title: project.name,
-        subtitle: t('app.name'),
-        calibration: t('pattern.calibration'),
-        calibrationHint: t('pattern.calibrationHint'),
-        materials: c.materials.map((m) => ({
-          label: t(m.labelKey) === m.labelKey ? t(`mat.${m.kind}`) : t(m.labelKey),
-          amount: m.display ?? formatAmount(m.amount, m.unit),
-          // Basis + Kaufhinweis wandern mit ins PDF (#96): die gedruckte
-          // Einkaufsliste muss dieselbe Nachrechenbarkeit haben wie die Ansicht.
-          certainty: `${m.certainty === 'exact' ? t('mat.tab.exact') : t('mat.tab.estimated')} · ${t(m.basisKey, m.basisValues)}${m.purchaseHintKey ? ` · ${t(m.purchaseHintKey)}` : ''}`,
-        })),
-        cutList: c.pieces
-          .filter((pc) => pc.kind === 'cut')
-          .map((pc) => ({
-            label: t(pc.nameKey),
-            size: `${pc.w} × ${pc.h} mm`,
-            count: `${pc.count}×`,
-            tiles: `${tilePiece(pc).length} Seiten`,
-          })),
-        instructions: c.operations.map((op) => ({
-          index: op.index,
-          phase: t(`phase.${op.phase}`),
-          text: operationLabel(op, project),
-        })),
-        // Warnungsvertrag (#100): nur SICHTBARE Warnungen — quittierte
-        // erscheinen weder in der Zahl noch in der Liste des PDF.
-        warnings: visibleFindings(c.findings, state.session.dismissed)
-          .filter((f) => f.severity === 'warn')
-          .map((f) => warningLine(f, c)),
-        piece: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
-        footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash}`,
-      };
+      // #100: EINE Sicht auf die Warnungen für Panel, Druck und PDF.
+      const strings = pdfStrings(c, project, state.session.dismissed);
       const { bytes, pages } = await buildPdf(c, strings);
       downloadText(
         manufacturingFileName(project.name, 'schnittmuster', 'pdf', project.base.form, c.flap.w, c.flap.h),
@@ -686,82 +653,23 @@ function Statusbar(): JSX.Element {
 
 // ─────────────────────────────────────────────────────────────────────────────
 /** Druckfenster für Pfad A: der Browser druckt vektoriell in 100 %. */
-/** Vollständige Warnzeile für Druck/PDF (#100): Schweregrad + Regel-ID + Modul-Kontext + Detail. */
-function warningLine(f: Finding, c: Construction): string {
-  const sev = f.severity === 'error' ? 'Fehler' : f.severity === 'warn' ? 'Hinweis' : 'Info';
-  let ctx = '';
-  if (f.subject.kind === 'module') {
-    const sid = f.subject.id;
-    const mod = c.modules.find((m) => m.instanceId === sid);
-    ctx = mod ? ` · ${mod.typeId}` : '';
-  } else if (f.subject.kind === 'panel') {
-    ctx = ' · Hauptteil';
-  }
-  return `[${sev}] ${f.ruleId}${ctx} — ${t(`rule.${f.ruleId}.detail`, f.values)}`;
-}
-
 function openPrintWindow(mode: 'full' | 'instructions'): void {
   const state = useStore.getState();
   const c = state.construction;
   const project = state.project;
-  const strings: PrintStrings = {
-    title: project.name,
-    projectLabel: t('app.name'),
-    materialLabel: t('mat.tab.title'),
-    cutLabel: 'Zuschnittübersicht',
-    pageMapLabel: 'Seitenübersicht',
-    instructionsLabel: t('instr.title'),
-    calibrationLabel: t('pattern.calibration'),
-    calibrationHint: t('pattern.calibrationHint'),
-    seamAllowance: 'Nahtzugabe',
-    piece: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
-    count: c.pieces.filter((pc) => pc.kind === 'cut').length === 1 ? t('print.piece') : t('print.pieces'),
-    size: 'Maße',
-    sizeOpen: t('print.sizeOpen'),
-    sizeFlap: t('print.sizeFlap'),
-    grain: 'Fadenlauf',
-    glue: 'kleben',
-    warning: 'Vor dem Zuschnitt: erst maßhaltig drucken, dann testen.',
-    step: 'Schritt',
-    materialExact: t('mat.tab.exact'),
-    materialEstimated: t('mat.tab.estimated'),
-    footer: `${t('app.name')} · ${project.name} · Qualität ${c.evaluation.score}/100 (${c.evaluation.grade}) · Praxiswerte ${c.practiceVersion} · Konstruktion ${c.projectHash} · ${new Date().toLocaleDateString('de-DE')}`,
-    legend: 'Schnittlinie durchgezogen · Nählinie gestrichelt · Bund/Falz strichpunktiert · Modul-Aufnähfelder punktiert · Fadenlauf mit Pfeil.',
-    // #113: Bearbeitungshinweise der Teile erscheinen auch im Druck.
-    note: 'Hinweis',
-    noteText: (key: string) => t(key),
-  };
-
-  const materialLines = c.materials.map((m) => ({
-    label: t(m.labelKey) === m.labelKey ? t(`mat.${m.kind}`) : t(m.labelKey),
-    amount: m.display ?? formatAmount(m.amount, m.unit),
-    certainty: m.certainty,
-    basis: t(m.basisKey, m.basisValues),
-  }));
-
-  const modTypeById = new Map(c.modules.map((m) => [m.instanceId, m.typeId]));
-  const instructions = c.operations.map((op) => {
-    const modType = op.moduleId ? modTypeById.get(op.moduleId) : undefined;
-    const spec = modType ? industrialSpec(modType) : undefined;
-    const isoTag = spec
-      ? ` [${spec.isoStitch} · ${spec.isoSeam} · ${spec.stitchLengthMm[0].toFixed(1).replace('.', ',')}–${spec.stitchLengthMm[1].toFixed(1).replace('.', ',')} mm]`
-      : '';
-    return {
-      index: op.index,
-      phase: t(`phase.${op.phase}`),
-      text: `${operationLabel(op, project)}${isoTag}`,
-    };
-  });
-
-  const openWarnings = c.findings
-    .filter((f) => f.severity === 'warn' && !state.session.dismissed.includes(dismissKey(f)))
-    .map((f) => t(`rule.${f.ruleId}.detail`, f.values));
-
-  const printBase = mode === 'instructions' ? 'anleitung' : 'schnittmuster';
-  const printTitle = manufacturingFileName(project.name, printBase, 'pdf', project.base.form, c.flap.w, c.flap.h).replace(/\.pdf$/i, '');
-  const html = buildPrintHtml(c, project.name, { ...strings, title: printTitle }, materialLines, instructions, openWarnings, {
-    instructionsOnly: mode === 'instructions',
-  });
+  const strings = printStrings(c, project);
+  // #100/#113: derselbe Datenvertrag wie das PDF — sichtbare Hinweise mit
+  // Regel, Schwere und Modulbezug, Hinweise der Teile lokalisiert.
+  const input = exportInput(c, project, state.session.dismissed, { instructionsOnly: mode === 'instructions' });
+  const html = buildPrintHtml(
+    c,
+    project.name,
+    { ...strings, title: manufacturingFileName(project.name, mode === 'instructions' ? 'anleitung' : 'schnittmuster', 'pdf', project.base.form, c.flap.w, c.flap.h).replace(/\.pdf$/i, '') },
+    materialRows(c),
+    instructionRows(c, project),
+    input.warnings,
+    { instructionsOnly: mode === 'instructions', errors: input.errors },
+  );
 
   const w = window.open('', '_blank', 'width=900,height=1200');
   if (w) w.opener = null;

@@ -258,3 +258,35 @@ Maße ab.
   keine Abschwächung: der neue Test ist strenger als die alte Formel).
 - Doku: diese Datei, T-M-12-Korrektur in `material-calculation.md`,
   Belege in `docs/quality/phase4-samples/`.
+
+---
+
+## 8. Nachtrag (17.12.2026): Export-, PDF- und Druck-Audit
+
+Die Phase-4-Aussagen zu PDF/Druck sind inzwischen in einem eigenen Audit
+nachgeprüft und korrigiert; maßgeblich ist **`docs/quality/export-pdf-audit.md`**.
+Kurzfassung der Änderungen an dieser Stelle, damit der Phase-4-Stand nicht
+falsch zitiert wird:
+
+* **Ein Paginator statt zwei** (`core/page-plan.ts`): PDF und HTML-Druck
+  setzen denselben `PagePlan` um. `PRINT_PAGE_CAPS` und die getrennte
+  `listPages`-Zählung in `pdf.ts` entfallen; Seitenzahl, Umbrüche und
+  Kachelzuordnung kommen aus einer Quelle (#99).
+* **Warnungsvertrag** (`ui/printDocument.ts`): UI-Kopfzähler, HTML-Druck und PDF
+  benutzen dieselben Zeilen (`exportWarnings`/`exportErrors`). Das Deckblatt
+  zählt exakt, was gedruckt wird; Fehler stehen nie als Zahl ohne Zeile (#100).
+* **Warnliste ohne Kappung**: Die Warnzeilen wurden zuvor auf dem Deckblatt
+  stillschweigend abgebrochen (`break` an der Seitenkante, ca. 32 Zeilen).
+  Jetzt laufen sie über eigene Fortsetzungsseiten mit eindeutiger Überschrift
+  und korrekter Seitenzahl (#153). #100 und #153 bleiben getrennt belegt.
+* **Zeichen**: `π`, `⌀`, `≥`, `≤`, `↔` werden bedeutungserhaltend transliteriert
+  (`Pi`, `Ø`, `>=`, `<=`, `<->`); nicht darstellbare Zeichen werden gezählt und
+  gedruckt gemeldet statt durch `?` ersetzt (#97).
+* **Hinweise (`noteKey`)**: auch Teile ohne Zuschnittlisteneintrag (Gummiband,
+  Reißverschluss, Kanalteilung) bekommen eine eigene Seite mit Zuordnung; der
+  Einzelteil-SVG-Export setzt den Hinweis in das `viewBox` statt darunter (#113).
+* **Prüfung**: Die Abnahmetests lesen das erzeugte PDF über seine
+  Objektstruktur (Seiten, Textoperatoren, Positionen) — `support/pdf-inspect.ts`.
+  Stand: 1326 Unit-Tests grün, `tsc`/`eslint` sauber, Build + Budget OK.
+  Playwright ist in der Sandbox ohne Browser-Binary nicht lauffähig und bleibt
+  CI-Aufgabe.

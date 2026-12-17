@@ -6,6 +6,7 @@ import { fixLabel } from './Properties';
 import { QualityInspector } from './QualityCard';
 
 import { dismissKey, findingKey, visibleFindings } from '../core/fixes';
+import { exportErrors, exportWarnings } from './printDocument';
 
 export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.Element {
   const project = useStore((s) => s.project);
@@ -23,6 +24,10 @@ export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.
   // wiederkehrendes Fehler-Finding nach Fix+Undo nicht unsichtbar machen.
   const visible = visibleFindings(findings, dismissed);
   const fixableCount = visible.filter((f) => f.fix && !isFixBlockedByLock(project, f.fix)).length;
+  // #100: Die Zahl im Panel ist DIE Zahl, die auch gedruckt wird — sie zählt
+  // die exportierbare Hinweisliste, nicht eine zweite Sicht auf `findings`.
+  const errorCount = exportErrors(c, dismissed).length;
+  const warningCount = exportWarnings(c, dismissed).length;
 
   return (
     <>
@@ -30,11 +35,7 @@ export function Warnings({ compact }: { readonly compact?: boolean } = {}): JSX.
         <div className="pane-head">
           <span className="pane-title">{t('eval.title')}</span>
           <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ink-3)' }}>
-            {visible.filter((f) => f.severity === 'error').length} {t('warn.error')} ·{' '}
-            {(() => {
-              const n = visible.filter((f) => f.severity === 'warn').length;
-              return `${n} ${n === 1 ? t('warn.warn') : t('warn.warnMany')}`;
-            })()}
+            {errorCount} {t('warn.error')} · {warningCount} {warningCount === 1 ? t('warn.warn') : t('warn.warnMany')}
           </span>
         </div>
       ) : null}
