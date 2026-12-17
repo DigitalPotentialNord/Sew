@@ -63,11 +63,13 @@ export function PrimaryNavigation({
           return (
             <button
               key={item.id}
+              id={asTabs ? `workspace-tab-${item.id}` : undefined}
               ref={(node) => { refs.current[index] = node; }}
               type="button"
               className={`tab${selected ? ' is-active' : ''}`}
               role={asTabs ? 'tab' : undefined}
               aria-selected={asTabs ? selected : undefined}
+              aria-controls={asTabs ? 'workspace-panel' : undefined}
               aria-current={!asTabs && selected ? 'page' : undefined}
               tabIndex={asTabs && !selected ? -1 : 0}
               onClick={() => onSelect(item.id)}

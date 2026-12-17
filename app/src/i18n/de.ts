@@ -541,6 +541,8 @@ export const de = {
   'instr.moduleContextGeneric': '{typ} · Modul {nr} · {side}',
   'pattern.zoomReset': 'Zoom auf 100 % zurücksetzen',
   'props.roundedMm': 'Auf ganze Millimeter gerundet.',
+  'props.numberInvalid': 'Bitte eine gültige Zahl eingeben. Der letzte gültige Wert bleibt erhalten.',
+  'props.numberClamped': 'Auf den zulässigen Grenzwert {bound} korrigiert.',
   'proj.neverSaved': 'Noch nicht gespeichert',
   'proj.lastSaved': 'zuletzt gespeichert {date}',
   'op.attach-strap': 'Lasche in die Panelnaht einlegen — {ueberlappung} mm Überlappung, Enden zeigen nach innen.',

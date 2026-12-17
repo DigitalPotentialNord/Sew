@@ -1,5 +1,5 @@
 /** Schnittmuster: echte Teile aus der Konstruktion, Detail-Vorschau, SVG- und PDF-Export, A4-Aufteilung. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { mm } from '../core/geometry';
 import { buildSinglePieceSvg, canExport, downloadText, fileName, manufacturingFileName, pieceVisualMarkings, tilePiece, toSvg, totalPages } from '../core/export';
 import { industrialSpec } from '../core/industrial';
@@ -10,6 +10,7 @@ import { Icon } from './icons';
 import { FabricPlanDiagram } from './FabricPlanDiagram';
 import { QualityBadge } from './QualityCard';
 import { Button, Panel, Switch } from './parts/primitives';
+import { useFocusTrap } from './parts/focusTrap';
 
 const SEAM_PRESETS = [7, 10, 12, 15] as const;
 const pieceKey = (piece: ComputedPiece): string => `${piece.sourceModuleId ?? 'base'}:${piece.id}`;
@@ -59,6 +60,8 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
   const setPar = useStore((s) => s.setPar);
   const toast = useStore((s) => s.toast);
   const [inspectId, setInspectId] = useState<string | null>(null);
+  const inspectDialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(inspectDialogRef, { active: inspectId !== null, onEscape: () => setInspectId(null) });
   const [showTiles, setShowTiles] = useState(true);
   const [previewZoom, setPreviewZoom] = useState(1);
   const cut = c.pieces.filter((p) => p.kind === 'cut');
@@ -265,7 +268,7 @@ export function PatternView({ onPrint, onPrintInstructions }: { onPrint: () => v
                 if (e.target === e.currentTarget) setInspectId(null);
               }}
             >
-              <div className="modal-card piece-modal" role="dialog" aria-modal="true" aria-labelledby="piece-modal-title">
+              <div className="modal-card piece-modal" role="dialog" aria-modal="true" aria-labelledby="piece-modal-title" ref={inspectDialogRef} tabIndex={-1}>
                 <div className="modal-head">
                   <div>
                     <h3 id="piece-modal-title" className="modal-title">{pName}</h3>

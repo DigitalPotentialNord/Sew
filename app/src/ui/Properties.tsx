@@ -588,7 +588,7 @@ export function Properties(): JSX.Element {
         </>
         )}
         {expert ? (
-          <div className="kv" style={{ marginTop: 8 }}>
+          <dl className="kv" style={{ marginTop: 8 }}>
             <dt>x</dt><dd>{fmtMm(placed.rect.x, unit)}</dd>
             <dt>y</dt><dd>{fmtMm(placed.rect.y, unit)}</dd>
             <dt>{t('f.breite')} × {t('f.hoehe')}</dt><dd>{fmtMm(placed.rect.w, unit)} × {fmtMm(placed.rect.h, unit)}</dd>
@@ -604,7 +604,7 @@ export function Properties(): JSX.Element {
                 <dd>{idx + 1} / {c.modules.filter((m) => !m.exterior && m.rowId === placed.rowId).length}</dd>
               </>
             )}
-          </div>
+          </dl>
         ) : null}
 
         {/* Material: was dieses Modul an Schnittteilen bringt (Lesetext). */}
@@ -624,7 +624,7 @@ export function Properties(): JSX.Element {
                     <span className="ind-badge">{spec.isoStitch}</span>
                     <span className="ind-badge">{spec.isoSeam}</span>
                   </div>
-                  <div className="kv ind-kv">
+                  <dl className="kv ind-kv">
                     <dt>{t('props.allowances')}</dt>
                     <dd>{`${ea.top} / ${ea.right} / ${ea.bottom} / ${ea.left} mm`}</dd>
                     <dt>{t('ind.stitchLen')}</dt>
@@ -639,7 +639,7 @@ export function Properties(): JSX.Element {
                     <dd>{t(spec.needleFootKey)}</dd>
                     <dt>{t('ind.edgeFinish')}</dt>
                     <dd>{t(spec.edgeFinishKey)}</dd>
-                  </div>
+                  </dl>
                   <p className="ind-method"><strong>{t('ind.method')}:</strong> {t(spec.methodKey)}</p>
                   <p className="ind-qc"><strong>{t('ind.qc')}:</strong> {t(spec.qcKey)}</p>
                 </div>
@@ -760,14 +760,14 @@ function PiecesForModule({ moduleId }: { moduleId: string }): JSX.Element {
   const mine = pieces.filter((p) => p.sourceModuleId === moduleId);
   if (mine.length === 0) return <p className="hint">Kein eigenes Zuschnittteil (nur Längenmaterial).</p>;
   return (
-    <div className="kv">
+    <dl className="kv">
       {mine.map((p) => (
         <Fragment key={p.id}>
           <dt>{t(p.nameKey)}</dt>
           <dd>{p.kind === 'length' ? fmtMm(p.w, unit) : `${fmtMm(p.w, unit)} × ${fmtMm(p.h, unit)}`} · {p.count}×</dd>
         </Fragment>
       ))}
-    </div>
+    </dl>
   );
 }
 

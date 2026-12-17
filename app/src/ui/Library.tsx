@@ -79,10 +79,10 @@ export function Library(): JSX.Element {
           ) : null}
         </div>
       </div>
-      <div className="lib-cats" role="tablist" aria-label={t('lib.catLabel')}>
-        <button className="lib-cat" role="tab" aria-selected={cat === 'all'} onClick={() => setCat('all')}>{t('lib.all')}</button>
+      <div className="lib-cats" role="group" aria-label={t('lib.catLabel')}>
+        <button type="button" className="lib-cat" aria-pressed={cat === 'all'} onClick={() => setCat('all')}>{t('lib.all')}</button>
         {CATEGORIES.map((c) => (
-          <button key={c} className="lib-cat" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}>{t(`lib.cat.${c}`)}</button>
+          <button key={c} type="button" className="lib-cat" aria-pressed={cat === c} onClick={() => setCat(c)}>{t(`lib.cat.${c}`)}</button>
         ))}
       </div>
       <div className="pane-body">

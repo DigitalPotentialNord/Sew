@@ -23,7 +23,7 @@
      in Tabbar, Bibliothek, Statuszeile und Akzentknöpfen durchgehend sichtbar. */
   --ink: #2b2620;            /* 12.9:1 auf --surface */
   --ink-2: #5b5347;          /*  6.6:1 auf --surface (vorher 5.0) */
-  --ink-3: #6f6659;          /*  4.9:1 auf --surface (vorher 2.91) */
+  --ink-3: #665d50;          /* AA auch auf Sandflächen wie --surface-3 */
   --ink-inverse: #fbf6ed;
 
   /* Signale — Salbeigrün als Akzent, Terracotta als Führungslinie */
@@ -31,16 +31,17 @@
   --accent-soft: #e3ece1;
   --accent-ink: #fbf6ed;
   --accent-deep: #3a5340;
-  --terracotta: #c07a5f;    /* dezentes Terracotta */
+  --terracotta: #c07a5f;    /* dezentes Terracotta für Dekor/Flächen */
+  --terracotta-ink: #8b5039; /* AA-Textfarbe, gleiche warme Farbfamilie */
   --terracotta-soft: #f0ddd4;
-  --warn: #8a5a1f;
+  --warn: #6d4715;
   --warn-ink: #6d4715;
   --warn-soft: #f7e8cf;
   --error: #a13b2e;
   --error-soft: #f5deda;
   --info: #4a6b7c;
   --info-soft: #e6edf1;
-  --ok: #4e7a53;
+  --ok: #37603c;
   --ok-ink: #37603c;
   --ok-soft: #e2ece3;
 
@@ -897,7 +898,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 }
 .start-eyebrow {
   font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--terracotta); margin-bottom: var(--s2);
+  text-transform: uppercase; color: var(--terracotta-ink); margin-bottom: var(--s2);
 }
 .start-title { font-size: 26px; letter-spacing: -0.03em; line-height: 1.15; }
 .start-sub { font-size: var(--fs-lg); color: var(--ink-2); margin-top: var(--s2); }
@@ -2223,7 +2224,7 @@ table.data tbody tr:hover { background: var(--surface-2); }
 }
 .param-pill.ok {
   background: var(--ok-soft, #e5f3ea);
-  color: var(--ok, #1b6b3a);
+  color: var(--ok-ink);
 }
 .param-pill.warn {
   background: var(--warn-soft);

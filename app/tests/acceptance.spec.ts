@@ -56,9 +56,9 @@ test.describe('1 — Start und Vorlage', () => {
       await expect(page.locator('.topbar')).toBeVisible();
       await tab(page, 'Projekt').click();
       await openProjectFixture(page, new RegExp(name));
-      // Die Statusleiste nennt die Fehlerzahl; Vorlagen müssen 0 haben.
-      await expect(page.locator('.statusbar')).not.toContainText('1 Fehler');
-      await expect(page.locator('.statusbar')).not.toContainText('2 Fehler');
+      // Das Statussignal hängt direkt an der tatsächlich konstruierten Fehlerzahl.
+      await expect(page.locator('.statusbar .status-dot.error')).toHaveCount(0);
+      await expect(page.locator('.statusbar')).not.toContainText(/\d+ Fehler/);
     }
   });
 });
@@ -144,8 +144,15 @@ test.describe('2 — Modul hinzufügen, verschieben, konfigurieren', () => {
     await expect(derived).not.toBeEditable();
   });
 
-  test('Änderungen werden im Statusfeld als ungespeichert geführt', async ({ page }) => {
-    await expect(page.locator('.statusbar')).toContainText(/nicht gespeichert|gespeichert/i);
+  test('Speichern und anschließende Änderung zeigen echte Statusübergänge', async ({ page }) => {
+    await page.getByRole('tab', { name: /Projekt/ }).click();
+    await page.getByRole('button', { name: 'Projekt speichern' }).click();
+    const status = page.locator('.topbar [role="status"]');
+    await expect(status).toHaveText('Gespeichert');
+
+    await page.getByRole('tab', { name: /Designen/ }).click();
+    await page.locator('.lib-item[data-module-id="M01"]').first().click();
+    await expect(status).toHaveText('Nicht gespeichert');
   });
 });
 
@@ -161,7 +168,7 @@ test.describe('3 — Live-Neuberechnung über alle Ansichten', () => {
     expect(rowsBefore).toBeGreaterThan(0);
     // Der Nadelkanal bringt Einlage/Verstärkung mit — die Materialliste wächst
     const after = await page.locator('table tbody tr').count();
-    expect(after).toBeGreaterThanOrEqual(rowsBefore);
+    expect(after).toBeGreaterThan(rowsBefore);
     await expect(page.locator('table').first()).toBeVisible();
   });
 
@@ -313,7 +320,7 @@ test.describe('6 — Speichern und Wiederöffnen', () => {
     await loadSchmuck(page);
     await page.getByRole('button', { name: /Speichern/ }).first().click();
     await tab(page, 'Projekt').click();
-    await expect(page.locator('.lib-row, table tbody tr').first()).toBeVisible();
+    await expect(page.locator('.table-scroll table tbody tr').filter({ hasText: 'Schmuck-Organizer' })).toBeVisible();
     await expect(page.locator('body')).toContainText('Schmuck-Organizer');
   });
 });
